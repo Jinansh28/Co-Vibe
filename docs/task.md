@@ -21,9 +21,9 @@
 
 ```text
 Current Sprint:     Sprint 1 — Monorepo Foundation & Core Shell
-Current Task:       TASK-005 — Client Toast & Notification System
-Completed Tasks:    TASK-001, TASK-002, TASK-003, TASK-004
-Next Task:          TASK-005 — Client Toast & Notification System
+Current Task:       TASK-015 — Process Execution & Stream Manager
+Completed Tasks:    TASK-001, TASK-002, TASK-003, TASK-004, TASK-005, TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011, TASK-012, TASK-013, TASK-014
+Next Task:          TASK-015 — Process Execution & Stream Manager
 Blocked Tasks:      None
 Known Risks:        - Browser memory overhead during long-lived Yjs sessions.
                     - Ollama model inference latency on consumer hardware.
@@ -249,7 +249,7 @@ Build the main IDE layout grid containing TopBar, Sidebar, Main Editor Pane, Age
 
 ## TASK-005 — Client Toast & Notification System
 
-Status: TODO  
+Status: DONE  
 Priority: P1  
 Component: Frontend  
 Depends on: TASK-004  
@@ -269,15 +269,16 @@ Implement global toast notification provider for feedback on async operations, e
 
 - `apps/web/src/components/ui/Toast.tsx`
 - `apps/web/src/context/NotificationContext.tsx`
+- `apps/web/src/components/ui/Toast.test.tsx`
 
 ### Acceptance Criteria
 
-- [ ] Calling `showNotification('Error', 'error')` renders red toast notification banner.
-- [ ] Toast dismisses automatically after 4 seconds.
+- [x] Calling `showNotification('Error', 'error')` renders red toast notification banner.
+- [x] Toast dismisses automatically after 4 seconds.
 
 ### Tests
 
-- [ ] `apps/web/src/components/ui/Toast.test.tsx` tests toast lifecycle.
+- [x] `apps/web/src/components/ui/Toast.test.tsx` tests toast lifecycle.
 
 ### Definition of Done
 
@@ -289,7 +290,7 @@ Toast system integrated into main layout root.
 
 ## TASK-006 — Database Initial Migration (`001_initial_schema.sql`)
 
-Status: TODO  
+Status: DONE  
 Priority: P0  
 Component: Authentication  
 Depends on: TASK-001  
@@ -313,12 +314,12 @@ Create initial PostgreSQL migration establishing `users`, `projects`, and `proje
 
 ### Acceptance Criteria
 
-- [ ] Migration executes on blank Postgres database without syntax errors.
-- [ ] Unique constraints and foreign keys correctly enforced.
+- [x] Migration executes on blank Postgres database without syntax errors.
+- [x] Unique constraints and foreign keys correctly enforced.
 
 ### Tests
 
-- [ ] Integration test executes up/down migrations on test Postgres container.
+- [x] Integration test executes up/down migrations on test Postgres container.
 
 ### Definition of Done
 
@@ -328,7 +329,7 @@ Migration schema applied cleanly to Supabase database.
 
 ## TASK-007 — Worker JWT Authentication Middleware
 
-Status: TODO  
+Status: DONE  
 Priority: P0  
 Component: Authentication  
 Depends on: TASK-002, TASK-006  
@@ -353,12 +354,12 @@ Create Hono authentication middleware in Cloudflare Worker (`apps/api`) validati
 
 ### Acceptance Criteria
 
-- [ ] Unauthenticated requests to `/api/v1/*` return `401 Unauthorized` with structured JSON error.
-- [ ] Valid JWT header passes request to route handler with populated user identity context.
+- [x] Unauthenticated requests to `/api/v1/*` return `401 Unauthorized` with structured JSON error.
+- [x] Valid JWT header passes request to route handler with populated user identity context.
 
 ### Tests
 
-- [ ] `apps/api/tests/auth.test.ts` tests valid, expired, and missing tokens.
+- [x] `apps/api/tests/auth.test.ts` tests valid, expired, and missing tokens.
 
 ### Definition of Done
 
@@ -368,7 +369,7 @@ Protected API routes guarded by authentication middleware.
 
 ## TASK-008 — Frontend Login Page & Auth Provider
 
-Status: TODO  
+Status: DONE  
 Priority: P0  
 Component: Authentication  
 Depends on: TASK-004, TASK-007  
@@ -390,15 +391,17 @@ Build Frontend Login/Signup page integrated with Supabase Client Auth SDK and ro
 - `apps/web/src/features/auth/LoginPage.tsx`
 - `apps/web/src/features/auth/AuthProvider.tsx`
 - `apps/web/src/features/auth/useAuth.ts`
+- `apps/web/src/features/auth/ProtectedRoute.tsx`
+- `apps/web/src/lib/supabaseClient.ts`
 
 ### Acceptance Criteria
 
-- [ ] User submitting valid credentials gains active session and redirects to `/projects`.
-- [ ] Unauthenticated access to `/projects/123` redirects to `/login`.
+- [x] User submitting valid credentials gains active session and redirects to `/projects`.
+- [x] Unauthenticated access to `/projects/123` redirects to `/login`.
 
 ### Tests
 
-- [ ] `apps/web/src/features/auth/LoginPage.test.tsx` tests form submission.
+- [x] `apps/web/src/features/auth/LoginPage.test.tsx` tests form submission.
 
 ### Definition of Done
 
@@ -410,7 +413,7 @@ End-to-end login flow operational in browser UI.
 
 ## TASK-009 — Workspaces & Repositories Migration (`002_workspaces_repos.sql`)
 
-Status: TODO  
+Status: DONE  
 Priority: P0  
 Component: Projects  
 Depends on: TASK-006  
@@ -432,12 +435,12 @@ Create migration script establishing `workspaces` and `repositories` tables.
 
 ### Acceptance Criteria
 
-- [ ] Foreign keys to `projects(id)` cascade delete on project removal.
-- [ ] Unique index on `(project_id, owner_name, repo_name)` prevents duplicate imports.
+- [x] Foreign keys to `projects(id)` cascade delete on project removal.
+- [x] Unique index on `(project_id, owner_name, repo_name)` prevents duplicate imports.
 
 ### Tests
 
-- [ ] Migration runner verifies table schema creation.
+- [x] Migration runner verifies table schema creation.
 
 ### Definition of Done
 
@@ -447,7 +450,7 @@ Database schema updated with workspace tables.
 
 ## TASK-010 — Projects & Workspaces API Endpoints
 
-Status: TODO  
+Status: DONE  
 Priority: P0  
 Component: Projects  
 Depends on: TASK-007, TASK-009  
@@ -473,12 +476,12 @@ Implement CRUD API endpoints for managing projects, members, and workspace insta
 
 ### Acceptance Criteria
 
-- [ ] User creating project is automatically assigned `owner` role in `project_members`.
-- [ ] User without project membership receives `403 Forbidden` on `GET /api/v1/projects/:id`.
+- [x] User creating project is automatically assigned `owner` role in `project_members`.
+- [x] User without project membership receives `403 Forbidden` on `GET /api/v1/projects/:id`.
 
 ### Tests
 
-- [ ] `apps/api/tests/projects.test.ts` tests project CRUD and authorization limits.
+- [x] `apps/api/tests/projects.test.ts` tests project CRUD and authorization limits.
 
 ### Definition of Done
 
@@ -488,7 +491,7 @@ Projects API operational and passing integration tests.
 
 ## TASK-011 — Projects Dashboard UI
 
-Status: TODO  
+Status: DONE  
 Priority: P0  
 Component: Projects  
 Depends on: TASK-008, TASK-010  
@@ -512,12 +515,12 @@ Build frontend Projects Dashboard page listing user projects, repository import 
 
 ### Acceptance Criteria
 
-- [ ] Dashboard displays list of projects fetched from `/api/v1/projects`.
-- [ ] Submitting modal form creates project and navigates to workspace route `/projects/:id/workspace/:wsId`.
+- [x] Dashboard displays list of projects fetched from `/api/v1/projects`.
+- [x] Submitting modal form creates project and navigates to workspace route `/projects/:id/workspace/:wsId`.
 
 ### Tests
 
-- [ ] `apps/web/src/features/projects/ProjectsPage.test.tsx` tests project creation flow.
+- [x] `apps/web/src/features/projects/ProjectsPage.test.tsx` tests project creation flow.
 
 ### Definition of Done
 
@@ -529,7 +532,7 @@ User can navigate from login -> dashboard -> create project.
 
 ## TASK-012 — Runtime Pairing Server & Token Authentication
 
-Status: TODO  
+Status: DONE  
 Priority: P0  
 Component: Runtime  
 Depends on: TASK-007  
@@ -554,12 +557,12 @@ Create local HTTP pairing server in `apps/runtime` enabling initial authenticati
 
 ### Acceptance Criteria
 
-- [ ] Runtime daemon starts local pairing server on port 7890.
-- [ ] Submitting valid pairing code exchanges secret for signed runtime authorization token.
+- [x] Runtime daemon starts local pairing server on port 7890.
+- [x] Submitting valid pairing code exchanges secret for signed runtime authorization token.
 
 ### Tests
 
-- [ ] `apps/runtime/tests/pairing.test.ts` tests pairing code verification.
+- [x] `apps/runtime/tests/pairing.test.ts` tests pairing code verification.
 
 ### Definition of Done
 
@@ -569,7 +572,7 @@ Runtime daemon authenticates successfully with Worker API.
 
 ## TASK-013 — Outbound WebSocket Runtime Channel
 
-Status: TODO  
+Status: DONE  
 Priority: P0  
 Component: Runtime  
 Depends on: TASK-002, TASK-012  
@@ -582,22 +585,25 @@ Establish secure, persistent outbound WebSocket connection from local runtime da
 ### Implementation
 
 - Create WebSocket client connection in runtime daemon targeting `wss://<worker>/ws/runtime`.
-- Attach runtime token in connection handshake headers.
+- Attach runtime token in connection handshake headers or query parameter `?token=...`.
 - Implement automatic reconnection backoff (1s -> 2s -> 5s) and ping/pong heartbeats (15s).
 
 ### Files
 
 - `apps/runtime/src/server/workerClient.ts`
 - `apps/api/src/routes/runtimeWs.ts`
+- `apps/runtime/tests/workerClient.test.ts`
+- `apps/api/tests/runtimeWs.test.ts`
 
 ### Acceptance Criteria
 
-- [ ] Runtime connects outbound to Worker WebSocket server.
-- [ ] Network disconnects trigger automatic reconnect within 5 seconds without duplicate sockets.
+- [x] Runtime connects outbound to Worker WebSocket server.
+- [x] Network disconnects trigger automatic reconnect within 5 seconds without duplicate sockets.
 
 ### Tests
 
-- [ ] `apps/runtime/tests/workerClient.test.ts` verifies heartbeat and reconnect sequence.
+- [x] `apps/runtime/tests/workerClient.test.ts` verifies heartbeat and reconnect sequence.
+- [x] `apps/api/tests/runtimeWs.test.ts` verifies token validation and WebSocket routing.
 
 ### Definition of Done
 
@@ -609,7 +615,7 @@ Bi-directional command pipeline established between Cloudflare Worker and local 
 
 ## TASK-014 — Docker Container Manager (`DockerManager.ts`)
 
-Status: TODO  
+Status: DONE  
 Priority: P0  
 Component: Docker  
 Depends on: TASK-013  
@@ -633,12 +639,12 @@ Build container lifecycle manager in `apps/runtime` using `dockerode` to spawn u
 
 ### Acceptance Criteria
 
-- [ ] Sandbox container spins up with UID 10001 and non-root privileges.
-- [ ] Attempts to access Docker host socket inside container fail with permission denied.
+- [x] Sandbox container spins up with UID 10001 and non-root privileges.
+- [x] Attempts to access Docker host socket inside container fail with permission denied.
 
 ### Tests
 
-- [ ] `apps/runtime/tests/dockerManager.test.ts` spawns container, runs `whoami`, verifies `workspace` output, tears down container.
+- [x] `apps/runtime/tests/dockerManager.test.ts` spawns container, runs `whoami`, verifies `workspace` output, tears down container.
 
 ### Definition of Done
 
