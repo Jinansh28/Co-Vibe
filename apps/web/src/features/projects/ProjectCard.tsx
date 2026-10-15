@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 export interface ProjectCardData {
   id: string;
@@ -8,14 +8,18 @@ export interface ProjectCardData {
   role?: 'owner' | 'editor' | 'viewer';
   workspaceCount?: number;
   activeWorkspaceId?: string;
+  joinCode?: string;
 }
 
 interface ProjectCardProps {
   project: ProjectCardData;
   onOpenWorkspace: (projectId: string, workspaceId?: string) => void;
+  onInvite?: (projectId: string) => void;
 }
 
-export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpenWorkspace }) => {
+export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpenWorkspace, onInvite }) => {
+  const [isCopied, setIsCopied] = useState(false);
+
   const formattedDate = project.createdAt
     ? new Date(project.createdAt).toLocaleDateString(undefined, {
         year: 'numeric',
@@ -129,7 +133,64 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpenWorkspa
           )}
         </div>
 
-        <button
+        <div style={{ display: 'flex', gap: '8px' }}>
+          {project.role === 'owner' && project.joinCode && (
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(project.joinCode!);
+                setIsCopied(true);
+                setTimeout(() => setIsCopied(false), 2000);
+              }}
+              aria-label={`Copy collaboration code ${project.joinCode}`}
+              title="Copy Collaboration Code"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '8px 12px',
+                borderRadius: '8px',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                color: '#cbd5e1',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                transition: 'background-color 0.2s ease',
+              }}
+            >
+              {isCopied ? 'Copied!' : `Code: ${project.joinCode}`}
+              {isCopied ? (
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#34d399"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+              ) : (
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+              )}
+            </button>
+          )}
+          <button
           type="button"
           onClick={() => onOpenWorkspace(project.id, project.activeWorkspaceId)}
           aria-label={`Open workspace for ${project.name}`}
@@ -164,6 +225,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpenWorkspa
             <path d="M12 5l7 7-7 7" />
           </svg>
         </button>
+        </div>
       </div>
     </div>
   );

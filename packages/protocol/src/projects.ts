@@ -20,3 +20,8 @@ export const AddProjectMemberSchema = z.object({
   role: ProjectMemberRoleSchema,
 });
 export type AddProjectMemberInput = z.infer<typeof AddProjectMemberSchema>;
+
+export const JoinProjectSchema = z.object({
+  joinCode: z.string().trim().min(1, 'Join code is required'),
+});
+export type JoinProjectInput = z.infer<typeof JoinProjectSchema>;

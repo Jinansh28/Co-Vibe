@@ -32,41 +32,42 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const [outputLines, setOutputLines] = useState<TerminalLine[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [executionId, setExecutionId] = useState<string | null>(null);
+  const [runType, setRunType] = useState<'terminal' | 'tests'>('terminal');
 
   /**
    * Stream output from POST /api/v1/exec on the local runtime daemon.
    * The daemon returns NDJSON: one JSON object per line.
    */
   const runCommand = useCallback(
-    (cmd: string, args: string[], label: string): Promise<number | null> => {
-      return new Promise(async (resolve) => {
-        if (isRunning) return resolve(null);
+    async (cmd: string, args: string[], label: string, type: 'terminal' | 'tests' = 'terminal'): Promise<number | null> => {
+      if (isRunning) return null;
 
-        // Open terminal drawer and clear previous output
-        setIsTerminalOpen(true);
-        setOutputLines([{ stream: 'system', chunk: `$ ${[cmd, ...args].join(' ')}\n` }]);
-        setIsRunning(true);
-        setExecutionId(null);
+      // Open terminal drawer and clear previous output
+      setIsTerminalOpen(true);
+      setOutputLines([{ stream: 'system', chunk: `$ ${[cmd, ...args].join(' ')}\n` }]);
+      setIsRunning(true);
+      setExecutionId(null);
+      setRunType(type);
 
-        try {
-          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-          if (workspaceId) headers['X-Workspace-Id'] = workspaceId;
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (workspaceId) headers['X-Workspace-Id'] = workspaceId;
 
-          const res = await fetch(`${RUNTIME_URL}/api/v1/exec`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({ cmd, args, cwd: '.' }),
-          });
+        const res = await fetch(`${RUNTIME_URL}/api/v1/exec`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ cmd, args, cwd: '.' }),
+        });
 
-          if (!res.ok || !res.body) {
-            const text = await res.text().catch(() => res.statusText);
-            setOutputLines((prev) => [
-              ...prev,
-              { stream: 'system', chunk: `[Error] Runtime returned ${res.status}: ${text}\n` },
-            ]);
-            setIsRunning(false);
-            return resolve(-1);
-          }
+        if (!res.ok || !res.body) {
+          const text = await res.text().catch(() => res.statusText);
+          setOutputLines((prev) => [
+            ...prev,
+            { stream: 'system', chunk: `[Error] Runtime returned ${res.status}: ${text}\n` },
+          ]);
+          setIsRunning(false);
+          return -1;
+        }
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -92,7 +93,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
               if (parsed.stream === 'exit') {
                 setIsRunning(false);
                 setExecutionId(null);
-                return resolve(parsed.exitCode ?? 0);
+                return parsed.exitCode ?? 0;
               }
             } catch {
               // non-JSON chunk — display as-is
@@ -109,14 +110,13 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           },
         ]);
         setIsRunning(false);
-        return resolve(-1);
+        return -1;
       }
       
       // If we exit loop without returning
       setIsRunning(false);
       setExecutionId(null);
-      return resolve(0);
-    });
+      return 0;
   },
   [isRunning, workspaceId]
 );
@@ -161,12 +161,14 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       } else if (activeFilePath.endsWith('.c')) {
         const exitCode = await runCommand('gcc', [activeFilePath, '-o', 'main.exe'], `Compile ${activeFilePath}`);
         if (exitCode === 0) {
-          runCommand('./main.exe', [], `Run main.exe`);
+          const exeName = navigator.userAgent.includes('Windows') ? 'main.exe' : './main.exe';
+          runCommand(exeName, [], `Run ${exeName}`);
         }
       } else if (activeFilePath.endsWith('.cpp')) {
         const exitCode = await runCommand('g++', [activeFilePath, '-o', 'main.exe'], `Compile ${activeFilePath}`);
         if (exitCode === 0) {
-          runCommand('./main.exe', [], `Run main.exe`);
+          const exeName = navigator.userAgent.includes('Windows') ? 'main.exe' : './main.exe';
+          runCommand(exeName, [], `Run ${exeName}`);
         }
       } else {
         runCommand('npm', ['run', 'dev'], 'Run Project');
@@ -177,7 +179,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   }, [runCommand, activeFilePath, saveActiveFile]);
 
   const handleRunTests = useCallback(() => {
-    runCommand('npm', ['test'], 'Run Tests');
+    runCommand('npm', ['test'], 'Run Tests', 'tests');
   }, [runCommand]);
 
   return (
@@ -236,6 +238,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         outputLines={outputLines}
         isRunning={isRunning}
         onSendInput={handleSendInput}
+        runType={runType}
       />
     </div>
   );
