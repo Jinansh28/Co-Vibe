@@ -32,6 +32,9 @@ Completed Tasks:    TASK-001 through TASK-041 (all tasks complete)
                     TASK-047 — AI Diff Review Modal & Staging Workflow (Side-by-Side Diff Acceptance Gate) (COMPLETE)
                     TASK-048 — Client-Side Sandboxed HTML Live Preview (COMPLETE)
                     TASK-049 — Multimodal Visual Snapshot to AI Agent Context (COMPLETE)
+                    TASK-050 — Monaco Inline Code Action (Ctrl+K & Context Menu) (COMPLETE)
+                    TASK-051 — Quick Open / File Fuzzy Finder (Ctrl+P / Cmd+P) (COMPLETE)
+                    TASK-052 — Problems & Diagnostics Drawer with 1-Click AI Fix (COMPLETE)
 Next Task:          None — Ready for staging deployment and cloud credentials provisioning.
 Blocked Tasks:      None
 Known Risks:        - Browser memory overhead during long-lived Yjs sessions.
@@ -2169,6 +2172,223 @@ Enable developers to capture a visual snapshot of their live HTML preview and at
 - [x] `apps/runtime/tests/pairing.test.ts` (NDJSON visual snapshot execution test).
 - [x] `apps/web/src/features/preview/HtmlPreview.test.tsx` (Snapshot to AI button test).
 - [x] `apps/web/src/components/layout/AppLayout.test.tsx` (AppLayout visual snapshot wiring test).
+
+---
+
+## TASK-050 — Monaco Inline Code Action (Ctrl+K & Context Menu)
+
+Status: DONE  
+Priority: P0  
+Component: Editor / Agent / Web UI  
+Depends on: TASK-016, TASK-046  
+Estimated effort: M  
+
+### Objective
+
+Implement an inline AI code action trigger in Monaco Editor. When a user selects a snippet of code and presses `Ctrl+K` (or `Cmd+K` on macOS) or right-clicks and chooses "AI Code Action", display a floating glassmorphic prompt bubble anchored to the editor selection offering instant quick-actions ("Explain", "Refactor to TypeScript", "Generate Unit Tests") or custom instruction input, wiring the selected context directly into `AgentPanel` and dispatching tasks to the local runtime agent.
+
+### Deliverables
+
+- `apps/web/src/features/editor/InlineActionBubble.tsx`: Floating glassmorphic panel anchored to Monaco selection coordinates featuring target file/line badge `[File: <filename> (Lines <start>-<end>)]`, custom prompt input with autofocus, 3 quick-action pill buttons ("⚡ Explain", "🛠️ Refactor", "🧪 Unit Tests"), close button, Esc/Enter key listeners, and outside-click dismissal.
+- `apps/web/src/components/layout/EditorPane.tsx`: Registered Monaco action `inline-code-action` with `Ctrl+K` keybinding and `contextMenuGroupId: 'navigation'` ("AI: Code Action / Explain / Refactor"). Added projection coordinates calculation (`ed.getScrolledVisiblePosition`), graceful current line auto-selection on empty cursor highlight with toast notification fallback, and mounted `InlineActionBubble` within editor container.
+- `apps/web/src/features/agent/AgentPanel.tsx`: Added `CodeSnippetAttachment` interface and props (`attachedSnippet`, `initialPrompt`, `autoExecute`). Rendered removable code snippet chip `[Code Snippet: <filePath>:L<start>-L<end>] [x]` above prompt textarea. Prepended code snippet context to runtime `POST /api/v1/agent/run` requests. Added auto-execution support for preset and inline actions.
+- `apps/web/src/components/layout/AppLayout.tsx`: Connected `EditorPane.onTriggerCodeAction` to open `AgentPanel`, inject attached snippet, set prompt, and trigger orchestrator execution with automatic diff staging in `DiffReviewModal`.
+- `apps/web/src/features/editor/InlineActionBubble.test.tsx`: Comprehensive unit tests for bubble rendering, badge formatting, quick-action pills, custom submission, Esc/outside dismissal.
+- `apps/web/src/components/layout/EditorPane.test.tsx`: Integration tests for Monaco action registration, selection line expansion, bubble mounting, and action dispatching.
+- `apps/web/src/features/agent/AgentPanel.test.tsx`: Unit tests for snippet chip rendering, removal, payload prepending, and auto-execution.
+- `apps/web/src/components/layout/AppLayout.test.tsx`: Integration test for snippet chip in IDE shell.
+
+### Acceptance Criteria
+
+- [x] Highlighting text in Monaco and pressing `Ctrl+K` (or `Cmd+K` on Mac) opens `InlineActionBubble` anchored below the selection.
+- [x] Right-clicking selected text displays "AI: Code Action / Explain / Refactor" in the context menu and triggers the bubble.
+- [x] Clicking "Explain" sends the selected code + explanation prompt to `AgentPanel` and begins streaming the explanation.
+- [x] Clicking "Refactor" or "Unit Tests" sends the selected code + refactoring prompt to the Agent Orchestrator and stages the resulting diff in the `DiffReviewModal`.
+- [x] Typing a custom instruction and pressing `Enter` submits the custom prompt with the snippet attached.
+- [x] Pressing `Escape` or clicking outside dismisses the bubble cleanly without deselecting code.
+- [x] If no text is selected when pressing `Ctrl+K`, it gracefully selects the current cursor line or displays a small toast instructing the user to highlight code.
+- [x] Unit & integration tests pass with 0 failures (`InlineActionBubble.test.tsx`, `EditorPane.test.tsx`, `AgentPanel.test.tsx`, `AppLayout.test.tsx`, `MonacoEditor.test.tsx`).
+- [x] `pnpm typecheck` and `pnpm lint` succeed with 0 errors.
+
+### Tests
+
+- [x] `apps/web/src/features/editor/InlineActionBubble.test.tsx` (13 tests).
+- [x] `apps/web/src/components/layout/EditorPane.test.tsx` (6 tests).
+- [x] `apps/web/src/features/agent/AgentPanel.test.tsx` (4 tests).
+- [x] `apps/web/src/features/editor/MonacoEditor.test.tsx` (8 tests).
+- [x] `apps/web/src/components/layout/AppLayout.test.tsx` (7 tests).
+- [x] Monorepo suite: 45 test files, 245 tests all passing.
+- [x] `pnpm typecheck`: 10/10 workspaces clean (0 errors).
+- [x] `pnpm lint`: clean (0 errors).
+
+---
+
+## TASK-051 — Quick Open / File Fuzzy Finder (Ctrl+P / Cmd+P)
+
+Status: DONE  
+Priority: P0  
+Component: Frontend / Editor  
+Depends on: TASK-018, TASK-050  
+Estimated effort: M
+
+### Objective
+
+Implement a fast, keyboard-first Quick Open modal (like VS Code's `Ctrl+P` / Spotlight) allowing developers to fuzzy-search file paths across the active workspace and instantly jump to any file in Monaco Editor without manually browsing the file tree.
+
+### Implementation
+
+- `apps/web/src/features/editor/fuzzySearch.ts`:
+  - Zero-dependency fuzzy scoring algorithm (`fuzzyFilterFiles`, `splitPath`, `isWordBoundary`).
+  - Empty search prioritization: open tabs (`openFiles` from `useEditorStore`) rank first, followed by remaining files in alphabetical order.
+  - Non-empty search: sequential character matching with bonuses for exact matches, filename prefix matches, word boundaries (after `/`, `\`, `.`, `_`, `-`, space or camelCase transitions), basename vs directory location, consecutive character streaks, and currently open files.
+  - Precise `matchedIndices` array mapping character indices in path for highlighting.
+- `apps/web/src/features/editor/useFiles.ts`:
+  - Added recursive `flattenFileTree(items: FileItem[]): string[]` utility to extract flat file paths while omitting folder nodes.
+- `apps/web/src/features/editor/QuickOpenModal.tsx`:
+  - Glassmorphic floating modal card anchored top-center with backdrop blur.
+  - Auto-focused search input, search icon, and `Esc` badge.
+  - File extension badges (`TSX`, `TS`, `JS`, `JSX`, `HTML`, `CSS`, `JSON`, `MD`, `PY`).
+  - Highlighting/underlining of matched character sequences in filename and directory.
+  - Keyboard navigation: `ArrowDown` / `ArrowUp` with active element scroll-into-view, `Enter` to open file and close modal, `Escape` to dismiss.
+  - Click outside (backdrop) or click on result item to open file.
+  - Empty state message: *"No matching files found"*.
+- `apps/web/src/components/layout/TopBar.tsx`:
+  - Added center search pill button with search icon, "Search files..." text, and `<kbd>Ctrl+P</kbd>` badge opening the modal.
+- `apps/web/src/components/layout/AppLayout.tsx`:
+  - Added capture-phase global `keydown` event listener intercepting `Ctrl+P`, `Cmd+P`, and `Cmd+K` anywhere (including while focused in Monaco) with `preventDefault()` to preempt the browser's native print dialog.
+  - Integrated `QuickOpenModal` wired to `flattenFileTree(fileTree)` and `useEditorStore`.
+- Exported components and utilities from `apps/web/src/features/editor/index.ts`.
+
+### Files
+
+- `apps/web/src/features/editor/fuzzySearch.ts`
+- `apps/web/src/features/editor/fuzzySearch.test.ts`
+- `apps/web/src/features/editor/QuickOpenModal.tsx`
+- `apps/web/src/features/editor/QuickOpenModal.test.tsx`
+- `apps/web/src/features/editor/useFiles.ts`
+- `apps/web/src/features/editor/useFiles.test.ts`
+- `apps/web/src/features/editor/index.ts`
+- `apps/web/src/components/layout/TopBar.tsx`
+- `apps/web/src/components/layout/AppLayout.tsx`
+- `apps/web/src/components/layout/AppLayout.test.tsx`
+
+### Acceptance Criteria
+
+- [x] Pressing `Ctrl+P` or `Cmd+K` anywhere opens the modal and prevents the browser's print dialog.
+- [x] Clicking the search button in `TopBar` opens the modal.
+- [x] Typing a fuzzy search query (e.g., `applay`) matches `apps/web/src/components/layout/AppLayout.tsx`.
+- [x] Currently open files appear at the top when the search query is empty.
+- [x] Pressing `ArrowDown` / `ArrowUp` cycles through search results.
+- [x] Pressing `Enter` opens the highlighted file in Monaco and closes the modal.
+- [x] Pressing `Escape` or clicking the backdrop dismisses the modal.
+- [x] Unit & Integration Tests:
+  - `apps/web/src/features/editor/fuzzySearch.test.ts`: Verifies exact, partial, fuzzy matching, and ranking logic.
+  - `apps/web/src/features/editor/QuickOpenModal.test.tsx`: Verifies keyboard navigation, filtering, selection, and dismissal.
+  - `apps/web/src/features/editor/useFiles.test.ts`: Verifies flattening hierarchical file trees.
+  - `apps/web/src/components/layout/AppLayout.test.tsx`: Verifies global shortcut trigger and modal opening.
+- [x] Quality Standards:
+  - `pnpm test`: Monorepo suite with 47 test files and 276 tests passing (100%).
+  - `pnpm typecheck`: 10/10 workspaces clean (0 errors).
+  - `pnpm lint`: clean (0 errors).
+  - `pnpm build`: all packages and web production bundles built cleanly.
+
+### Tests
+
+- [x] `apps/web/src/features/editor/fuzzySearch.test.ts` (16 tests).
+- [x] `apps/web/src/features/editor/QuickOpenModal.test.tsx` (10 tests).
+- [x] `apps/web/src/features/editor/useFiles.test.ts` (5 tests).
+- [x] `apps/web/src/components/layout/AppLayout.test.tsx` (10 tests).
+- [x] Monorepo suite: 47 test files, 276 tests all passing.
+- [x] `pnpm typecheck`: 10/10 workspaces clean (0 errors).
+- [x] `pnpm lint`: clean (0 errors).
+- [x] `pnpm build`: clean (0 errors).
+
+---
+
+## TASK-052 — Problems & Diagnostics Drawer with 1-Click AI Fix
+
+Status: DONE  
+Priority: P0  
+Component: Frontend / Editor / Diagnostics  
+Depends on: TASK-016, TASK-018, TASK-046  
+Estimated effort: M
+
+### Objective
+
+Replace the static placeholder in the bottom drawer's "Problems" tab (`TerminalPane.tsx`) with a live diagnostics viewer that aggregates Monaco TypeScript and language compiler errors/warnings across the workspace, lets developers jump directly to error lines, and provides a 1-click **"⚡ Fix with AI"** action that dispatches the fix to the autonomous agent.
+
+### Implementation
+
+- `apps/web/src/features/editor/useDiagnosticsStore.ts`:
+  - Zustand store managing active `DiagnosticItem[]` (`id`, `filePath`, `message`, `severity`, `startLineNumber`, `startColumn`, `endLineNumber`, `endColumn`, `code`, `source`).
+  - Helper functions `extractDiagnosticsFromMarkers` and `syncMonacoMarkers` to normalize raw Monaco markers, map severities (`MarkerSeverity.Error` (8) -> `'error'`, `MarkerSeverity.Warning` (4) -> `'warning'`, `MarkerSeverity.Info` (2) -> `'info'`), filter out hints (severity 1), format rule codes (e.g. `ts(2304)`), and sync to store.
+- `apps/web/src/features/editor/useEditorStore.ts`:
+  - Added `pendingCursor: CursorNavigationTarget | null` state, `navigateToPosition(filePath, line, column)` action (opening file and queuing cursor position), and `clearPendingCursor()`.
+- `apps/web/src/features/editor/MonacoEditor.tsx`:
+  - Registered `monacoInstance.editor.onDidChangeMarkers` listener in `onMount` to automatically sync markers on model change and user keystrokes into `useDiagnosticsStore`.
+  - Added disposal on unmount to prevent leaks.
+- `apps/web/src/components/layout/EditorPane.tsx`:
+  - Added effect listening to `pendingCursor` from `useEditorStore` to center, position, and focus Monaco editor on the target line and column when navigating from problems.
+- `apps/web/src/features/editor/ProblemsView.tsx`:
+  - Interactive diagnostics viewer rendered when `activeTab === 'problems'`.
+  - Empty state displaying clean `✓ No diagnostics or errors detected.` when 0 errors/warnings exist.
+  - Severity filter toolbar (All, Errors, Warnings, Info) with live count pills and text search input.
+  - Collapsible file groups with count badges (e.g. `apps/web/src/App.tsx (2 errors, 1 warning)`).
+  - Diagnostic rows displaying severity icons (`✕`, `⚠`, `ℹ`), error message, line/column coordinates `[L14, C5]`, error code `ts(2304)`, and **"⚡ Fix with AI"** button.
+  - "⚡ Fix All with AI" button in toolbar when multiple errors exist.
+  - Jump-to-source on row click calling `onNavigateToFile` / `useEditorStore.navigateToPosition`.
+- `apps/web/src/components/layout/TerminalPane.tsx`:
+  - Live count badge on the "Problems" tab header (`totalCount` with `.error-badge` styling if errors exist).
+  - Integrated `<ProblemsView onNavigateToFile={...} onFixWithAI={...} />` into drawer output.
+- `apps/web/src/components/layout/AppLayout.tsx`:
+  - Implemented `handleFixWithAI` callback:
+    - Opens `AgentPanel` if collapsed.
+    - Pre-populates prompt with exact error message, file path, line coordinates, and code:
+      `Fix the following TypeScript compiler error in \`${filePath}\` at line ${line}:\nError: ${message} (ts:${code})`
+    - Attaches snippet context and sets `autoExecute: true` to trigger autonomous repair loop.
+- Exported components and types from `apps/web/src/features/editor/index.ts`.
+
+### Files
+
+- `apps/web/src/features/editor/useDiagnosticsStore.ts`
+- `apps/web/src/features/editor/ProblemsView.tsx`
+- `apps/web/src/features/editor/ProblemsView.test.tsx`
+- `apps/web/src/features/editor/useEditorStore.ts`
+- `apps/web/src/features/editor/MonacoEditor.tsx`
+- `apps/web/src/features/editor/index.ts`
+- `apps/web/src/components/layout/EditorPane.tsx`
+- `apps/web/src/components/layout/TerminalPane.tsx`
+- `apps/web/src/components/layout/TerminalPane.test.tsx`
+- `apps/web/src/components/layout/AppLayout.tsx`
+- `apps/web/src/components/layout/AppLayout.test.tsx`
+- `docs/task.md`
+
+### Acceptance Criteria
+
+- [x] Monaco TypeScript compilation errors dynamically populate `useDiagnosticsStore` on keystroke / model change.
+- [x] Bottom drawer "Problems" tab header displays an updated count badge (e.g. `Problems (2)`).
+- [x] Clicking a diagnostic item navigates to the target file in Monaco and centers the cursor on the error line.
+- [x] Clicking "⚡ Fix with AI" opens `AgentPanel` with the error context pre-populated and triggers the AI repair loop.
+- [x] Resolving the error in the editor automatically removes the problem item from the list in real time.
+- [x] Empty state renders a clean message when 0 errors/warnings exist.
+- [x] Unit & Integration Tests:
+  - `apps/web/src/features/editor/ProblemsView.test.tsx`: Tests rendering of error list, filtering, and click handlers (10 tests).
+  - `apps/web/src/components/layout/TerminalPane.test.tsx`: Verifies "Problems" tab badge and selection (6 tests).
+  - `apps/web/src/components/layout/AppLayout.test.tsx`: Verifies end-to-end "⚡ Fix with AI" dispatch (11 tests).
+- [x] Quality Standards:
+  - `pnpm test` passes cleanly across suites (123 web tests, 0 failures).
+  - `pnpm typecheck` (10/10 workspaces) and `pnpm lint` succeed with 0 errors.
+  - `pnpm build` completes cleanly.
+
+### Tests
+
+- [x] `apps/web/src/features/editor/ProblemsView.test.tsx` (10 tests).
+- [x] `apps/web/src/components/layout/TerminalPane.test.tsx` (6 tests).
+- [x] `apps/web/src/components/layout/AppLayout.test.tsx` (11 tests).
+- [x] `pnpm --filter web test`: 18 test files, 123 tests passing (100%).
+- [x] `pnpm typecheck`: 10/10 workspaces clean (0 errors).
+- [x] `pnpm lint`: clean (0 errors).
+- [x] `pnpm build`: clean (0 errors).
 
 ---
 
