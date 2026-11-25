@@ -3,6 +3,8 @@ import { useDiagnosticsStore, DiagnosticItem } from '../../features/editor/useDi
 import { ProblemsView } from '../../features/editor/ProblemsView.js';
 import { useTerminalStore, type TerminalLine } from '../../features/terminal/useTerminalStore.js';
 import { ResizeHandle, clampSize } from './ResizeHandle.js';
+import type { RuntimeConnectionStatus } from './TopBar.js';
+import { RUNTIME_URL } from '../../lib/runtimeConfig.js';
 
 const DEFAULT_TERMINAL_HEIGHT = 220;
 const DEFAULT_TERMINAL_MIN_HEIGHT = 140;
@@ -24,6 +26,7 @@ interface TerminalPaneProps {
   isRunning?: boolean;
   onSendInput?: (input: string, sessionId?: string) => void;
   runType?: 'terminal' | 'tests';
+  runtimeStatus?: RuntimeConnectionStatus;
   onNavigateToFile?: (filePath: string, line: number, column: number) => void;
   onFixWithAI?: (item: DiagnosticItem) => void;
   onFixTerminalError?: (errorText: string) => void;
@@ -42,6 +45,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   isRunning,
   onSendInput,
   runType,
+  runtimeStatus = 'offline',
   onNavigateToFile,
   onFixWithAI,
   onFixTerminalError,
@@ -130,16 +134,17 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     <div>
       {linesToRender.length === 0 ? (
         mode === 'tests' ? (
-          <div style={{ color: 'var(--text-muted)' }}>Running tests...</div>
-        ) : (
-          <>
-            <div style={{ color: 'var(--text-muted)' }}>$ pnpm --filter web dev</div>
-            <div style={{ color: 'var(--accent)' }}>VITE v5.4.10 ready in 240 ms</div>
-            <div style={{ color: 'var(--text-secondary)' }}>
-              ➜ Local: <span style={{ color: 'var(--info)' }}>http://localhost:5173/</span>
+          showRunningPrompt ? (
+            <div style={{ color: 'var(--text-muted)' }}>Running tests...</div>
+          ) : (
+            <div data-testid="tests-empty-state" style={{ color: 'var(--text-muted)' }}>
+              No test run yet. Click Tests to run the workspace test suite.
             </div>
-            <div style={{ color: 'var(--success)' }}>✓ Local daemon connected on ws://127.0.0.1:7890/ws/runtime</div>
-          </>
+          )
+        ) : (
+          <div data-testid="terminal-empty-state" style={{ color: 'var(--text-muted)' }}>
+            No terminal output yet. Run a command or click Run.
+          </div>
         )
       ) : (
         linesToRender.map((line, i) => (
@@ -490,10 +495,24 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             if (testSession) {
               return renderOutput(testSession.lines, testSession.isRunning, 'tests');
             }
-            return <div style={{ color: 'var(--success)' }}>✓ 6 test suites passed (21 tests)</div>;
+            return (
+              <div data-testid="tests-empty-state" style={{ color: 'var(--text-muted)' }}>
+                No test run yet. Click Tests to run the workspace test suite.
+              </div>
+            );
           }
           if (activeTab === 'output') {
-            return <div style={{ color: 'var(--text-muted)' }}>[System Log] Container sandbox ready.</div>;
+            const statusMessage =
+              runtimeStatus === 'paired'
+                ? `[System Log] Local runtime connected and paired (${RUNTIME_URL}).`
+                : runtimeStatus === 'unpaired'
+                  ? `[System Log] Local runtime reachable at ${RUNTIME_URL}, awaiting pairing.`
+                  : `[System Log] Local runtime offline (${RUNTIME_URL}).`;
+            return (
+              <div data-testid="output-status-log" style={{ color: 'var(--text-muted)' }}>
+                {statusMessage}
+              </div>
+            );
           }
           if (activeTab === 'problems') {
             return (

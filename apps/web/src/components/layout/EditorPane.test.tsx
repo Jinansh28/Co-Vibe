@@ -57,6 +57,8 @@ describe('EditorPane Inline Code Action Integration', () => {
   function setupMockEditor() {
     const actions: any[] = [];
     const commands: any[] = [];
+    const cursorListeners: Array<(e: { position: { lineNumber: number; column: number } }) => void> = [];
+    const cursorDispose = vi.fn();
     let currentSelection = {
       startLineNumber: 10,
       startColumn: 1,
@@ -87,9 +89,13 @@ describe('EditorPane Inline Code Action Integration', () => {
       getScrolledVisiblePosition: vi.fn(() => ({ top: 150, left: 100, height: 20 })),
       getValue: vi.fn(() => '// file content'),
       onMouseDown: vi.fn(() => ({ dispose: vi.fn() })),
+      onDidChangeCursorPosition: vi.fn((cb) => {
+        cursorListeners.push(cb);
+        return { dispose: cursorDispose };
+      }),
     };
 
-    return { mockEditor, actions, commands, mockModel };
+    return { mockEditor, actions, commands, mockModel, cursorListeners, cursorDispose };
   }
 
   it('registers inline-code-action with Ctrl+K shortcut on Monaco mount', () => {
@@ -243,5 +249,37 @@ describe('EditorPane Inline Code Action Integration', () => {
     fireEvent.click(closeBtn);
 
     expect(screen.queryByTestId('inline-action-bubble')).toBeNull();
+  });
+
+  it('tracks live cursor position and displays dynamic git branch without hardcoded main*', () => {
+    const { rerender } = render(<EditorPane branchName="feat/task-058" isGitDirty={false} />);
+
+    expect(screen.getByTestId('editor-git-branch').textContent).toBe('feat/task-058');
+
+    const { mockEditor, cursorListeners } = setupMockEditor();
+    act(() => {
+      capturedOnMount!(mockEditor, monaco);
+    });
+
+    // Initial position read from editor.getPosition()
+    expect(screen.getByTestId('editor-cursor-position').textContent).toBe('Ln 12, Col 5');
+
+    // Cursor movement updates status bar
+    act(() => {
+      for (const listener of cursorListeners) {
+        listener({ position: { lineNumber: 42, column: 18 } });
+      }
+    });
+    expect(screen.getByTestId('editor-cursor-position').textContent).toBe('Ln 42, Col 18');
+
+    // Dirty flag appends * only when dirty
+    rerender(<EditorPane branchName="feat/task-058" isGitDirty={true} />);
+    expect(screen.getByTestId('editor-git-branch').textContent).toBe('feat/task-058*');
+
+    // Clearing activeFilePath resets cursor position to Ln 1, Col 1
+    act(() => {
+      useEditorStore.setState({ activeFilePath: null });
+    });
+    expect(screen.getByTestId('editor-cursor-position').textContent).toBe('Ln 1, Col 1');
   });
 });

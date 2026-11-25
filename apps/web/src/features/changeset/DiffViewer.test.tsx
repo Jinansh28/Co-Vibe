@@ -60,8 +60,23 @@ describe('DiffViewer', () => {
       expect(global.fetch).toHaveBeenCalledWith('/api/v1/changesets/123/accept', expect.objectContaining({
         method: 'POST'
       }));
-      expect(onAccept).toHaveBeenCalledWith('123', ['Hunk 1', 'Hunk 2']);
+      expect(onAccept).toHaveBeenCalledWith('123', ['src/test.ts #1 @@ -1,1 +1,1 @@']);
     });
+  });
+
+  it('renders empty hunk list when originalContent and modifiedContent are identical', () => {
+    render(
+      <DiffViewer
+        changeSetId="cs-same"
+        originalContent="const a = 1;"
+        modifiedContent="const a = 1;"
+        filePath="src/same.ts"
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+      />
+    );
+
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
   it('calls onReject and API when reject is clicked', async () => {
@@ -160,5 +175,35 @@ describe('DiffViewer', () => {
       expect(screen.getByTestId('diff-viewer-error').textContent).toContain('Merge conflict detected');
     });
     expect(onAccept).not.toHaveBeenCalled();
+  });
+
+  it('routes Worker fallback changeset requests through VITE_API_URL when configured', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://co-vibe-api.workers.dev/');
+    const onAccept = vi.fn();
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: true });
+
+    try {
+      render(
+        <DiffViewer
+          changeSetId="cs-prod"
+          originalContent="old"
+          modifiedContent="new"
+          filePath="src/test.ts"
+          onAccept={onAccept}
+          onReject={vi.fn()}
+        />
+      );
+
+      fireEvent.click(screen.getByTestId('accept-button'));
+
+      await waitFor(() => {
+        expect(global.fetch).toHaveBeenCalledWith(
+          'https://co-vibe-api.workers.dev/api/v1/changesets/cs-prod/accept',
+          expect.objectContaining({ method: 'POST' })
+        );
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

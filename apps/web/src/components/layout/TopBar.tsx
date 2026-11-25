@@ -1,4 +1,7 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { RUNTIME_URL, pairWithRuntime } from '../../lib/runtimeConfig.js';
+
+export type RuntimeConnectionStatus = 'paired' | 'unpaired' | 'offline';
 
 interface TopBarProps {
   isSidebarOpen: boolean;
@@ -10,6 +13,10 @@ interface TopBarProps {
   isPreviewOpen?: boolean;
   onTogglePreview?: () => void;
   activeFilePath?: string | null;
+  workspaceName?: string | null;
+  branchName?: string | null;
+  pollIntervalMs?: number;
+  onRuntimeStatusChange?: (status: RuntimeConnectionStatus) => void;
   onRunProject?: () => void;
   onRunTests?: () => void;
   onBackToDashboard?: () => void;
@@ -26,14 +33,92 @@ export const TopBar: React.FC<TopBarProps> = ({
   isPreviewOpen = false,
   onTogglePreview,
   activeFilePath,
+  workspaceName,
+  branchName,
+  pollIntervalMs = 15000,
+  onRuntimeStatusChange,
   onRunProject,
   onRunTests,
   onBackToDashboard,
   onOpenQuickOpen,
 }) => {
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeConnectionStatus>('offline');
+  const [isPairing, setIsPairing] = useState(false);
+
+  const updateRuntimeStatus = useCallback(
+    (next: RuntimeConnectionStatus) => {
+      setRuntimeStatus(next);
+      onRuntimeStatusChange?.(next);
+    },
+    [onRuntimeStatusChange]
+  );
+
+  const checkRuntimeStatus = useCallback(
+    async (isCancelled?: () => boolean) => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2000);
+      try {
+        const healthRes = await fetch(`${RUNTIME_URL}/health`, { signal: controller.signal });
+        if (!healthRes || !healthRes.ok) {
+          if (!isCancelled?.()) updateRuntimeStatus('offline');
+          return;
+        }
+        try {
+          const pairingRes = await fetch(`${RUNTIME_URL}/api/v1/pairing/status`, {
+            signal: controller.signal,
+          });
+          if (pairingRes?.ok) {
+            const data = (await pairingRes.json()) as { paired?: boolean };
+            if (!isCancelled?.()) {
+              updateRuntimeStatus(data?.paired ? 'paired' : 'unpaired');
+            }
+            return;
+          }
+        } catch {
+          // Health succeeded; treat pairing status error as unpaired
+        }
+        if (!isCancelled?.()) updateRuntimeStatus('unpaired');
+      } catch {
+        if (!isCancelled?.()) updateRuntimeStatus('offline');
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    },
+    [updateRuntimeStatus]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    checkRuntimeStatus(() => cancelled);
+    const intervalId = setInterval(() => {
+      checkRuntimeStatus(() => cancelled);
+    }, pollIntervalMs);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, [checkRuntimeStatus, pollIntervalMs]);
+
+  const handlePairClick = async () => {
+    if (runtimeStatus !== 'unpaired' || isPairing) return;
+    setIsPairing(true);
+    try {
+      const token = await pairWithRuntime();
+      if (token) {
+        updateRuntimeStatus('paired');
+      } else {
+        await checkRuntimeStatus();
+      }
+    } finally {
+      setIsPairing(false);
+    }
+  };
+
   const isHtmlActive = Boolean(
     activeFilePath && (activeFilePath.endsWith('.html') || activeFilePath.endsWith('.htm'))
   );
+  const displayWorkspaceName = workspaceName?.trim() || 'Workspace';
+  const displayBranchName = branchName?.trim() || 'main';
   return (
     <header
       style={{
@@ -131,9 +216,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-secondary)' }}>
-          <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>Co-Vibe Workspace</span>
+          <span data-testid="topbar-workspace-name" style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
+            {displayWorkspaceName}
+          </span>
           <span style={{ color: 'var(--text-muted)' }}>/</span>
           <span
+            data-testid="topbar-branch-name"
             style={{
               fontFamily: 'var(--font-code)',
               fontSize: '11px',
@@ -143,7 +231,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               border: '1px solid var(--border-subtle)',
             }}
           >
-            main
+            {displayBranchName}
           </span>
         </div>
       </div>
@@ -269,8 +357,20 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Right section: Presence & Panel toggles */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        {/* Presence indicator badge */}
-        <div
+        {/* Live runtime health & pairing status indicator */}
+        <button
+          type="button"
+          data-testid="runtime-status-badge"
+          data-status={runtimeStatus}
+          onClick={handlePairClick}
+          disabled={runtimeStatus !== 'unpaired' || isPairing}
+          title={
+            runtimeStatus === 'paired'
+              ? 'Local runtime daemon is healthy and paired'
+              : runtimeStatus === 'unpaired'
+                ? 'Local runtime reachable — click to pair'
+                : 'Local runtime daemon is offline'
+          }
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -280,7 +380,13 @@ export const TopBar: React.FC<TopBarProps> = ({
             backgroundColor: 'var(--bg-input)',
             border: '1px solid var(--border-subtle)',
             fontSize: '11px',
-            color: 'var(--text-secondary)',
+            color:
+              runtimeStatus === 'paired'
+                ? 'var(--text-secondary)'
+                : runtimeStatus === 'unpaired'
+                  ? 'var(--warning, #d29922)'
+                  : 'var(--text-muted)',
+            cursor: runtimeStatus === 'unpaired' ? 'pointer' : 'default',
           }}
         >
           <span
@@ -288,11 +394,24 @@ export const TopBar: React.FC<TopBarProps> = ({
               width: '6px',
               height: '6px',
               borderRadius: '50%',
-              backgroundColor: 'var(--success)',
+              backgroundColor:
+                runtimeStatus === 'paired'
+                  ? 'var(--success)'
+                  : runtimeStatus === 'unpaired'
+                    ? 'var(--warning, #d29922)'
+                    : 'var(--error, #f85149)',
             }}
           />
-          <span>Runtime Ready</span>
-        </div>
+          <span>
+            {runtimeStatus === 'paired'
+              ? 'Runtime Paired'
+              : runtimeStatus === 'unpaired'
+                ? isPairing
+                  ? 'Pairing...'
+                  : 'Runtime Unpaired'
+                : 'Runtime Offline'}
+          </span>
+        </button>
 
         {/* Terminal Toggle Button */}
         <button
