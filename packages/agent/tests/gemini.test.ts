@@ -45,12 +45,17 @@ describe('GeminiProvider', () => {
     expect(response.finishReason).toBe('stop');
 
     expect(global.fetch).toHaveBeenCalledWith(
-      'https://mock.api/models/gemini-2.0-flash:generateContent?key=test-api-key',
+      'https://mock.api/models/gemini-2.0-flash:generateContent',
       expect.objectContaining({
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': 'test-api-key',
+        },
       })
     );
+    const [calledUrl] = vi.mocked(global.fetch).mock.calls[0];
+    expect(String(calledUrl)).not.toContain('key=');
   });
 
   it('generates function tool calls when returned by model', async () => {
@@ -336,6 +341,18 @@ describe('GeminiProvider', () => {
     }
 
     expect(result).toBe('Hello Gemini!');
+    expect(global.fetch).toHaveBeenCalledWith(
+      'https://mock.api/models/gemini-2.0-flash:streamGenerateContent?alt=sse',
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': 'test-api-key',
+        },
+      })
+    );
+    const [calledUrl] = vi.mocked(global.fetch).mock.calls[0];
+    expect(String(calledUrl)).not.toContain('key=');
   });
 });
 

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useCollaboration } from './useCollaboration.js';
 
-const { providerInstances, MockWebsocketProvider } = vi.hoisted(() => {
+const { providerInstances, MockWebsocketProvider, mockAuthState } = vi.hoisted(() => {
   const instances: Array<{
     serverUrl: string;
     roomName: string;
@@ -36,7 +36,9 @@ const { providerInstances, MockWebsocketProvider } = vi.hoisted(() => {
     }
   }
 
-  return { providerInstances: instances, MockWebsocketProvider: MockProvider };
+  const authState = { accessToken: 'test-jwt-token' as string | undefined };
+
+  return { providerInstances: instances, MockWebsocketProvider: MockProvider, mockAuthState: authState };
 });
 
 vi.mock('y-websocket', () => ({
@@ -45,13 +47,14 @@ vi.mock('y-websocket', () => ({
 
 vi.mock('../auth/useAuth.js', () => ({
   useAuth: () => ({
-    session: { access_token: 'test-jwt-token' },
+    session: mockAuthState.accessToken ? { access_token: mockAuthState.accessToken } : null,
   }),
 }));
 
 describe('useCollaboration WebSocket URL routing', () => {
   beforeEach(() => {
     providerInstances.length = 0;
+    mockAuthState.accessToken = 'test-jwt-token';
   });
 
   afterEach(() => {
@@ -96,5 +99,39 @@ describe('useCollaboration WebSocket URL routing', () => {
 
     expect(providerInstances).toHaveLength(1);
     expect(providerInstances[0].serverUrl).toBe('wss://realtime.co-vibe.dev/api/v1/workspaces');
+  });
+
+  it('resets connected and synced states when workspaceId or token changes or clears', () => {
+    const { result, rerender } = renderHook(
+      ({ wsId }: { wsId: string }) =>
+        useCollaboration(wsId, null, null, { name: 'Dev', color: '#38bdf8' }),
+      { initialProps: { wsId: 'ws-a' } }
+    );
+
+    act(() => {
+      (providerInstances[0] as any).emit('status', { status: 'connected' });
+      (providerInstances[0] as any).emit('sync', true);
+    });
+    expect(result.current.connected).toBe(true);
+    expect(result.current.synced).toBe(true);
+
+    // Switching workspaceId must reset connected & synced immediately
+    rerender({ wsId: 'ws-b' });
+    expect(result.current.connected).toBe(false);
+    expect(result.current.synced).toBe(false);
+    expect(providerInstances[0].disconnect).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      (providerInstances[1] as any).emit('status', { status: 'connected' });
+      (providerInstances[1] as any).emit('sync', true);
+    });
+    expect(result.current.connected).toBe(true);
+    expect(result.current.synced).toBe(true);
+
+    // Clearing token or workspaceId must not leave stale connected/synced=true
+    mockAuthState.accessToken = undefined;
+    rerender({ wsId: '' });
+    expect(result.current.connected).toBe(false);
+    expect(result.current.synced).toBe(false);
   });
 });

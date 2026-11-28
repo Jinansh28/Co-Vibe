@@ -70,8 +70,9 @@ describe('TerminalPane Component with Problems Drawer & Multi-Tab Sessions', () 
   it('switches to Problems tab and displays ProblemsView when Problems tab is clicked', () => {
     render(<TerminalPane isOpen={true} />);
 
-    // Initially in terminal tab (shows default dev output)
-    expect(screen.getByText('VITE v5.4.10 ready in 240 ms')).toBeDefined();
+    // Initially in terminal tab (shows honest empty state rather than fake Vite banner)
+    expect(screen.getByTestId('terminal-empty-state').textContent).toContain('No terminal output yet');
+    expect(screen.queryByText('VITE v5.4.10 ready in 240 ms')).toBeNull();
     expect(screen.queryByTestId('problems-empty-state')).toBeNull();
 
     // Click Problems tab
@@ -80,6 +81,18 @@ describe('TerminalPane Component with Problems Drawer & Multi-Tab Sessions', () 
     // ProblemsView is rendered with empty state
     expect(screen.getByTestId('problems-empty-state')).toBeDefined();
     expect(screen.getByText('No diagnostics or errors detected.')).toBeDefined();
+  });
+
+  it('renders honest empty state for tests tab and live runtime status for output tab', () => {
+    render(<TerminalPane isOpen={true} runtimeStatus="paired" />);
+
+    fireEvent.click(screen.getByTestId('terminal-tab-tests'));
+    expect(screen.getByTestId('tests-empty-state').textContent).toContain('No test run yet');
+    expect(screen.queryByText(/6 test suites passed/)).toBeNull();
+
+    fireEvent.click(screen.getByTestId('terminal-tab-output'));
+    expect(screen.getByTestId('output-status-log').textContent).toContain('connected and paired');
+    expect(screen.queryByText(/Container sandbox ready/)).toBeNull();
   });
 
   it('renders diagnostics list in Problems tab and passes onNavigateToFile and onFixWithAI', () => {

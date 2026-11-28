@@ -11,6 +11,7 @@ export interface FileItem {
 
 interface FileTreeProps {
   workspaceId?: string | null;
+  workspaceName?: string | null;
 }
 
 const InlineInput = ({
@@ -88,7 +89,8 @@ const InlineInput = ({
   );
 };
 
-export const FileTree: React.FC<FileTreeProps> = ({ workspaceId }) => {
+export const FileTree: React.FC<FileTreeProps> = ({ workspaceId, workspaceName }) => {
+  const displayWorkspaceName = workspaceName?.trim() || workspaceId?.trim() || 'Workspace';
   const { activeFilePath, openFile, closeFile, openFiles } = useEditorStore();
   const { fileTree, fetchTree, createFileOrFolder, deleteFileOrFolder } = useFiles(workspaceId);
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
@@ -458,7 +460,12 @@ export const FileTree: React.FC<FileTreeProps> = ({ workspaceId }) => {
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <polyline points="6 9 12 15 18 9" />
         </svg>
-        <span style={{ textTransform: 'uppercase', letterSpacing: '0.3px' }}>Co-Vibe Monorepo</span>
+        <span
+          data-testid="filetree-workspace-header"
+          style={{ textTransform: 'uppercase', letterSpacing: '0.3px' }}
+        >
+          {displayWorkspaceName}
+        </span>
       </div>
       <div style={{ paddingTop: '4px', overflowY: 'auto', flex: 1 }}>
         {creationMode?.basePath === '' && (

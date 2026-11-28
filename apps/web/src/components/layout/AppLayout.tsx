@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { TopBar } from './TopBar.js';
+import { TopBar, type RuntimeConnectionStatus } from './TopBar.js';
 import { Sidebar } from './Sidebar.js';
 import { EditorPane, type CodeActionTriggerPayload } from './EditorPane.js';
 import { AgentPanel, type VisualAttachment, type CodeSnippetAttachment } from '../../features/agent/AgentPanel.js';
@@ -14,6 +14,8 @@ import { QuickOpenModal } from '../../features/editor/QuickOpenModal.js';
 import { useOptionalNotification } from '../../context/NotificationContext.js';
 import type { DiagnosticItem } from '../../features/editor/useDiagnosticsStore.js';
 import { RUNTIME_URL, fetchRuntime } from '../../lib/runtimeConfig.js';
+import { apiUrl } from '../../lib/apiConfig.js';
+import { useAuth } from '../../features/auth/useAuth.js';
 import * as monaco from 'monaco-editor';
 
 const DEFAULT_SIDEBAR_WIDTH = 260;
@@ -34,6 +36,8 @@ const MIN_EDITOR_WIDTH = 220;
 
 interface AppLayoutProps {
   workspaceId?: string | null;
+  workspaceName?: string | null;
+  branchName?: string | null;
   initialSidebarOpen?: boolean;
   initialTerminalOpen?: boolean;
   initialAgentOpen?: boolean;
@@ -42,11 +46,17 @@ interface AppLayoutProps {
 
 export const AppLayout: React.FC<AppLayoutProps> = ({
   workspaceId,
+  workspaceName,
+  branchName,
   initialSidebarOpen = true,
   initialTerminalOpen = true,
   initialAgentOpen = true,
   onBackToDashboard,
 }) => {
+  const { session } = useAuth();
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeConnectionStatus>('offline');
+  const [liveBranchName, setLiveBranchName] = useState<string | null>(branchName ?? null);
+  const [isGitDirty, setIsGitDirty] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(initialSidebarOpen);
   const [isTerminalOpen, setIsTerminalOpen] = useState(initialTerminalOpen);
   const [isAgentOpen, setIsAgentOpen] = useState(initialAgentOpen);
@@ -99,6 +109,40 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const { activeFilePath, openFiles, openFile, saveActiveFile } = useEditorStore();
   const { fileTree, fetchTree, saveFileContent, getFileContent } = useFiles(workspaceId);
   const flattenedFiles = useMemo(() => flattenFileTree(fileTree), [fileTree]);
+
+  useEffect(() => {
+    setLiveBranchName(branchName ?? null);
+  }, [branchName]);
+
+  useEffect(() => {
+    if (!workspaceId || !session?.access_token) {
+      setIsGitDirty(false);
+      return;
+    }
+    const controller = new AbortController();
+    fetch(apiUrl(`/api/v1/workspaces/${workspaceId}/status`), {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { status?: { branch?: string; modified?: unknown[]; staged?: unknown[]; untracked?: unknown[] } } | null) => {
+        if (!data?.status) return;
+        if (typeof data.status.branch === 'string' && data.status.branch.trim()) {
+          setLiveBranchName(data.status.branch.trim());
+        }
+        const dirty = Boolean(
+          (Array.isArray(data.status.modified) && data.status.modified.length > 0) ||
+            (Array.isArray(data.status.staged) && data.status.staged.length > 0) ||
+            (Array.isArray(data.status.untracked) && data.status.untracked.length > 0)
+        );
+        setIsGitDirty(dirty);
+      })
+      .catch(() => {
+        // Ignore offline/unpaired git status fetch errors
+      });
+
+    return () => controller.abort();
+  }, [workspaceId, session?.access_token]);
 
   useEffect(() => {
     fetchTree();
@@ -549,6 +593,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         isPreviewOpen={isPreviewOpen}
         onTogglePreview={handleTogglePreview}
         activeFilePath={activeFilePath}
+        workspaceName={workspaceName}
+        branchName={liveBranchName}
+        onRuntimeStatusChange={setRuntimeStatus}
         onBackToDashboard={onBackToDashboard}
         onRunProject={handleRunProject}
         onRunTests={handleRunTests}
@@ -572,6 +619,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         <Sidebar
           isOpen={isSidebarOpen}
           workspaceId={workspaceId}
+          workspaceName={workspaceName}
           width={effectiveSidebarWidth}
           minWidth={sidebarMinBound}
           maxWidth={sidebarMaxBound}
@@ -582,6 +630,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         {/* Central Editor Surface */}
         <EditorPane
           workspaceId={workspaceId}
+          branchName={liveBranchName}
+          isGitDirty={isGitDirty}
           onTriggerCodeAction={handleTriggerCodeAction}
         />
 
@@ -704,6 +754,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         isOpen={isTerminalOpen}
         onClose={() => setIsTerminalOpen(false)}
         onSendInput={handleSendInput}
+        runtimeStatus={runtimeStatus}
         onNavigateToFile={handleNavigateToFile}
         onFixWithAI={handleFixWithAI}
         onFixTerminalError={handleFixTerminalError}

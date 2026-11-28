@@ -12,6 +12,7 @@ import { useFiles } from '../../features/editor/useFiles.js';
 import { InlineActionBubble } from '../../features/editor/InlineActionBubble.js';
 import { useOptionalNotification } from '../../context/NotificationContext.js';
 import type { CodeSnippetAttachment } from '../../features/agent/AgentPanel.js';
+import { apiUrl } from '../../lib/apiConfig.js';
 
 function stringToColor(str: string) {
   let hash = 0;
@@ -34,6 +35,8 @@ export interface CodeActionTriggerPayload {
 
 export interface EditorPaneProps {
   workspaceId?: string | null;
+  branchName?: string | null;
+  isGitDirty?: boolean;
   value?: string;
   defaultValue?: string;
   onChange?: (value: string | undefined, ev: editor.IModelContentChangedEvent) => void;
@@ -44,6 +47,8 @@ export interface EditorPaneProps {
 
 export const EditorPane: React.FC<EditorPaneProps> = ({
   workspaceId,
+  branchName,
+  isGitDirty,
   value,
   defaultValue,
   onChange,
@@ -66,7 +71,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
         : language.charAt(0).toUpperCase() + language.slice(1))
     : '';
 
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const userState = {
     name: user?.email || 'Anonymous',
     color: stringToColor(user?.email || 'anon'),
@@ -75,6 +80,12 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
   const notificationContext = useOptionalNotification();
   const [editorInstance, setEditorInstance] = useState<editor.IStandaloneCodeEditor | null>(null);
   const editorContainerRef = useRef<HTMLDivElement>(null);
+  const [cursorPosition, setCursorPosition] = useState<{ lineNumber: number; column: number }>({
+    lineNumber: 1,
+    column: 1,
+  });
+  const [fetchedBranch, setFetchedBranch] = useState<string | null>(null);
+  const [fetchedDirty, setFetchedDirty] = useState(false);
 
   const pendingCursor = rawStore?.pendingCursor;
   const clearPendingCursor = rawStore?.clearPendingCursor;
@@ -235,6 +246,61 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
     [onMount, triggerInlineAction]
   );
 
+  // Reset cursor position when active file clears
+  useEffect(() => {
+    if (!activeFilePath) {
+      setCursorPosition({ lineNumber: 1, column: 1 });
+    }
+  }, [activeFilePath]);
+
+  // Track live cursor line/column in Monaco
+  useEffect(() => {
+    if (!editorInstance) return;
+    const initialPos = editorInstance.getPosition?.();
+    if (initialPos) {
+      setCursorPosition({ lineNumber: initialPos.lineNumber, column: initialPos.column });
+    }
+    const cursorDisposable = editorInstance.onDidChangeCursorPosition?.((e) => {
+      setCursorPosition({
+        lineNumber: e.position.lineNumber,
+        column: e.position.column,
+      });
+    });
+    return () => {
+      cursorDisposable?.dispose?.();
+    };
+  }, [editorInstance]);
+
+  // Fetch workspace git status if caller did not provide live dirty/branch props
+  useEffect(() => {
+    if (isGitDirty !== undefined || !workspaceId || !session?.access_token) {
+      return;
+    }
+    const controller = new AbortController();
+    fetch(apiUrl(`/api/v1/workspaces/${workspaceId}/status`), {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { status?: { branch?: string; modified?: unknown[]; staged?: unknown[]; untracked?: unknown[] } } | null) => {
+        if (!data?.status) return;
+        if (typeof data.status.branch === 'string' && data.status.branch.trim()) {
+          setFetchedBranch(data.status.branch.trim());
+        }
+        const dirty = Boolean(
+          (Array.isArray(data.status.modified) && data.status.modified.length > 0) ||
+            (Array.isArray(data.status.staged) && data.status.staged.length > 0) ||
+            (Array.isArray(data.status.untracked) && data.status.untracked.length > 0)
+        );
+        setFetchedDirty(dirty);
+      })
+      .catch(() => {
+        // Ignore offline/unpaired git status fetch errors
+      });
+
+    return () => controller.abort();
+  }, [workspaceId, session?.access_token, isGitDirty]);
+
   // Close inline action bubble when active file changes
   useEffect(() => {
     setInlineActionState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
@@ -269,6 +335,9 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
   const handleInlineBubbleClose = () => {
     setInlineActionState((prev) => ({ ...prev, visible: false }));
   };
+
+  const effectiveBranch = branchName?.trim() || fetchedBranch || 'main';
+  const effectiveDirty = isGitDirty !== undefined ? isGitDirty : fetchedDirty;
 
   return (
     <main
@@ -363,16 +432,21 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-secondary)' }}>
+          <span
+            data-testid="editor-git-branch"
+            style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-secondary)' }}
+          >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="6" y1="3" x2="6" y2="15" />
               <circle cx="18" cy="6" r="3" />
               <circle cx="6" cy="18" r="3" />
               <path d="M18 9a9 9 0 0 1-9 9" />
             </svg>
-            main*
+            {`${effectiveBranch}${effectiveDirty ? '*' : ''}`}
           </span>
-          <span>Ln 1, Col 1</span>
+          <span data-testid="editor-cursor-position">
+            Ln {cursorPosition.lineNumber}, Col {cursorPosition.column}
+          </span>
           <span>Spaces: 2</span>
         </div>
 

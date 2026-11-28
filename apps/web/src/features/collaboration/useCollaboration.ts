@@ -25,6 +25,9 @@ export function useCollaboration(
   const token = session?.access_token;
 
   useEffect(() => {
+    setConnected(false);
+    setSynced(false);
+
     if (!workspaceId || !token) return;
 
     const doc = new Y.Doc();
@@ -59,6 +62,9 @@ export function useCollaboration(
       setSynced(false);
       provider.disconnect();
       doc.destroy();
+      providerRef.current = null;
+      docRef.current = null;
+      awarenessManagerRef.current = null;
     };
   }, [workspaceId, token]);
 
@@ -128,5 +134,5 @@ export function useCollaboration(
     };
   }, [filePath, editorInstance, synced, workspaceId]);
 
-  return { connected };
+  return { connected, synced };
 }

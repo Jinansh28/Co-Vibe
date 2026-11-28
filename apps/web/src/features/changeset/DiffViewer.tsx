@@ -42,6 +42,37 @@ export function extractHunkLabelsFromPatch(patch?: string): string[] {
   return labels;
 }
 
+export function deriveDiffHunkLabels(
+  filePath: string,
+  originalContent: string,
+  modifiedContent: string
+): string[] {
+  if (originalContent === modifiedContent) return [];
+  const origLines = originalContent.replace(/\r\n/g, '\n').split('\n');
+  const modLines = modifiedContent.replace(/\r\n/g, '\n').split('\n');
+
+  let prefix = 0;
+  const minLen = Math.min(origLines.length, modLines.length);
+  while (prefix < minLen && origLines[prefix] === modLines[prefix]) {
+    prefix++;
+  }
+
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    origLines[origLines.length - 1 - suffix] === modLines[modLines.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+
+  const origStart = prefix + 1;
+  const origCount = origLines.length - prefix - suffix;
+  const modStart = prefix + 1;
+  const modCount = modLines.length - prefix - suffix;
+
+  return [`${filePath} #1 @@ -${origStart},${origCount} +${modStart},${modCount} @@`];
+}
+
 export const DiffViewer: React.FC<DiffViewerProps> = ({
   changeSetId,
   originalContent,
@@ -54,11 +85,15 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   onReject,
 }) => {
   const parsedPatchHunks = React.useMemo(() => extractHunkLabelsFromPatch(patch), [patch]);
+  const derivedHunks = React.useMemo(
+    () => deriveDiffHunkLabels(filePath, originalContent, modifiedContent),
+    [filePath, originalContent, modifiedContent]
+  );
   const hunks = React.useMemo(() => {
     if (propHunks && propHunks.length > 0) return propHunks;
     if (parsedPatchHunks.length > 0) return parsedPatchHunks;
-    return ['Hunk 1', 'Hunk 2'];
-  }, [propHunks, parsedPatchHunks]);
+    return derivedHunks;
+  }, [propHunks, parsedPatchHunks, derivedHunks]);
 
   const [selectedHunks, setSelectedHunks] = useState<string[]>(hunks);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

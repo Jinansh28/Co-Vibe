@@ -9,6 +9,7 @@ const DEFAULT_SIDEBAR_MAX_WIDTH = 480;
 interface SidebarProps {
   isOpen: boolean;
   workspaceId?: string | null;
+  workspaceName?: string | null;
   width?: number;
   minWidth?: number;
   maxWidth?: number;
@@ -19,6 +20,7 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   workspaceId,
+  workspaceName,
   width,
   minWidth = DEFAULT_SIDEBAR_MIN_WIDTH,
   maxWidth = DEFAULT_SIDEBAR_MAX_WIDTH,
@@ -59,7 +61,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           overflow: 'hidden',
         }}
       >
-        <FileTree workspaceId={workspaceId} />
+        <FileTree workspaceId={workspaceId} workspaceName={workspaceName} />
       </div>
 
       <ResizeHandle

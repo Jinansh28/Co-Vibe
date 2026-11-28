@@ -155,13 +155,14 @@ export class GeminiProvider implements AIProvider {
 
   async generate(options: GenerateOptions): Promise<GenerateResponse> {
     const model = options.model === 'default' ? this.defaultModel : options.model;
-    const url = `${this.baseUrl}/models/${model}:generateContent?key=${this.apiKey}`;
+    const url = `${this.baseUrl}/models/${model}:generateContent`;
     const payload = this.formatPayload(options);
 
     const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'x-goog-api-key': this.apiKey,
       },
       body: JSON.stringify(payload),
     });
@@ -220,13 +221,14 @@ export class GeminiProvider implements AIProvider {
 
   async *stream(options: GenerateOptions): AsyncGenerator<string, void, unknown> {
     const model = options.model === 'default' ? this.defaultModel : options.model;
-    const url = `${this.baseUrl}/models/${model}:streamGenerateContent?alt=sse&key=${this.apiKey}`;
+    const url = `${this.baseUrl}/models/${model}:streamGenerateContent?alt=sse`;
     const payload = this.formatPayload(options);
 
     const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'x-goog-api-key': this.apiKey,
       },
       body: JSON.stringify(payload),
     });

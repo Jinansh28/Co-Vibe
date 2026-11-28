@@ -63,15 +63,15 @@ describe('AppLayout IDE Shell Grid', () => {
     render(<AppLayout />);
 
     const terminalToggle = screen.getByRole('button', { name: /Toggle Terminal/i });
-    expect(screen.queryByText('VITE v5.4.10 ready in 240 ms')).not.toBeNull();
+    expect(screen.queryByTestId('terminal-empty-state')).not.toBeNull();
 
     // Collapse Terminal
     fireEvent.click(terminalToggle);
-    expect(screen.queryByText('VITE v5.4.10 ready in 240 ms')).toBeNull();
+    expect(screen.queryByTestId('terminal-empty-state')).toBeNull();
 
     // Expand Terminal
     fireEvent.click(terminalToggle);
-    expect(screen.queryByText('VITE v5.4.10 ready in 240 ms')).not.toBeNull();
+    expect(screen.queryByTestId('terminal-empty-state')).not.toBeNull();
   });
 
   it('renders Preview button in TopBar and opens HTML preview pane when an HTML file is active', async () => {
