@@ -6,7 +6,8 @@ import {
 } from '@co-vibe/protocol';
 import { redactSecrets } from '@co-vibe/security';
 
-export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'closed';
+export type ConnectionState =
+  'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'closed';
 
 export interface WorkerClientOptions {
   workerUrl: string;
@@ -61,7 +62,9 @@ export class WorkerClient {
     this.WebSocketCtor = options.webSocketCtor || (globalThis as any).WebSocket;
 
     if (!this.WebSocketCtor) {
-      throw new Error('WebSocket implementation is missing. Provide webSocketCtor in WorkerClientOptions.');
+      throw new Error(
+        'WebSocket implementation is missing. Provide webSocketCtor in WorkerClientOptions.'
+      );
     }
   }
 
@@ -141,7 +144,11 @@ export class WorkerClient {
         }
       }
 
-      if (data && typeof data === 'object' && (data as Record<string, unknown>).type === 'rpc.request') {
+      if (
+        data &&
+        typeof data === 'object' &&
+        (data as Record<string, unknown>).type === 'rpc.request'
+      ) {
         void this.handleRpcRequest(data);
         return;
       }
@@ -204,7 +211,9 @@ export class WorkerClient {
 
   private async handleRpcRequest(raw: unknown): Promise<void> {
     const rawId =
-      raw && typeof raw === 'object' && typeof (raw as Record<string, unknown>).requestId === 'string'
+      raw &&
+      typeof raw === 'object' &&
+      typeof (raw as Record<string, unknown>).requestId === 'string'
         ? ((raw as Record<string, unknown>).requestId as string)
         : 'unknown';
 

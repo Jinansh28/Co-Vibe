@@ -34,7 +34,10 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
 
     await inMemoryProjectService.addMember(project.id, viewerSub, 'viewer@co-vibe.dev', 'viewer');
 
-    const { taskId, runId } = await inMemoryAgentHistoryService.createTask(workspaceId, 'Update file');
+    const { taskId, runId } = await inMemoryAgentHistoryService.createTask(
+      workspaceId,
+      'Update file'
+    );
     changeSetId = await inMemoryAgentHistoryService.saveChangeSet(
       taskId,
       runId,
@@ -45,11 +48,17 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
     ownerToken = await sign({ sub: ownerSub, email: 'owner@co-vibe.dev', exp }, SECRET, 'HS256');
     viewerToken = await sign({ sub: viewerSub, email: 'viewer@co-vibe.dev', exp }, SECRET, 'HS256');
-    outsiderToken = await sign({ sub: outsiderSub, email: 'outsider@co-vibe.dev', exp }, SECRET, 'HS256');
+    outsiderToken = await sign(
+      { sub: outsiderSub, email: 'outsider@co-vibe.dev', exp },
+      SECRET,
+      'HS256'
+    );
   });
 
   it('enforces auth (401), missing changeset (404), and RBAC (403 for outsider & viewer)', async () => {
-    const unauth = await app.request(`/api/v1/changesets/${changeSetId}/accept`, { method: 'POST' });
+    const unauth = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
+      method: 'POST',
+    });
     expect(unauth.status).toBe(401);
 
     const missing = await app.request('/api/v1/changesets/non-existent-id/accept', {
@@ -163,5 +172,104 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
 
     const updated = await inMemoryAgentHistoryService.getChangeSetById(changeSetId);
     expect(updated?.status).toBe('rejected');
+  });
+
+  it('validates payloads, handles conflicted/rejected/offline accept states, and surfaces runtime failures', async () => {
+    const badJson = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+      body: '{invalid',
+    });
+    expect(badJson.status).toBe(400);
+
+    const badSchema = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acceptedHunks: 'not-an-array' }),
+    });
+    expect(badSchema.status).toBe(400);
+
+    // Offline fallback on accept when no runtime is connected
+    const offlineAccept = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    expect(offlineAccept.status).toBe(200);
+
+    // Connected runtime returning conflicted payload object (409)
+    const cleanupConflictPayload = runtimeBridge.registerConnection({
+      runtimeId: 'rt-cs-conflict-res',
+      workspaceId,
+      socket: {
+        send: (raw: string) => {
+          const req = JSON.parse(raw);
+          queueMicrotask(() => {
+            runtimeBridge.handleIncomingMessage({
+              type: 'rpc.response',
+              requestId: req.requestId,
+              ok: true,
+              result: { status: 'conflicted', message: 'Conflict on line 1' },
+            });
+          });
+        },
+      },
+    });
+    const conflictPayloadRes = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    expect(conflictPayloadRes.status).toBe(409);
+    cleanupConflictPayload();
+
+    // Connected runtime returning rejected status on accept (200) and generic 502 error
+    let callNum = 0;
+    const cleanupMixed = runtimeBridge.registerConnection({
+      runtimeId: 'rt-cs-mixed',
+      workspaceId,
+      socket: {
+        send: (raw: string) => {
+          const req = JSON.parse(raw);
+          callNum += 1;
+          const idx = callNum;
+          queueMicrotask(() => {
+            if (idx === 1) {
+              runtimeBridge.handleIncomingMessage({
+                type: 'rpc.response',
+                requestId: req.requestId,
+                ok: true,
+                result: { status: 'rejected' },
+              });
+            } else {
+              runtimeBridge.handleIncomingMessage({
+                type: 'rpc.response',
+                requestId: req.requestId,
+                ok: false,
+                error: { code: 'APPLY_FAILED', message: 'Git error', status: 500 },
+              });
+            }
+          });
+        },
+      },
+    });
+
+    const rejectedRes = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    expect(rejectedRes.status).toBe(200);
+    expect(((await rejectedRes.json()) as Record<string, any>).status).toBe('rejected');
+
+    const badGwAccept = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    expect(badGwAccept.status).toBe(502);
+
+    const badGwReject = await app.request(`/api/v1/changesets/${changeSetId}/reject`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    expect(badGwReject.status).toBe(502);
+    cleanupMixed();
   });
 });

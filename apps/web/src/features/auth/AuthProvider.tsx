@@ -28,13 +28,18 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
 
     async function getInitialSession() {
       try {
-        const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500));
-        const sessionPromise = supabase.auth.getSession().then(({ data, error }) => {
-          if (error) {
-            console.warn('Error fetching Supabase session:', error.message);
-          }
-          return data?.session ?? null;
-        }).catch(() => null);
+        const timeoutPromise = new Promise<null>((resolve) =>
+          setTimeout(() => resolve(null), 1500)
+        );
+        const sessionPromise = supabase.auth
+          .getSession()
+          .then(({ data, error }) => {
+            if (error) {
+              console.warn('Error fetching Supabase session:', error.message);
+            }
+            return data?.session ?? null;
+          })
+          .catch(() => null);
 
         const currentSession = await Promise.race([sessionPromise, timeoutPromise]);
         if (mounted) {
@@ -52,7 +57,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
 
     getInitialSession();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, currentSession) => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, currentSession) => {
       if (mounted) {
         setSession(currentSession);
         setUser(currentSession?.user ?? null);

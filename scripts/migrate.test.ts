@@ -58,10 +58,11 @@ describe('Database Initial Migration (TASK-006)', () => {
 
       // Verify public.repositories table
       expect(sql).toContain('CREATE TABLE IF NOT EXISTS public.repositories');
-      expect(sql).toContain('uq_repositories_project_owner_repo UNIQUE (project_id, owner_name, repo_name)');
+      expect(sql).toContain(
+        'uq_repositories_project_owner_repo UNIQUE (project_id, owner_name, repo_name)'
+      );
     });
   });
-
 
   describe('Migration Runner (scripts/migrate.ts)', () => {
     let executedQueries: Array<{ sql: string; params?: unknown[] }>;
@@ -111,7 +112,9 @@ describe('Database Initial Migration (TASK-006)', () => {
       expect(result.applied).toContain('008_github_oauth_tokens.sql');
       expect(result.skipped).toHaveLength(0);
 
-      const insertQuery = executedQueries.find((q) => q.sql.includes('INSERT INTO public.schema_migrations'));
+      const insertQuery = executedQueries.find((q) =>
+        q.sql.includes('INSERT INTO public.schema_migrations')
+      );
       expect(insertQuery?.sql).toContain('$1');
       expect(insertQuery?.params).toEqual(['001_initial_schema.sql']);
 

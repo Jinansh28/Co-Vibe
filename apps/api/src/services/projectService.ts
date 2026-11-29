@@ -1,7 +1,11 @@
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { User, Project, Workspace, ProjectMember, Repository } from '@co-vibe/shared';
-import type { CreateProjectInput, CreateWorkspaceInput, ProjectMemberRole } from '@co-vibe/protocol';
+import type {
+  CreateProjectInput,
+  CreateWorkspaceInput,
+  ProjectMemberRole,
+} from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 
 function generateUUID(): string {
@@ -22,7 +26,13 @@ export function isValidUuid(id: string): boolean {
 }
 
 export type GetProjectResult =
-  | { status: 'ok'; project: Project; role: ProjectMemberRole; members: ProjectMember[]; workspaces: Workspace[] }
+  | {
+      status: 'ok';
+      project: Project;
+      role: ProjectMemberRole;
+      members: ProjectMember[];
+      workspaces: Workspace[];
+    }
   | { status: 'invalid_id' }
   | { status: 'not_found' }
   | { status: 'forbidden' };
@@ -254,8 +264,9 @@ export class SupabaseProjectService implements IProjectService {
   ): Promise<{ project: Project; member: ProjectMember }> {
     const user = await this.getOrCreateUser(authUserId, email);
     const now = new Date().toISOString();
-    const joinCode = Array.from({ length: 6 }, () =>
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 36)]
+    const joinCode = Array.from(
+      { length: 6 },
+      () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 36)]
     ).join('');
 
     const newProject = {
@@ -354,12 +365,14 @@ export class SupabaseProjectService implements IProjectService {
     // High-performance single-roundtrip join via PostgREST
     const { data: projectRow, error: pErr } = await this.client
       .from('projects')
-      .select(`
+      .select(
+        `
         *,
         project_members (*),
         workspaces (*),
         repositories (*)
-      `)
+      `
+      )
       .eq('id', projectId)
       .maybeSingle();
 
@@ -422,10 +435,12 @@ export class SupabaseProjectService implements IProjectService {
 
     const { data: memberRows, error: mErr } = await this.client
       .from('project_members')
-      .select(`
+      .select(
+        `
         project_id,
         projects (*, repositories (*))
-      `)
+      `
+      )
       .eq('user_id', userId);
 
     if (isTableMissingError(mErr)) {
@@ -519,7 +534,10 @@ export class SupabaseProjectService implements IProjectService {
     return { status: 'ok', workspace: mapWorkspace(wsData) };
   }
 
-  public async listWorkspaces(projectId: string, authUserId: string): Promise<ListWorkspacesResult> {
+  public async listWorkspaces(
+    projectId: string,
+    authUserId: string
+  ): Promise<ListWorkspacesResult> {
     if (!isValidUuid(projectId)) {
       return { status: 'invalid_id' };
     }
@@ -794,8 +812,9 @@ export class InMemoryProjectService implements IProjectService {
   ): Promise<{ project: Project; member: ProjectMember }> {
     const user = await this.getOrCreateUser(authUserId, email);
     const now = new Date().toISOString();
-    const joinCode = Array.from({ length: 6 }, () =>
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 36)]
+    const joinCode = Array.from(
+      { length: 6 },
+      () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 36)]
     ).join('');
 
     const project: Project = {
@@ -958,7 +977,10 @@ export class InMemoryProjectService implements IProjectService {
     return { status: 'ok', workspace };
   }
 
-  public async listWorkspaces(projectId: string, authUserId: string): Promise<ListWorkspacesResult> {
+  public async listWorkspaces(
+    projectId: string,
+    authUserId: string
+  ): Promise<ListWorkspacesResult> {
     if (!isValidUuid(projectId)) {
       return { status: 'invalid_id' };
     }
@@ -1098,8 +1120,7 @@ let cachedKey = '';
 
 export function getProjectService(env?: Env['Bindings']): IProjectService {
   const supabaseUrl =
-    env?.SUPABASE_URL ||
-    (typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
+    env?.SUPABASE_URL || (typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
   const serviceRoleKey =
     (env as any)?.SUPABASE_SERVICE_ROLE_KEY ||
     (typeof process !== 'undefined' ? process.env?.SUPABASE_SERVICE_ROLE_KEY : undefined);

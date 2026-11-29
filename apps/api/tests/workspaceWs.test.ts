@@ -108,7 +108,8 @@ describe('Workspace WebSocket Route Auth & RBAC (/api/v1/workspaces/:id/room)', 
 
   it('verifies user identity via Supabase /auth/v1/user introspection and enforces membership', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.endsWith('/auth/v1/user')) {
         return new Response(JSON.stringify({ id: outsiderSub }), {
           status: 200,
@@ -116,10 +117,13 @@ describe('Workspace WebSocket Route Auth & RBAC (/api/v1/workspaces/:id/room)', 
         });
       }
       // Return PGRST205 for PostgREST calls so SupabaseProjectService falls back to inMemoryProjectService
-      return new Response(JSON.stringify({ code: 'PGRST205', message: 'Could not find the table' }), {
-        status: 404,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({ code: 'PGRST205', message: 'Could not find the table' }),
+        {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        }
+      );
     });
 
     const mockDo = {

@@ -41,12 +41,12 @@ export class GitManager {
 
   async getStatus(): Promise<GitStatus> {
     const output = await this.exec(['status', '--porcelain']);
-    const lines = output.split('\n').filter(line => line.trim().length > 0);
-    
+    const lines = output.split('\n').filter((line) => line.trim().length > 0);
+
     const status: GitStatus = {
       staged: [],
       modified: [],
-      untracked: []
+      untracked: [],
     };
 
     for (const line of lines) {

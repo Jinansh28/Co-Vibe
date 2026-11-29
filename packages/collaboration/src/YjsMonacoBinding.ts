@@ -9,11 +9,7 @@ export class YjsMonacoAdapter {
   private editorInstance: editor.IStandaloneCodeEditor;
   private awareness: Awareness;
 
-  constructor(
-    yText: Y.Text,
-    editorInstance: editor.IStandaloneCodeEditor,
-    awareness: Awareness
-  ) {
+  constructor(yText: Y.Text, editorInstance: editor.IStandaloneCodeEditor, awareness: Awareness) {
     this.yText = yText;
     this.editorInstance = editorInstance;
     this.awareness = awareness;

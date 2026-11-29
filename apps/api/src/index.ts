@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import type { HealthCheckResponse } from '@co-vibe/protocol';
 import { authMiddleware, type Env } from './middleware/auth.js';
@@ -42,7 +42,9 @@ export function getWorkerAllowedOrigins(env?: Env['Bindings']): string[] {
 
   const environment =
     env?.ENVIRONMENT ||
-    (typeof process !== 'undefined' ? process.env?.ENVIRONMENT || process.env?.NODE_ENV : undefined);
+    (typeof process !== 'undefined'
+      ? process.env?.ENVIRONMENT || process.env?.NODE_ENV
+      : undefined);
   return environment === 'production' ? [] : [...DEFAULT_DEV_ORIGINS];
 }
 
@@ -56,7 +58,7 @@ app.use('*', async (c, next) => {
   return corsMiddleware(c, next);
 });
 
-app.get('/health', (c) => {
+const handleHealthCheck = (c: Context<Env>) => {
   const health: HealthCheckResponse = {
     service: 'api-worker',
     status: 'ok',
@@ -64,7 +66,10 @@ app.get('/health', (c) => {
     version: '0.1.0',
   };
   return c.json(health);
-});
+};
+
+app.get('/health', handleHealthCheck);
+app.get('/api/v1/health', handleHealthCheck);
 
 app.get('/', (c) => {
   return c.json({ name: 'Co-Vibe API Worker', status: 'online' });

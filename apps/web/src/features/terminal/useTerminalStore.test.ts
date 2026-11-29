@@ -90,10 +90,9 @@ describe('useTerminalStore', () => {
     store.closeSession(id2);
 
     expect(abortSpy).toHaveBeenCalledTimes(1);
-    expect(fetchSpy).toHaveBeenCalledWith(
-      'http://127.0.0.1:7890/api/v1/exec/exec-dev-123/kill',
-      { method: 'POST' }
-    );
+    expect(fetchSpy).toHaveBeenCalledWith('http://127.0.0.1:7890/api/v1/exec/exec-dev-123/kill', {
+      method: 'POST',
+    });
 
     const state = useTerminalStore.getState();
     expect(state.sessions.map((s) => s.id)).toEqual(['default', id3]);
@@ -112,10 +111,9 @@ describe('useTerminalStore', () => {
 
     store.closeSession('default');
 
-    expect(fetchSpy).toHaveBeenCalledWith(
-      'http://127.0.0.1:7890/api/v1/exec/exec-only/kill',
-      { method: 'POST' }
-    );
+    expect(fetchSpy).toHaveBeenCalledWith('http://127.0.0.1:7890/api/v1/exec/exec-only/kill', {
+      method: 'POST',
+    });
     const state = useTerminalStore.getState();
     expect(state.sessions).toHaveLength(1);
     expect(state.sessions[0].id).toBe('default');

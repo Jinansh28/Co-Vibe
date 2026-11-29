@@ -45,7 +45,9 @@ describe('Worker CORS Allowlist', () => {
         FRONTEND_URL: 'https://preview.covibe.dev',
       } as any
     );
-    expect(frontendRes.headers.get('access-control-allow-origin')).toBe('https://preview.covibe.dev');
+    expect(frontendRes.headers.get('access-control-allow-origin')).toBe(
+      'https://preview.covibe.dev'
+    );
 
     // Localhost is not allowed in production unless explicitly configured
     const devOriginInProd = await app.request(

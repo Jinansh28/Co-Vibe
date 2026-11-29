@@ -113,12 +113,16 @@ describe('ProblemsView Component & Diagnostics Aggregation', () => {
     // Filter by Warnings only
     fireEvent.click(screen.getByTestId('filter-warnings-btn'));
     expect(screen.queryByText('Cannot find name "foo". Did you mean "for"?')).toBeNull();
-    expect(screen.queryByText('"unusedVar" is declared but its value is never read.')).not.toBeNull();
+    expect(
+      screen.queryByText('"unusedVar" is declared but its value is never read.')
+    ).not.toBeNull();
 
     // Switch back to All
     fireEvent.click(screen.getByTestId('filter-all-btn'));
     expect(screen.queryByText('Cannot find name "foo". Did you mean "for"?')).not.toBeNull();
-    expect(screen.queryByText('"unusedVar" is declared but its value is never read.')).not.toBeNull();
+    expect(
+      screen.queryByText('"unusedVar" is declared but its value is never read.')
+    ).not.toBeNull();
   });
 
   it('filters diagnostics using search input for message or code', () => {

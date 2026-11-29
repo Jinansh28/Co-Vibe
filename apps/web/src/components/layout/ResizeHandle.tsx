@@ -83,8 +83,12 @@ export const ResizeHandle: React.FC<ResizeHandleProps> = ({
     }
 
     const handlePointerMove = (moveEvent: PointerEvent) => {
-      const { minSize: min, maxSize: max, onResize: emitResize, edge: activeEdge } =
-        latestPropsRef.current;
+      const {
+        minSize: min,
+        maxSize: max,
+        onResize: emitResize,
+        edge: activeEdge,
+      } = latestPropsRef.current;
       const currentCoord =
         activeEdge === 'left' || activeEdge === 'right' ? moveEvent.clientX : moveEvent.clientY;
       if (!Number.isFinite(currentCoord)) return;

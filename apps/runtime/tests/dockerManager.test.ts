@@ -1,18 +1,37 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { DockerManager, DEFAULT_SANDBOX_IMAGE } from '../src/docker/DockerManager.js';
+import {
+  DockerManager,
+  DEFAULT_SANDBOX_IMAGE,
+  resolveSandboxImage,
+} from '../src/docker/DockerManager.js';
 
 describe('DockerManager Unit & Integration Tests', () => {
   let dockerManager: DockerManager;
   let isDockerAvailable = false;
+  let liveSandboxImage = DEFAULT_SANDBOX_IMAGE;
 
   beforeAll(async () => {
     dockerManager = new DockerManager();
     try {
       const pingPromise = dockerManager.getDockerInstance().ping();
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500));
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('timeout')), 1500)
+      );
       await Promise.race([pingPromise, timeoutPromise]);
-      await dockerManager.getDockerInstance().getImage('node:22-bookworm-slim').inspect();
-      isDockerAvailable = true;
+
+      const candidates = Array.from(
+        new Set([resolveSandboxImage(), 'co-vibe-sandbox', DEFAULT_SANDBOX_IMAGE])
+      );
+      for (const candidate of candidates) {
+        try {
+          await dockerManager.getDockerInstance().getImage(candidate).inspect();
+          liveSandboxImage = candidate;
+          isDockerAvailable = true;
+          break;
+        } catch {
+          // Try next candidate image
+        }
+      }
     } catch (err) {
       void err;
       isDockerAvailable = false;
@@ -43,10 +62,14 @@ describe('DockerManager Unit & Integration Tests', () => {
       await manager.createContainer({ workspaceId: 'ws-env' });
       await manager.createContainer({ workspaceId: 'ws-explicit', image: 'custom-image:1.0' });
 
-      expect(capturedImages).toEqual([DEFAULT_SANDBOX_IMAGE, 'co-vibe-sandbox', 'custom-image:1.0']);
+      expect(capturedImages).toEqual([
+        DEFAULT_SANDBOX_IMAGE,
+        'co-vibe-sandbox',
+        'custom-image:1.0',
+      ]);
     });
 
-    it('should throw an error if hostPath attempts to mount docker.sock', async () => {
+    it('RT-03: throws an error if hostPath attempts to mount docker.sock', async () => {
       await expect(
         dockerManager.createContainer({
           workspaceId: 'test-security',
@@ -60,7 +83,7 @@ describe('DockerManager Unit & Integration Tests', () => {
       expect(dockerManager.getDockerInstance()).toBeDefined();
     });
 
-    it('enforces --network=none, CapDrop ALL, no-new-privileges, Init, and UID 10001 on container creation', async () => {
+    it('RT-02 & RT-03: enforces --network=none, CapDrop ALL, no-new-privileges, Init, UID 10001, and no docker.sock bind on container creation', async () => {
       const manager = new DockerManager();
       const dockerInstance = manager.getDockerInstance() as unknown as {
         createContainer: (opts: any) => Promise<{ id: string }>;
@@ -104,6 +127,9 @@ describe('DockerManager Unit & Integration Tests', () => {
           Binds: ['/tmp/ws-isolated:/workspace:rw'],
         }),
       });
+      expect(capturedOptions.HostConfig.Binds.some((b: string) => b.includes('docker.sock'))).toBe(
+        false
+      );
 
       // Second call reuses the running workspace container without recreating it
       const reusedId = await manager.ensureWorkspaceContainer('ws-isolated', '/tmp/ws-isolated');
@@ -113,7 +139,7 @@ describe('DockerManager Unit & Integration Tests', () => {
     });
   });
 
-  describe('Container Lifecycle & Execution (Integration)', () => {
+  describe('Container Lifecycle & Execution (Live Docker Integration)', () => {
     let containerId: string | null = null;
 
     afterAll(async () => {
@@ -127,7 +153,7 @@ describe('DockerManager Unit & Integration Tests', () => {
       }
     });
 
-    it('spawns container, verifies security parameters, runs whoami, and tears down container', async () => {
+    it('RT-02 & RT-03: spawns sandbox container with CapDrop ALL, no-new-privileges, UID 10001, --network=none, and inaccessible docker.sock', async () => {
       if (!isDockerAvailable) {
         console.warn('Docker daemon not reachable; skipping live container integration test.');
         return;
@@ -136,14 +162,14 @@ describe('DockerManager Unit & Integration Tests', () => {
       // 1. Create Container
       containerId = await dockerManager.createContainer({
         workspaceId: 'test-ws-1',
-        image: 'node:22-bookworm-slim',
+        image: liveSandboxImage,
       });
       expect(containerId).toBeDefined();
 
       // 2. Start Container
       await dockerManager.startContainer(containerId);
 
-      // 3. Inspect Container Security Config
+      // 3. Inspect Container Security Config (RT-02)
       const info = await dockerManager.inspectContainer(containerId);
       expect(info.Config.User).toBe('10001');
       expect(info.HostConfig.NanoCpus ?? (info.HostConfig as any)?.NanoCPUs).toBe(2 * 1e9);
@@ -153,13 +179,14 @@ describe('DockerManager Unit & Integration Tests', () => {
       expect(info.HostConfig.SecurityOpt).toContain('no-new-privileges:true');
       expect(info.HostConfig.NetworkMode).toBe('none');
       expect(info.Config.NetworkDisabled).toBe(true);
+      expect((info.HostConfig.Binds || []).some((b) => b.includes('docker.sock'))).toBe(false);
 
-      // 4. Exec command 'whoami' or 'id -u'
-      const whoamiRes = await dockerManager.execCommand(containerId, ['id', '-u']);
-      expect(whoamiRes.exitCode).toBe(0);
-      expect(whoamiRes.stdout.trim()).toBe('10001');
+      // 4. Verify non-root UID 10001 inside container
+      const uidRes = await dockerManager.execCommand(containerId, ['id', '-u']);
+      expect(uidRes.exitCode).toBe(0);
+      expect(uidRes.stdout.trim()).toBe('10001');
 
-      // 5. Verify docker.sock access fails / does not exist inside container
+      // 5. Verify docker.sock is NOT accessible inside container (RT-03)
       const sockCheck = await dockerManager.execCommand(containerId, [
         'ls',
         '/var/run/docker.sock',

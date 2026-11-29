@@ -20,8 +20,8 @@
 ## 2. CURRENT STATE & BACKLOG TRACKING
 
 ```text
-Current Sprint:     UX Refinements
-Current Task:       None
+Current Sprint:     UX Refinements & Pre-Deployment Hardening
+Current Task:       TASK-059 (Local CI/Coverage/Test Implementation Complete; Live Docker/Staging/E2E Blocked on Env)
 Completed Tasks:    TASK-001 through TASK-041 (all tasks complete)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -41,11 +41,13 @@ Completed Tasks:    TASK-001 through TASK-041 (all tasks complete)
                     TASK-056 — Worker AuthZ Hardening, RBAC Enforcement & Postgres Audit Persistence (COMPLETE)
                     TASK-057 — Worker-to-Runtime RPC Bridge, Git/GitHub Flow & Worktree ChangeSet Execution (COMPLETE)
                     TASK-058 — Frontend Status Fidelity, Collaboration Lifecycle & Gemini Header Hardening (COMPLETE)
+                    TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE ENV GATES PENDING)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          TASK-059 — Live Playwright E2E Suite, Multi-Client CRDT Convergence & Expanded Coverage Gate
-Blocked Tasks:      Docker live container assertions skipped on dev host without Docker daemon; live Playwright E2E requires Supabase/CF staging env.
-Known Risks:        - Browser memory overhead during long-lived Yjs sessions.
-                    - `tests/e2e/workspace.spec.ts` (`TASK-040`) is currently a commented placeholder spec; CRDT <300ms SLA and 24h DO stability remain unbenchmarked.
+Next Task:          Run live Docker (`RT-02`..`RT-04`), 24h DO soak, staging acceptance (`verify:staging`), and live Playwright E2E (`pnpm test:e2e`) in provisioned Docker + staging env
+Blocked Tasks:      - Live Docker container assertions (`RT-02`, `RT-03`, `RT-04`) skipped on Windows dev host (`dockerDesktopLinuxEngine` pipe unreachable).
+                    - Live staging verification (`CF-01`, `CF-02`, `AUTH-01`, `AUTH-02`, `RT-01`), live Playwright E2E (`pnpm test:e2e`), and 24h DO soak require provisioned Supabase/CF staging URLs & credentials.
+Known Risks:        - Long-lived 24h DO memory soak (`SOAK_DURATION_MS=86400000`) and simulated-network CRDT benchmark remain to be executed on staging Worker environment (local fast smoke soak and CRDT tests pass).
+                    - Sandbox Docker container assertions and live Playwright E2E browser run require target Docker/staging infrastructure before production release.
 ```
 
 ---
@@ -2137,7 +2139,7 @@ Status: DONE
 Priority: P0  
 Component: Agent / Preview / Web UI  
 Depends on: TASK-046, TASK-048  
-Estimated effort: M  
+Estimated effort: M
 
 ### Objective
 
@@ -2185,7 +2187,7 @@ Status: DONE
 Priority: P0  
 Component: Editor / Agent / Web UI  
 Depends on: TASK-016, TASK-046  
-Estimated effort: M  
+Estimated effort: M
 
 ### Objective
 
@@ -2255,7 +2257,7 @@ Implement a fast, keyboard-first Quick Open modal (like VS Code's `Ctrl+P` / Spo
   - Highlighting/underlining of matched character sequences in filename and directory.
   - Keyboard navigation: `ArrowDown` / `ArrowUp` with active element scroll-into-view, `Enter` to open file and close modal, `Escape` to dismiss.
   - Click outside (backdrop) or click on result item to open file.
-  - Empty state message: *"No matching files found"*.
+  - Empty state message: _"No matching files found"_.
 - `apps/web/src/components/layout/TopBar.tsx`:
   - Added center search pill button with search icon, "Search files..." text, and `<kbd>Ctrl+P</kbd>` badge opening the modal.
 - `apps/web/src/components/layout/AppLayout.tsx`:
@@ -2550,6 +2552,8 @@ Create follow-up task TASK-020B to clamp awareness selection range bounds to `mo
 
 This checklist directly verifies compliance with the Technical Requirements Document (TRD) acceptance criteria before release.
 
+> **Verification Status Note (2026-11-30):** Offline unit/integration verification (including `WorkspaceRoom` hibernation/restart recovery, `/api/v1/health`, RBAC/JWT enforcement, AES-256-GCM vault, worktree `git apply --3way`, security policy/redactor, CRDT convergence benchmark, and DO soak smoke harness) passes under Vitest (`pnpm test:coverage`). Pre-release checklist boxes below remain unchecked (`[ ]`) where live Docker daemon (`RT-02`–`RT-04`), live Cloudflare/Supabase staging (`CF-01`, `CF-02`, `AUTH-01`, `AUTH-02`, `RT-01`), live Ollama (`AI-01`), or live Playwright browser execution against running services (`COL-01`–`COL-03`, `CS-01`) has not yet run on target infrastructure.
+
 ### 1. Control & Infrastructure
 
 - [ ] **CF-01:** Cloudflare Worker responds to HTTP requests at `/api/v1/health` with `200 OK`.
@@ -2601,6 +2605,7 @@ This checklist directly verifies compliance with the Technical Requirements Docu
 Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](file:///d:/Projects/Co-Vibe/docs/audit.md) Section 16 & [docs/bugs.md](file:///d:/Projects/Co-Vibe/docs/bugs.md) `BUG-018`–`BUG-021`):
 
 ### TASK-055 — Runtime Auth Boundary, Strict CORS & Docker/ProcessManager Execution (Priority P0)
+
 - **Status:** DONE (2026-11-26)
 - **Fixes:** `BUG-018`
 - **Scope & Implementation:**
@@ -2612,6 +2617,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Verification:** `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test:coverage` all passed (`56` test files / `357` tests; `@co-vibe/protocol` 100%, `@co-vibe/security` 96.68% stmts / 100% funcs). Added S0 regression suite in `tests/security/regressions/bug-018-security.test.ts`. Live Docker container assertions remain skipped when host Docker daemon is unreachable.
 
 ### TASK-056 — Worker AuthZ Hardening, RBAC Enforcement & Postgres Audit Persistence (Priority P0)
+
 - **Status:** DONE (2026-11-26)
 - **Fixes:** `BUG-020`
 - **Scope & Implementation:**
@@ -2623,6 +2629,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Verification:** `pnpm --filter @co-vibe/api test` (`10` test files, `81` tests), `pnpm test` (`57` test files, `378` tests; live Docker container assertions skipped on host without Docker), `pnpm typecheck` (`10/10` workspaces), `pnpm lint`, and `pnpm build` all passed. Added/updated tests in `apps/api/tests/auth.test.ts`, `runtimeWs.test.ts`, `workspaceWs.test.ts`, `collaboration/durableObject.test.ts`, `agentHistory.test.ts`, `supabaseProjectService.test.ts`, and `audit.test.ts`.
 
 ### TASK-057 — Worker-to-Runtime RPC Bridge, Git/GitHub Flow & Worktree ChangeSet Execution (Priority P0)
+
 - **Status:** DONE (2026-11-27)
 - **Fixes:** `BUG-019`
 - **Scope & Implementation:**
@@ -2633,6 +2640,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Verification:** `pnpm build` (`10/10` workspaces), `pnpm typecheck` (`10/10` workspaces), `pnpm lint` (`0` errors), and `pnpm test` (`61` test files, `401` tests passed; live Docker container assertions skipped on host without Docker daemon) all passed. Added/updated tests in `apps/api/tests/runtimeWs.test.ts`, `git.test.ts`, `changesets.test.ts`, `githubAuth.test.ts`, `projects.test.ts`, `apps/runtime/tests/workerClient.test.ts`, `pairing.test.ts`, `packages/git/tests/diffParser.test.ts`, `packages/agent/tests/changeset.test.ts`, `apps/web/src/features/changeset/DiffViewer.test.tsx`, and `ProjectsPage.test.tsx`.
 
 ### TASK-058 — Frontend Status Fidelity, Collaboration Lifecycle & Gemini Header Hardening (Priority P1)
+
 - **Status:** DONE (2026-11-28)
 - **Scope & Implementation:**
   - **Live Runtime Health & Workspace Header (`apps/web/src/components/layout/TopBar.tsx`, `Sidebar.tsx`, `AppLayout.tsx`, `App.tsx`, `apps/web/src/features/projects/ProjectsPage.tsx`, `editor/FileTree.tsx`):** Replaced static `Runtime Ready` badge with live polling of `${RUNTIME_URL}/health` and `${RUNTIME_URL}/api/v1/pairing/status` (displaying `Runtime Paired`, `Runtime Unpaired` with click-to-pair, and `Runtime Offline` using `AbortController` timeouts); propagated active `workspaceName` and `branchName` from `ProjectsPage` -> `App` -> `AppLayout` -> `TopBar`/`Sidebar`/`FileTree` (replacing `Co-Vibe Workspace` and `Co-Vibe Monorepo`).
@@ -2642,6 +2650,12 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
   - **Deployment Wiring & Wrangler Deduplication:** Added `apps/web/src/lib/apiConfig.ts` (`getApiBaseUrl`, `apiUrl`, `getWsBaseUrl`), `apps/web/public/_redirects`, `scripts/deploy-web.ts`, canonical `apps/api/wrangler.toml` (removed duplicate `infrastructure/cloudflare/wrangler.toml`), `pg`/`db:migrate`/`docker:build-sandbox` in `package.json`, `.env.example`, and `SANDBOX_DOCKER_IMAGE` in `DockerManager.ts`. Live Supabase migration, Docker image build, and Wrangler deploy remain blocked locally on missing `DATABASE_URL`, stopped Docker daemon, and unauthenticated Wrangler CLI.
 
 ### TASK-059 — Live Playwright E2E Suite, Multi-Client CRDT Convergence & Expanded Coverage Gate (Priority P1)
-- **Fixes:** `BUG-021`
-- **Scope:** Implement non-commented Playwright E2E steps in `tests/e2e/workspace.spec.ts`; add multi-client Yjs convergence latency & 24h DO soak harness; expand `vitest.config.ts` `coverage.include` beyond `protocol`/`security` to cover `agent`, `git`, `context`, `api`, `runtime`, and `web`.
 
+- **Status:** IMPLEMENTED — PRE-DEPLOYMENT LIVE GATES PENDING ENV (2026-11-30)
+- **Fixes:** `BUG-021`
+- **Scope & Implementation:**
+  - **Playwright E2E Suite (`tests/e2e/playwright.config.ts`, `tests/e2e/workspace.spec.ts`, `tests/e2e/tsconfig.json`):** Configured `E2E_BASE_URL || 'http://localhost:5173'` as `baseURL` and replaced commented placeholders with executable Playwright assertions covering login/session (`E2E_USER_EMAIL`/`E2E_USER_PASSWORD`), project creation, `TopBar` runtime status/pairing, `FileTree` file create + `.monaco-editor` mount, two-context concurrent Yjs convergence, and `AgentPanel` timeline + `DiffReviewModal` accept/reject.
+  - **Health, Durable Object Hibernation & Staging Verification (`apps/api/src/index.ts`, `apps/api/src/durable-objects/WorkspaceRoom.ts`, `apps/api/tests/health.test.ts`, `collaboration/durableObject.test.ts`, `scripts/verify-staging.ts`, `scripts/verify-staging.test.ts`):** Mounted unauthenticated `GET /api/v1/health` before `apiV1` auth middleware (`CF-01`); updated `WorkspaceRoom` to broadcast via `ctx.getWebSockets()` across Hibernation API wakes and await/guard `ctx.storage.put('docState', state)` (`CF-02`); added DO wake/restart persistence tests and `verify:staging` script covering `CF-01`, `CF-02`, `AUTH-01`, `AUTH-02`, and `RT-01`.
+  - **CRDT Convergence & DO Soak Harness (`tests/vitest.config.ts`, `tests/collaboration/doHarness.ts`, `crdtConvergence.test.ts`, `workspaceRoomSoak.test.ts`):** Added 5-client Yjs convergence p95 latency benchmark (`< 300ms` SLA) and configurable `WorkspaceRoom` soak/memory-stability test (`SOAK_DURATION_MS`, supporting `86400000` for 24h staging soak).
+  - **Coverage Gate, Runtime Checks & CI (`vitest.config.ts`, `.github/workflows/ci.yml`, `.prettierignore`, `apps/runtime/tests/{dockerManager,processManager,runtimeRpcHandlers,testRunner,workerClient}.test.ts`, `apps/api/tests/*`, `apps/web/src/**/*`, `packages/*`):** Expanded `vitest.config.ts` `coverage.include` across all 10 `apps/*` and `packages/*` workspaces (`>= 80%` statements/branches/functions/lines), added explicit `RT-02`/`RT-03`/`RT-04` assertions in runtime tests, and upgraded CI with `pnpm run format:check`, `tsc -p tests/e2e/tsconfig.json --noEmit`, `pnpm run test:coverage`, and a gated `staging-e2e` job.
+- **Verification & Blockers:** `pnpm test:coverage` passed (`76` files, `468` tests, `83.73%` stmts/lines, `80.56%` branches, `83.96%` funcs). Live Docker assertions (`RT-02`, `RT-03`, `RT-04`) skip on host without Docker daemon; live `verify:staging`, 24h DO soak (`SOAK_DURATION_MS=86400000`), and live `pnpm test:e2e` require provisioned Docker + staging/E2E environment variables.

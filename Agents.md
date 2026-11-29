@@ -68,12 +68,12 @@ Then implement the **smallest correct change**.
 
 Do not:
 
-* implement unrelated tasks;
-* redesign approved architecture;
-* refactor unrelated code;
-* add speculative features;
-* implement P1/P2 while required P0 work remains;
-* fabricate requirements.
+- implement unrelated tasks;
+- redesign approved architecture;
+- refactor unrelated code;
+- add speculative features;
+- implement P1/P2 while required P0 work remains;
+- fabricate requirements.
 
 If requirements are ambiguous and the decision is significant, ask the developer before proceeding.
 
@@ -97,11 +97,11 @@ Do not replace these technologies without approval.
 
 Prefer a simple, modular MVP over:
 
-* microservices
-* Kubernetes
-* Kafka
-* unnecessary distributed systems
-* unnecessary abstractions
+- microservices
+- Kubernetes
+- Kafka
+- unnecessary distributed systems
+- unnecessary abstractions
 
 ---
 
@@ -109,21 +109,21 @@ Prefer a simple, modular MVP over:
 
 Use:
 
-* TypeScript strict mode
-* strong typing
-* explicit interfaces
-* small focused modules
-* runtime validation for external input
-* structured errors/logging
-* meaningful names
+- TypeScript strict mode
+- strong typing
+- explicit interfaces
+- small focused modules
+- runtime validation for external input
+- structured errors/logging
+- meaningful names
 
 Avoid:
 
-* unnecessary `any`
-* giant files
-* duplicated business logic
-* hidden global state
-* premature abstractions
+- unnecessary `any`
+- giant files
+- duplicated business logic
+- hidden global state
+- premature abstractions
 
 ---
 
@@ -206,12 +206,12 @@ Do not claim a check passed unless it was actually run.
 
 After completing a task:
 
-* mark the task status accurately;
-* record completed work;
-* record relevant files/components;
-* record validation results when useful;
-* record blockers or known issues;
-* identify the next task only if it is clear from the existing backlog.
+- mark the task status accurately;
+- record completed work;
+- record relevant files/components;
+- record validation results when useful;
+- record blockers or known issues;
+- identify the next task only if it is clear from the existing backlog.
 
 Do not rewrite the entire task file.
 

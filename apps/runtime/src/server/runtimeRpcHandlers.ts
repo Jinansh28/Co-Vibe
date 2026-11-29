@@ -27,7 +27,8 @@ export interface RuntimeRpcDependencies {
 
 export function defaultResolveWorkspaceRoot(workspaceId: string): string {
   const cleanWsId = validateWorkspaceId(workspaceId);
-  const currentRoot = process.env.BASE_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT || process.cwd();
+  const currentRoot =
+    process.env.BASE_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT || process.cwd();
   const wsSegment = path.join('.workspaces', cleanWsId);
   if (currentRoot.includes(wsSegment)) {
     return currentRoot;
@@ -159,7 +160,9 @@ export function registerRuntimeRpcHandlers(
         authToken,
       });
       const activeBranch = await git.getCurrentBranch().catch(() => parsed.data.branch || 'main');
-      await fs.writeFile(path.join(wsRoot, '.initialized'), new Date().toISOString(), 'utf8').catch(() => {});
+      await fs
+        .writeFile(path.join(wsRoot, '.initialized'), new Date().toISOString(), 'utf8')
+        .catch(() => {});
       return { repoUrl: parsed.data.repoUrl, branch: activeBranch };
     } catch (err) {
       throw new RpcHandlerError(

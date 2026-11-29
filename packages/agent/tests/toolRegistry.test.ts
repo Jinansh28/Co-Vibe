@@ -46,7 +46,7 @@ describe('ToolRegistry', () => {
     const result = await registry.executeTool('read_file', {
       path: 'test.txt',
     });
-    
+
     expect(result).toBe('file content');
     expect(mockTool.execute).toHaveBeenCalledWith({ path: 'test.txt' });
   });
@@ -60,10 +60,10 @@ describe('ToolRegistry', () => {
     registry.register(slowTool);
 
     const executePromise = registry.executeTool('read_file', { path: 'test.txt' });
-    
+
     // Fast-forward timers
     vi.advanceTimersByTime(200);
-    
+
     const result = await executePromise;
     expect(result).toContain('Error: Tool execution exceeded timeout');
   });
@@ -151,11 +151,10 @@ describe('ToolRegistry', () => {
       command: 'node',
       args: ['script.js', 'safe; echo not-executed'],
     });
-    expect(mockExecutor).toHaveBeenCalledWith(
-      'node',
-      ['script.js', 'safe; echo not-executed'],
-      { cwd: '/tmp/ws-test', timeoutMs: 60000 }
-    );
+    expect(mockExecutor).toHaveBeenCalledWith('node', ['script.js', 'safe; echo not-executed'], {
+      cwd: '/tmp/ws-test',
+      timeoutMs: 60000,
+    });
     expect(cmdOutput).toBe('ok [REDACTED_SECRET]');
 
     const testOutput = await sandboxReg.executeTool('run_tests', {});

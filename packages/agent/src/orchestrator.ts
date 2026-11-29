@@ -41,7 +41,12 @@ export class AgentOrchestrator {
     this.validateTask = options.validateTask;
   }
 
-  private sendProgress(state: AgentTaskProgressPayload['state'], stepName: string, message: string, percentage?: number) {
+  private sendProgress(
+    state: AgentTaskProgressPayload['state'],
+    stepName: string,
+    message: string,
+    percentage?: number
+  ) {
     if (this.onProgress) {
       this.onProgress({
         taskId: this.taskId,
@@ -49,7 +54,7 @@ export class AgentOrchestrator {
         state,
         stepName,
         message,
-        percentage
+        percentage,
       });
     }
   }
@@ -63,10 +68,15 @@ export class AgentOrchestrator {
         await this.stateMachine.transition('planning');
       }
 
-      this.sendProgress('PLANNING', 'Gather Context', 'Retrieving relevant context from workspace', 10);
-      
+      this.sendProgress(
+        'PLANNING',
+        'Gather Context',
+        'Retrieving relevant context from workspace',
+        10
+      );
+
       const contextChunks = this.contextRetriever.query(prompt, this.workspaceFiles);
-      const contextString = contextChunks.map(c => `File: ${c.file}\n${c.content}`).join('\n\n');
+      const contextString = contextChunks.map((c) => `File: ${c.file}\n${c.content}`).join('\n\n');
 
       let userImages: Array<{ mimeType: string; data: string }> | undefined;
       if (image) {
@@ -74,38 +84,46 @@ export class AgentOrchestrator {
       }
 
       const messages: AIMessage[] = [
-        { role: 'system', content: `You are an AI assistant. Here is some context:\n${contextString}` },
+        {
+          role: 'system',
+          content: `You are an AI assistant. Here is some context:\n${contextString}`,
+        },
         {
           role: 'user',
           content: prompt,
           images: userImages,
-        }
+        },
       ];
 
       await this.stateMachine.transition('executing');
-      
+
       const tools = this.toolRegistry.toAITools();
 
       this.sendProgress('EXECUTING', 'Model Query', 'Querying LLM with context and tools', 30);
-      
+
       let loopCount = 0;
       const MAX_LOOPS = 5;
 
       while (loopCount < MAX_LOOPS) {
         loopCount++;
-        
+
         const response = await this.provider.generate({
           model: 'default',
           messages,
-          tools
+          tools,
         });
 
         messages.push(response.message);
 
         if (response.finishReason === 'tool_calls' && response.message.tool_calls) {
           for (const call of response.message.tool_calls) {
-            this.sendProgress('EXECUTING', 'Execute Tool', `Executing tool ${call.function.name}`, 50);
-            
+            this.sendProgress(
+              'EXECUTING',
+              'Execute Tool',
+              `Executing tool ${call.function.name}`,
+              50
+            );
+
             let args;
             try {
               args = JSON.parse(call.function.arguments);
@@ -114,20 +132,25 @@ export class AgentOrchestrator {
                 role: 'tool',
                 name: call.function.name,
                 content: `Error: Invalid JSON arguments: ${e}`,
-                tool_call_id: call.id
+                tool_call_id: call.id,
               });
               continue;
             }
 
             const toolResult = await this.toolRegistry.executeTool(call.function.name, args);
-            
-            this.sendProgress('EXECUTING', 'Tool Result', `Tool ${call.function.name} finished`, 70);
-            
+
+            this.sendProgress(
+              'EXECUTING',
+              'Tool Result',
+              `Tool ${call.function.name} finished`,
+              70
+            );
+
             messages.push({
               role: 'tool',
               name: call.function.name,
               content: toolResult,
-              tool_call_id: call.id
+              tool_call_id: call.id,
             });
           }
         } else {
@@ -136,34 +159,42 @@ export class AgentOrchestrator {
       }
 
       await this.stateMachine.transition('validating');
-      
+
       if (this.validateTask) {
         this.sendProgress('EXECUTING', 'Run Tests', 'Running automated tests', 80);
         const testResult = await this.validateTask();
-        
+
         if (!testResult.passed) {
-          return await runRepairLoop({
-            stateMachine: this.stateMachine,
-            contextRetriever: this.contextRetriever,
-            provider: this.provider,
-            toolRegistry: this.toolRegistry,
-            workspaceFiles: this.workspaceFiles,
-            validateTask: this.validateTask,
-            onProgress: (state, step, msg, pct) => this.sendProgress(state, step, msg, pct)
-          }, testResult, messages);
+          return await runRepairLoop(
+            {
+              stateMachine: this.stateMachine,
+              contextRetriever: this.contextRetriever,
+              provider: this.provider,
+              toolRegistry: this.toolRegistry,
+              workspaceFiles: this.workspaceFiles,
+              validateTask: this.validateTask,
+              onProgress: (state, step, msg, pct) => this.sendProgress(state, step, msg, pct),
+            },
+            testResult,
+            messages
+          );
         }
       }
 
       this.sendProgress('SUCCESS', 'Task Completed', 'Task executed successfully', 100);
-      
+
       await this.stateMachine.transition('awaiting_review');
-      
+
       const lastMessage = messages[messages.length - 1];
       return lastMessage.content || 'Task completed with tool execution.';
-      
     } catch (error) {
       await this.stateMachine.transition('failed');
-      this.sendProgress('FAILED', 'Error', error instanceof Error ? error.message : String(error), 100);
+      this.sendProgress(
+        'FAILED',
+        'Error',
+        error instanceof Error ? error.message : String(error),
+        100
+      );
       throw error;
     }
   }

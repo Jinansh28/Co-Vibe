@@ -20,7 +20,9 @@ describe('validateCommandPolicy', () => {
   it('blocks raw shell invokers', () => {
     expect(() => validateCommandPolicy(['sh', '-c', 'rm -rf /'])).toThrow('POLICY_VIOLATION');
     expect(() => validateCommandPolicy(['bash', '-c', 'rm -rf /'])).toThrow('POLICY_VIOLATION');
-    expect(() => validateCommandPolicy(['eval', 'console.log("hello")'])).toThrow('POLICY_VIOLATION');
+    expect(() => validateCommandPolicy(['eval', 'console.log("hello")'])).toThrow(
+      'POLICY_VIOLATION'
+    );
   });
 
   it('blocks empty commands and non-string arguments or null bytes', () => {
@@ -31,15 +33,27 @@ describe('validateCommandPolicy', () => {
 
   it('blocks risky inline-eval and shell-escape flags on allowed binaries', () => {
     // node inline eval / print / preload / interactive flags
-    expect(() => validateCommandPolicy(['node', '-e', 'console.log(1)'])).toThrow('POLICY_VIOLATION');
-    expect(() => validateCommandPolicy(['node', '--eval', 'console.log(1)'])).toThrow('POLICY_VIOLATION');
-    expect(() => validateCommandPolicy(['node', '--eval=console.log(1)'])).toThrow('POLICY_VIOLATION');
+    expect(() => validateCommandPolicy(['node', '-e', 'console.log(1)'])).toThrow(
+      'POLICY_VIOLATION'
+    );
+    expect(() => validateCommandPolicy(['node', '--eval', 'console.log(1)'])).toThrow(
+      'POLICY_VIOLATION'
+    );
+    expect(() => validateCommandPolicy(['node', '--eval=console.log(1)'])).toThrow(
+      'POLICY_VIOLATION'
+    );
     expect(() => validateCommandPolicy(['node', '-p', 'process.env'])).toThrow('POLICY_VIOLATION');
-    expect(() => validateCommandPolicy(['node', '--print', 'process.env'])).toThrow('POLICY_VIOLATION');
+    expect(() => validateCommandPolicy(['node', '--print', 'process.env'])).toThrow(
+      'POLICY_VIOLATION'
+    );
     expect(() => validateCommandPolicy(['node', '-pe', 'process.env'])).toThrow('POLICY_VIOLATION');
     expect(() => validateCommandPolicy(['node', '-r', 'evil.js'])).toThrow('POLICY_VIOLATION');
-    expect(() => validateCommandPolicy(['node', '--import=data:text/javascript,'])).toThrow('POLICY_VIOLATION');
-    expect(() => validateCommandPolicy(['node', '--input-type=module'])).toThrow('POLICY_VIOLATION');
+    expect(() => validateCommandPolicy(['node', '--import=data:text/javascript,'])).toThrow(
+      'POLICY_VIOLATION'
+    );
+    expect(() => validateCommandPolicy(['node', '--input-type=module'])).toThrow(
+      'POLICY_VIOLATION'
+    );
 
     // npx shell invocation flags
     expect(() => validateCommandPolicy(['npx', '-c', 'whoami'])).toThrow('POLICY_VIOLATION');
@@ -47,12 +61,20 @@ describe('validateCommandPolicy', () => {
     expect(() => validateCommandPolicy(['npx', 'bash'])).toThrow('POLICY_VIOLATION');
 
     // npm / pnpm script-shell & exec escapes
-    expect(() => validateCommandPolicy(['npm', 'test', '--script-shell=/bin/sh'])).toThrow('POLICY_VIOLATION');
-    expect(() => validateCommandPolicy(['pnpm', 'exec', 'sh', '-c', 'id'])).toThrow('POLICY_VIOLATION');
+    expect(() => validateCommandPolicy(['npm', 'test', '--script-shell=/bin/sh'])).toThrow(
+      'POLICY_VIOLATION'
+    );
+    expect(() => validateCommandPolicy(['pnpm', 'exec', 'sh', '-c', 'id'])).toThrow(
+      'POLICY_VIOLATION'
+    );
     expect(() => validateCommandPolicy(['npm', 'exec', '-c', 'id'])).toThrow('POLICY_VIOLATION');
 
     // git config / pack execution flags
-    expect(() => validateCommandPolicy(['git', '-c', 'core.sshCommand=id', 'fetch'])).toThrow('POLICY_VIOLATION');
-    expect(() => validateCommandPolicy(['git', '--upload-pack=evil', 'ls-remote'])).toThrow('POLICY_VIOLATION');
+    expect(() => validateCommandPolicy(['git', '-c', 'core.sshCommand=id', 'fetch'])).toThrow(
+      'POLICY_VIOLATION'
+    );
+    expect(() => validateCommandPolicy(['git', '--upload-pack=evil', 'ls-remote'])).toThrow(
+      'POLICY_VIOLATION'
+    );
   });
 });

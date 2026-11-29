@@ -18,7 +18,8 @@ describe('AgentPanel Component with Code Snippet Context', () => {
       if (url.includes('/api/v1/agent/info')) {
         return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, provider: 'Gemini', model: 'gemini-3.5-flash-lite' }),
+          json: () =>
+            Promise.resolve({ ok: true, provider: 'Gemini', model: 'gemini-3.5-flash-lite' }),
         });
       }
       if (url.includes('/agent/tasks') && !url.includes('/task-past-1')) {
@@ -105,12 +106,7 @@ describe('AgentPanel Component with Code Snippet Context', () => {
   });
 
   it('renders code snippet chip when attachedSnippet prop is provided', () => {
-    render(
-      <AgentPanel
-        isOpen={true}
-        attachedSnippet={sampleSnippet}
-      />
-    );
+    render(<AgentPanel isOpen={true} attachedSnippet={sampleSnippet} />);
 
     const badge = screen.getByTestId('agent-snippet-badge');
     expect(badge).toBeDefined();
@@ -122,11 +118,7 @@ describe('AgentPanel Component with Code Snippet Context', () => {
   it('removes code snippet chip and calls onClearSnippet when remove button is clicked', () => {
     const handleClear = vi.fn();
     render(
-      <AgentPanel
-        isOpen={true}
-        attachedSnippet={sampleSnippet}
-        onClearSnippet={handleClear}
-      />
+      <AgentPanel isOpen={true} attachedSnippet={sampleSnippet} onClearSnippet={handleClear} />
     );
 
     expect(screen.getByTestId('agent-snippet-badge')).toBeDefined();
@@ -139,12 +131,7 @@ describe('AgentPanel Component with Code Snippet Context', () => {
   });
 
   it('prepends code snippet context to prompt payload on submit', async () => {
-    render(
-      <AgentPanel
-        isOpen={true}
-        attachedSnippet={sampleSnippet}
-      />
-    );
+    render(<AgentPanel isOpen={true} attachedSnippet={sampleSnippet} />);
 
     const input = screen.getByPlaceholderText(/Ask agent to generate, modify, or run tests.../i);
     fireEvent.change(input, { target: { value: 'Explain error scenarios' } });

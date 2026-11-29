@@ -297,84 +297,84 @@ describe('Projects & Workspaces API Endpoints (TASK-010)', () => {
       expect(listBody.workspaces).toHaveLength(1);
       expect(listBody.workspaces[0].name).toBe('WS 1');
     });
-  describe('POST /api/v1/projects/join', () => {
-    let joinCode: string;
+    describe('POST /api/v1/projects/join', () => {
+      let joinCode: string;
 
-    beforeEach(async () => {
-      const res = await app.request('/api/v1/projects', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${ownerToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ name: 'Project For Join' }),
-      });
-      const data = (await res.json()) as any;
-      joinCode = data.project.joinCode;
-    });
-
-    it('returns 400 Bad Request if code is missing', async () => {
-      const res = await app.request(`/api/v1/projects/join`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${memberToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ }),
-      });
-      expect(res.status).toBe(400);
-    });
-
-    it('returns 404 Not Found for invalid code', async () => {
-      const res = await app.request(`/api/v1/projects/join`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${memberToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ joinCode: 'INVALID' }),
-      });
-      expect(res.status).toBe(404);
-    });
-
-    it('joins project successfully with valid code and returns 201', async () => {
-      const res = await app.request(`/api/v1/projects/join`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${outsiderToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ joinCode }),
-      });
-      expect(res.status).toBe(201);
-      
-      const body = (await res.json()) as any;
-      expect(body.member).toBeDefined();
-      expect(body.member.role).toBe('editor');
-      expect(body.project).toBeDefined();
-      expect(body.project.name).toBe('Project For Join');
-    });
-
-    it('returns 409 Conflict if already a member', async () => {
-      await app.request(`/api/v1/projects/join`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${outsiderToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ joinCode }),
+      beforeEach(async () => {
+        const res = await app.request('/api/v1/projects', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${ownerToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ name: 'Project For Join' }),
+        });
+        const data = (await res.json()) as any;
+        joinCode = data.project.joinCode;
       });
 
-      const res2 = await app.request(`/api/v1/projects/join`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${outsiderToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ joinCode }),
+      it('returns 400 Bad Request if code is missing', async () => {
+        const res = await app.request(`/api/v1/projects/join`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${memberToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({}),
+        });
+        expect(res.status).toBe(400);
       });
-      expect(res2.status).toBe(409);
+
+      it('returns 404 Not Found for invalid code', async () => {
+        const res = await app.request(`/api/v1/projects/join`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${memberToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ joinCode: 'INVALID' }),
+        });
+        expect(res.status).toBe(404);
+      });
+
+      it('joins project successfully with valid code and returns 201', async () => {
+        const res = await app.request(`/api/v1/projects/join`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${outsiderToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ joinCode }),
+        });
+        expect(res.status).toBe(201);
+
+        const body = (await res.json()) as any;
+        expect(body.member).toBeDefined();
+        expect(body.member.role).toBe('editor');
+        expect(body.project).toBeDefined();
+        expect(body.project.name).toBe('Project For Join');
+      });
+
+      it('returns 409 Conflict if already a member', async () => {
+        await app.request(`/api/v1/projects/join`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${outsiderToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ joinCode }),
+        });
+
+        const res2 = await app.request(`/api/v1/projects/join`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${outsiderToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ joinCode }),
+        });
+        expect(res2.status).toBe(409);
+      });
     });
   });
-});
 });

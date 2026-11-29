@@ -126,14 +126,20 @@ describe('BUG-018 S0 Regression: Runtime Auth, Strict CORS, Sandbox Exec & Polic
     expect(ndjson).not.toContain('github_pat_');
     expect(ndjson).not.toContain('AIzaSy');
 
-    await fs.rm(path.join(process.cwd(), '.workspaces', wsId), { recursive: true, force: true }).catch(() => {});
+    await fs
+      .rm(path.join(process.cwd(), '.workspaces', wsId), { recursive: true, force: true })
+      .catch(() => {});
   });
 
   it('blocks shell/eval bypasses in command policy, agent shell tools, and redacts AIza/github_pat secrets', async () => {
     expect(() => validateCommandPolicy(['sh', '-c', 'id'])).toThrow('POLICY_VIOLATION');
     expect(() => validateCommandPolicy(['bash', '-c', 'id'])).toThrow('POLICY_VIOLATION');
-    expect(() => validateCommandPolicy(['node', '-e', 'process.exit(1)'])).toThrow('POLICY_VIOLATION');
-    expect(() => validateCommandPolicy(['node', '--eval', 'process.exit(1)'])).toThrow('POLICY_VIOLATION');
+    expect(() => validateCommandPolicy(['node', '-e', 'process.exit(1)'])).toThrow(
+      'POLICY_VIOLATION'
+    );
+    expect(() => validateCommandPolicy(['node', '--eval', 'process.exit(1)'])).toThrow(
+      'POLICY_VIOLATION'
+    );
     expect(() => validateCommandPolicy(['npx', '-c', 'id'])).toThrow('POLICY_VIOLATION');
 
     expect(

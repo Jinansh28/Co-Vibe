@@ -98,7 +98,10 @@ export class GeminiProvider implements AIProvider {
           parts,
         });
       } else if (msg.role === 'tool') {
-        const functionName = msg.name || (msg.tool_call_id ? toolCallNameMap.get(msg.tool_call_id) : undefined) || 'tool_response';
+        const functionName =
+          msg.name ||
+          (msg.tool_call_id ? toolCallNameMap.get(msg.tool_call_id) : undefined) ||
+          'tool_response';
         let parsedResponse: any;
         try {
           const parsed = JSON.parse(msg.content);
@@ -195,18 +198,22 @@ export class GeminiProvider implements AIProvider {
           type: 'function',
           function: {
             name: part.functionCall.name,
-            arguments: typeof part.functionCall.args === 'string'
-              ? part.functionCall.args
-              : JSON.stringify(part.functionCall.args || {}),
+            arguments:
+              typeof part.functionCall.args === 'string'
+                ? part.functionCall.args
+                : JSON.stringify(part.functionCall.args || {}),
           },
           thoughtSignature: thoughtSig,
         });
       }
     }
 
-    const finishReason = toolCalls.length > 0
-      ? 'tool_calls'
-      : (candidate?.finishReason ? String(candidate.finishReason).toLowerCase() : 'stop');
+    const finishReason =
+      toolCalls.length > 0
+        ? 'tool_calls'
+        : candidate?.finishReason
+          ? String(candidate.finishReason).toLowerCase()
+          : 'stop';
 
     return {
       message: {
@@ -235,7 +242,9 @@ export class GeminiProvider implements AIProvider {
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`Gemini stream error (${response.status} ${response.statusText}): ${errorText}`);
+      throw new Error(
+        `Gemini stream error (${response.status} ${response.statusText}): ${errorText}`
+      );
     }
 
     if (!response.body) {

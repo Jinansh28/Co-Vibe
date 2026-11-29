@@ -187,10 +187,7 @@ export const InlineActionBubble: React.FC<InlineActionBubbleProps> = ({
           type="button"
           data-testid="quick-action-explain"
           onClick={() =>
-            onSubmit(
-              'Explain what this code does and highlight edge cases.',
-              'explain'
-            )
+            onSubmit('Explain what this code does and highlight edge cases.', 'explain')
           }
           title="Explain what this code does and highlight edge cases."
           style={{

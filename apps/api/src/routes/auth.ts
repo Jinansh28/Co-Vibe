@@ -127,7 +127,8 @@ authRoutes.post('/github/callback', async (c) => {
     return c.json(
       {
         error: 'Bad Request',
-        message: tokenData.error_description || tokenData.error || 'GitHub OAuth token exchange failed',
+        message:
+          tokenData.error_description || tokenData.error || 'GitHub OAuth token exchange failed',
       },
       400
     );

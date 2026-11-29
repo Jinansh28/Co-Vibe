@@ -75,7 +75,11 @@ export async function applyChangeSetInWorkspace(
       changedFiles?: string[];
     };
   }
-): Promise<{ status: 'accepted' | 'rejected' | 'conflicted'; filePath?: string; message?: string }> {
+): Promise<{
+  status: 'accepted' | 'rejected' | 'conflicted';
+  filePath?: string;
+  message?: string;
+}> {
   const patch = opts.pending?.patch ?? opts.remoteChangeSet?.patch;
   const baseRevision = opts.pending?.baseRevision ?? opts.remoteChangeSet?.baseRevision;
   const changedFiles =
@@ -161,7 +165,10 @@ function loadEnvConfig() {
           const idx = trimmed.indexOf('=');
           if (idx > 0) {
             const key = trimmed.slice(0, idx).trim();
-            const val = trimmed.slice(idx + 1).trim().replace(/^["']|["']$/g, '');
+            const val = trimmed
+              .slice(idx + 1)
+              .trim()
+              .replace(/^["']|["']$/g, '');
             if (!process.env[key] || process.env[key] === '') {
               process.env[key] = val;
             }
@@ -201,7 +208,8 @@ export function validateWorkspaceId(rawWorkspaceId: string): string {
 }
 
 function getWorkspaceRoot(req?: http.IncomingMessage) {
-  const currentRoot = process.env.BASE_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT || process.cwd();
+  const currentRoot =
+    process.env.BASE_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT || process.cwd();
   if (req) {
     const workspaceId = req.headers['x-workspace-id'];
     if (workspaceId !== undefined) {
@@ -216,7 +224,9 @@ function getWorkspaceRoot(req?: http.IncomingMessage) {
         }
         const workspacesIdx = currentRoot.indexOf('.workspaces');
         const baseDir =
-          workspacesIdx !== -1 ? currentRoot.slice(0, workspacesIdx).replace(/[\\/]+$/, '') : currentRoot;
+          workspacesIdx !== -1
+            ? currentRoot.slice(0, workspacesIdx).replace(/[\\/]+$/, '')
+            : currentRoot;
         const workspacesRoot = path.join(baseDir, '.workspaces');
         return assertWorkspacePath(workspacesRoot, cleanWsId);
       }
@@ -335,7 +345,9 @@ export function createPairingRequestHandler(
       const token = extractBearerToken(req);
       if (!token) {
         res.writeHead(401);
-        res.end(JSON.stringify({ ok: false, error: 'Missing or malformed Authorization Bearer token' }));
+        res.end(
+          JSON.stringify({ ok: false, error: 'Missing or malformed Authorization Bearer token' })
+        );
         return;
       }
 
@@ -401,8 +413,8 @@ export function createPairingRequestHandler(
       const hasGemini = Boolean(process.env.GEMINI_API_KEY);
       const provider = hasGemini ? 'Gemini' : 'Ollama';
       const model = hasGemini
-        ? (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')
-        : (process.env.OLLAMA_MODEL || 'qwen3.5:4b');
+        ? process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
+        : process.env.OLLAMA_MODEL || 'qwen3.5:4b';
       res.writeHead(200);
       res.end(JSON.stringify({ ok: true, provider, model }));
       return;
@@ -420,10 +432,7 @@ export function createPairingRequestHandler(
       return;
     }
 
-    if (
-      (pathname === '/api/v1/pairing/code' || pathname === '/pairing/code') &&
-      method === 'GET'
-    ) {
+    if ((pathname === '/api/v1/pairing/code' || pathname === '/pairing/code') && method === 'GET') {
       const codeInfo = tokenManager.getPairingCode();
       res.writeHead(200);
       res.end(
@@ -647,7 +656,8 @@ export function createPairingRequestHandler(
         .catch((err: unknown) => {
           const msg = redactSecrets(err instanceof Error ? err.message : String(err));
           const code = (err as { code?: string })?.code;
-          const prefix = code === 'TIMEOUT' ? '[Timeout]' : code === 'KILLED' ? '[Killed]' : '[Error]';
+          const prefix =
+            code === 'TIMEOUT' ? '[Timeout]' : code === 'KILLED' ? '[Killed]' : '[Error]';
           safeWrite(JSON.stringify({ stream: 'system', chunk: `${prefix} ${msg}\n` }) + '\n');
           safeWrite(JSON.stringify({ stream: 'exit', exitCode: -1 }) + '\n');
           safeEnd();
@@ -693,7 +703,10 @@ export function createPairingRequestHandler(
     // -------------------------------------------------------------------------
     // POST /api/v1/agent/run — Autonomous AI Agent Task Execution (NDJSON Stream)
     // -------------------------------------------------------------------------
-    if ((pathname === '/api/v1/agent/run' || pathname === '/api/v1/agent/task') && method === 'POST') {
+    if (
+      (pathname === '/api/v1/agent/run' || pathname === '/api/v1/agent/task') &&
+      method === 'POST'
+    ) {
       const body = await parseJsonBody<{
         prompt?: string;
         taskId?: string;
@@ -770,11 +783,7 @@ export function createPairingRequestHandler(
           if (trimmedSha) {
             baseRevision = trimmedSha;
             worktreeManager = new GitWorktreeManager(workspaceRoot);
-            worktreePath = path.join(
-              os.tmpdir(),
-              'co-vibe-worktrees',
-              `${workspaceKey}-${runId}`
-            );
+            worktreePath = path.join(os.tmpdir(), 'co-vibe-worktrees', `${workspaceKey}-${runId}`);
             await fs.mkdir(path.dirname(worktreePath), { recursive: true });
             await worktreeManager.createWorktree(baseRevision, worktreePath);
             executionRoot = worktreePath;
@@ -793,7 +802,12 @@ export function createPairingRequestHandler(
           try {
             const entries = await fs.readdir(dir, { withFileTypes: true });
             for (const entry of entries) {
-              if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.workspaces') continue;
+              if (
+                entry.name === 'node_modules' ||
+                entry.name === '.git' ||
+                entry.name === '.workspaces'
+              )
+                continue;
               const fullPath = path.join(dir, entry.name);
               const relPath = relative ? `${relative}/${entry.name}` : entry.name;
               if (entry.isDirectory()) {
@@ -823,7 +837,9 @@ export function createPairingRequestHandler(
             sandboxContainerKey,
             executionRoot
           );
-          const requestedCwd = opts?.cwd ? assertWorkspacePath(executionRoot, opts.cwd) : executionRoot;
+          const requestedCwd = opts?.cwd
+            ? assertWorkspacePath(executionRoot, opts.cwd)
+            : executionRoot;
           const containerCwd = toContainerCwd(executionRoot, requestedCwd);
           const execResult = await processManager.execCommand(containerId, [command, ...args], {
             workspaceId: sandboxContainerKey,
@@ -1055,7 +1071,7 @@ export function createPairingRequestHandler(
     if (pathname.startsWith('/api/v1/files')) {
       // Very basic token validation for files (in MVP, local is trusted if CORS allows)
       // For production we'd want to check tokenManager.getActiveToken() against req headers
-      
+
       const targetPath = url.searchParams.get('path') || '.';
       let safePath: string;
       try {
@@ -1094,7 +1110,11 @@ export function createPairingRequestHandler(
                   );
                   await fs.writeFile(
                     path.join(workspaceRoot, 'package.json'),
-                    JSON.stringify({ name: 'workspace', version: '1.0.0', type: 'module' }, null, 2),
+                    JSON.stringify(
+                      { name: 'workspace', version: '1.0.0', type: 'module' },
+                      null,
+                      2
+                    ),
                     'utf8'
                   );
                   await fs.mkdir(path.join(workspaceRoot, 'src'), { recursive: true });
@@ -1115,20 +1135,26 @@ export function createPairingRequestHandler(
             const items = await fs.readdir(currentPath, { withFileTypes: true });
             const result = [];
             for (const item of items) {
-              if (item.name === 'node_modules' || item.name === '.git' || item.name === '.initialized') continue;
-              const itemRelativePath = relativePath === '.' ? item.name : `${relativePath}/${item.name}`;
+              if (
+                item.name === 'node_modules' ||
+                item.name === '.git' ||
+                item.name === '.initialized'
+              )
+                continue;
+              const itemRelativePath =
+                relativePath === '.' ? item.name : `${relativePath}/${item.name}`;
               if (item.isDirectory()) {
                 result.push({
                   id: itemRelativePath,
                   name: item.name,
                   type: 'folder',
-                  children: await buildTree(path.join(currentPath, item.name), itemRelativePath)
+                  children: await buildTree(path.join(currentPath, item.name), itemRelativePath),
                 });
               } else {
                 result.push({
                   id: itemRelativePath,
                   name: item.name,
-                  type: 'file'
+                  type: 'file',
                 });
               }
             }

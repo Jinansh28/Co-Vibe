@@ -18,16 +18,16 @@ describe('TestRunner', () => {
             {
               title: 'should render correctly',
               status: 'failed',
-              failureMessages: ['Expected true to be false']
+              failureMessages: ['Expected true to be false'],
             },
             {
               title: 'should compute value',
               status: 'passed',
-              failureMessages: []
-            }
-          ]
-        }
-      ]
+              failureMessages: [],
+            },
+          ],
+        },
+      ],
     });
 
     const result = runner.parseOutput(vitestJsonOutput, '', 1);
@@ -37,7 +37,7 @@ describe('TestRunner', () => {
     expect(result.failedSpecs[0]).toEqual({
       name: 'should render correctly',
       message: 'Expected true to be false',
-      file: 'src/app.test.ts'
+      file: 'src/app.test.ts',
     });
   });
 
@@ -52,9 +52,9 @@ describe('TestRunner', () => {
           name: '/workspace/src/utils.test.ts',
           status: 'failed',
           message: 'SyntaxError: Unexpected token',
-          assertionResults: []
-        }
-      ]
+          assertionResults: [],
+        },
+      ],
     });
 
     const result = runner.parseOutput(jestJsonOutput, '', 1);
@@ -64,7 +64,7 @@ describe('TestRunner', () => {
     expect(result.failedSpecs[0]).toEqual({
       name: '/workspace/src/utils.test.ts',
       message: 'SyntaxError: Unexpected token',
-      file: '/workspace/src/utils.test.ts'
+      file: '/workspace/src/utils.test.ts',
     });
   });
 
@@ -88,5 +88,90 @@ describe('TestRunner', () => {
 
     expect(result.passed).toBe(true);
     expect(result.failedSpecs).toHaveLength(0);
+  });
+
+  it('auto-detects vitest, jest, and mocha from package.json and handles invalid package.json', async () => {
+    const execCommand = vi.fn();
+    const runner = new TestRunner({ execCommand } as unknown as ProcessManager);
+
+    execCommand
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({ devDependencies: { vitest: '^2.0.0' } }),
+        stderr: '',
+      })
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({ success: true, testResults: [] }),
+        stderr: '',
+      });
+    const vitestRes = await runner.runTests('cid-1');
+    expect(vitestRes.passed).toBe(true);
+    expect(execCommand).toHaveBeenNthCalledWith(
+      2,
+      'cid-1',
+      ['npx', 'vitest', 'run', '--reporter=json'],
+      {
+        cwd: '/workspace',
+      }
+    );
+
+    execCommand
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({ dependencies: { jest: '^29.0.0' } }),
+        stderr: '',
+      })
+      .mockResolvedValueOnce({
+        exitCode: 1,
+        stdout: 'not-json',
+        stderr: '',
+      });
+    const jestRes = await runner.runTests('cid-2', '/app');
+    expect(jestRes.passed).toBe(false);
+    expect(execCommand).toHaveBeenNthCalledWith(4, 'cid-2', ['npx', 'jest', '--json'], {
+      cwd: '/app',
+    });
+
+    execCommand
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({ devDependencies: { mocha: '^10.0.0' } }),
+        stderr: '',
+      })
+      .mockResolvedValueOnce({
+        exitCode: 1,
+        stdout: JSON.stringify({
+          testResults: [
+            {
+              assertionResults: [{ status: 'failed', failureMessages: 'string failure message' }],
+            },
+          ],
+        }),
+        stderr: '',
+      });
+    const mochaRes = await runner.runTests('cid-3');
+    expect(mochaRes.failedSpecs[0]).toEqual({
+      name: 'Unknown test',
+      message: 'string failure message',
+      file: undefined,
+    });
+    expect(execCommand).toHaveBeenNthCalledWith(6, 'cid-3', ['npx', 'mocha', '--reporter=json'], {
+      cwd: '/workspace',
+    });
+
+    execCommand
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '{malformed', stderr: '' })
+      .mockResolvedValueOnce({ exitCode: 1, stdout: '{invalid json}', stderr: '' });
+    const fallbackRes = await runner.runTests('cid-4');
+    expect(fallbackRes.passed).toBe(false);
+    expect(execCommand).toHaveBeenNthCalledWith(
+      8,
+      'cid-4',
+      ['npx', 'vitest', 'run', '--reporter=json'],
+      {
+        cwd: '/workspace',
+      }
+    );
   });
 });

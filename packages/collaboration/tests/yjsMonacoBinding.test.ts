@@ -7,7 +7,7 @@ vi.mock('y-monaco', () => ({
   MonacoBinding: class {
     constructor() {}
     destroy() {}
-  }
+  },
 }));
 
 describe('YjsMonacoAdapter', () => {
@@ -31,7 +31,7 @@ describe('YjsMonacoAdapter', () => {
     } as any;
 
     const adapter = new YjsMonacoAdapter(yText, mockEditor, awareness);
-    
+
     // We expect it to fail here gracefully or succeed if y-monaco supports mocking
     try {
       adapter.bind();

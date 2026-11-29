@@ -389,31 +389,31 @@ Documentation Quality:    PASS
 
 All approved stack components are present and correctly implemented:
 
-| Component | Location | Status |
-|-----------|----------|--------|
-| React + TypeScript + Monaco frontend | `apps/web/` | PRESENT |
-| Cloudflare Worker / Hono API | `apps/api/` | PRESENT |
-| Yjs + WebSockets + Durable Objects | `apps/api/src/durable-objects/WorkspaceRoom.ts` | PRESENT |
-| Supabase Auth middleware | `apps/api/src/middleware/auth.ts` | PRESENT |
-| Local runtime daemon | `apps/runtime/` | PRESENT |
-| Docker isolation (`DockerManager`) | `apps/runtime/src/docker/DockerManager.ts` | PRESENT |
-| Git CLI / worktrees | `packages/git/` | PRESENT |
-| Agent orchestrator + FSM | `packages/agent/` | PRESENT |
-| Context engine | `packages/context/` | PRESENT |
-| Security package (`path-policy`, `command-policy`, `redactor`) | `packages/security/` | PRESENT |
-| Protocol package (Zod schemas) | `packages/protocol/` | PRESENT |
+| Component                                                      | Location                                        | Status  |
+| -------------------------------------------------------------- | ----------------------------------------------- | ------- |
+| React + TypeScript + Monaco frontend                           | `apps/web/`                                     | PRESENT |
+| Cloudflare Worker / Hono API                                   | `apps/api/`                                     | PRESENT |
+| Yjs + WebSockets + Durable Objects                             | `apps/api/src/durable-objects/WorkspaceRoom.ts` | PRESENT |
+| Supabase Auth middleware                                       | `apps/api/src/middleware/auth.ts`               | PRESENT |
+| Local runtime daemon                                           | `apps/runtime/`                                 | PRESENT |
+| Docker isolation (`DockerManager`)                             | `apps/runtime/src/docker/DockerManager.ts`      | PRESENT |
+| Git CLI / worktrees                                            | `packages/git/`                                 | PRESENT |
+| Agent orchestrator + FSM                                       | `packages/agent/`                               | PRESENT |
+| Context engine                                                 | `packages/context/`                             | PRESENT |
+| Security package (`path-policy`, `command-policy`, `redactor`) | `packages/security/`                            | PRESENT |
+| Protocol package (Zod schemas)                                 | `packages/protocol/`                            | PRESENT |
 
 ---
 
 ### 15.2 Validation Results
 
-| Command | Result | Notes |
-|---------|--------|-------|
-| `pnpm lint` | ✅ **PASS** (exit 0) | No ESLint violations |
-| `pnpm typecheck` | ✅ **PASS** (exit 0) | All 10 workspace packages clean |
-| `pnpm test` | ✅ **PASS** (exit 0, post-fix) | 175 tests passed / 37 test files |
-| `pnpm build` | ✅ **PASS** (exit 0) | All packages built; Vite warns on 4.49 MB Monaco chunk (expected) |
-| `pnpm test:e2e` | ⚠️ **NOT RUN** | Requires live Cloudflare + Supabase staging; intentionally not part of offline gate |
+| Command          | Result                         | Notes                                                                               |
+| ---------------- | ------------------------------ | ----------------------------------------------------------------------------------- |
+| `pnpm lint`      | ✅ **PASS** (exit 0)           | No ESLint violations                                                                |
+| `pnpm typecheck` | ✅ **PASS** (exit 0)           | All 10 workspace packages clean                                                     |
+| `pnpm test`      | ✅ **PASS** (exit 0, post-fix) | 175 tests passed / 37 test files                                                    |
+| `pnpm build`     | ✅ **PASS** (exit 0)           | All packages built; Vite warns on 4.49 MB Monaco chunk (expected)                   |
+| `pnpm test:e2e`  | ⚠️ **NOT RUN**                 | Requires live Cloudflare + Supabase staging; intentionally not part of offline gate |
 
 #### Test breakdown
 
@@ -428,19 +428,19 @@ All approved stack components are present and correctly implemented:
 
 #### Fixed in this audit
 
-| ID | Finding | Severity | Status |
-|----|---------|----------|--------|
+| ID      | Finding                                                                                                                                                                     | Severity    | Status                                            |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------- |
 | BUG-002 | `packages/agent/src/tools/shell.ts` used `child_process.exec()` (shell form), allowing shell metacharacter injection via `args` array after `validateCommandPolicy()` check | **S1 High** | **FIXED** — Replaced with `execFile()` (no-shell) |
-| BUG-001 | `pathPolicy.test.ts` hardcoded POSIX paths, breaking on Windows | **S3 Low** | **FIXED** — Cross-platform path assertions |
+| BUG-001 | `pathPolicy.test.ts` hardcoded POSIX paths, breaking on Windows                                                                                                             | **S3 Low**  | **FIXED** — Cross-platform path assertions        |
 
 #### Pre-existing resolved findings (from prior audits)
 
-| ID | Finding | Status |
-|----|---------|--------|
-| AUDIT-SEC-001 | Path traversal in filesystem tool | FIXED (prior audit) |
-| AUDIT-SEC-002 | Raw shell string invocation | FIXED (prior audit, partially re-introduced in `shell.ts` args) |
-| AUDIT-SEC-003 | GitHub OAuth token exposure in API responses | FIXED (prior audit) |
-| AUDIT-COL-001 | Yjs binding memory leak on tab close | FIXED (prior audit) |
+| ID            | Finding                                      | Status                                                          |
+| ------------- | -------------------------------------------- | --------------------------------------------------------------- |
+| AUDIT-SEC-001 | Path traversal in filesystem tool            | FIXED (prior audit)                                             |
+| AUDIT-SEC-002 | Raw shell string invocation                  | FIXED (prior audit, partially re-introduced in `shell.ts` args) |
+| AUDIT-SEC-003 | GitHub OAuth token exposure in API responses | FIXED (prior audit)                                             |
+| AUDIT-COL-001 | Yjs binding memory leak on tab close         | FIXED (prior audit)                                             |
 
 #### Remaining known security limitations (MVP scope)
 
@@ -479,14 +479,14 @@ No architectural drift detected.
 
 ### 15.5 Testing Gaps (Remaining after audit)
 
-| Gap | Risk | Priority |
-|-----|------|----------|
-| No regression test for shell injection via `args` with metacharacters (BUG-002 class) | Medium | P1 |
-| No RBAC membership check test for `/api/v1/workspaces/:id/room` | Medium | P1 |
-| E2E Playwright suite not verified end-to-end against live infrastructure | High | P0 for staging release |
-| CRDT sub-300ms SLA benchmark not run in this audit cycle | Medium | P1 before production |
-| 24-hour Durable Object memory stability test not run | Medium | P1 before production |
-| `run_tests` tool schema changed (testCommand → testBinary + testArgs) — integration with orchestrator callsites not tested | Low | P2 |
+| Gap                                                                                                                        | Risk   | Priority               |
+| -------------------------------------------------------------------------------------------------------------------------- | ------ | ---------------------- |
+| No regression test for shell injection via `args` with metacharacters (BUG-002 class)                                      | Medium | P1                     |
+| No RBAC membership check test for `/api/v1/workspaces/:id/room`                                                            | Medium | P1                     |
+| E2E Playwright suite not verified end-to-end against live infrastructure                                                   | High   | P0 for staging release |
+| CRDT sub-300ms SLA benchmark not run in this audit cycle                                                                   | Medium | P1 before production   |
+| 24-hour Durable Object memory stability test not run                                                                       | Medium | P1 before production   |
+| `run_tests` tool schema changed (testCommand → testBinary + testArgs) — integration with orchestrator callsites not tested | Low    | P2                     |
 
 ---
 
@@ -506,11 +506,13 @@ No architectural drift detected.
 The repository is technically **MVP-ready** for staging deployment with the following conditions:
 
 **Cleared for staging if:**
+
 - `SUPABASE_JWT_SECRET` is set in Cloudflare Worker secrets (not left as fallback default)
 - CORS origin is restricted to the actual frontend domain before production
 - Runtime daemon is documented as local-only (not publicly exposed)
 
 **Not yet production-hardened:**
+
 - Runtime file API requires token auth before public exposure
 - WebSocket room should validate workspace membership
 - E2E Playwright suite must be verified against live Cloudflare staging
@@ -523,17 +525,18 @@ The repository is technically **MVP-ready** for staging deployment with the foll
 
 ### 16.1 Verified Tooling & Test Results (Post-Fix Run)
 
-| Check | Command | Exit Status | Exact Scope & Outcome |
-|---|---|---|---|
-| Workspace Build | `pnpm build` | `0` | Built all 10 workspace packages (`apps/web` Vite bundle succeeded in 1m 40s; `monaco-vendor` = 4,504.38 kB / 1,159.72 kB gzip, `index` = 144.37 kB / 37.33 kB gzip). |
-| Linter | `pnpm lint` | `0` | `eslint .` — 0 errors across repository. |
-| Typecheck | `pnpm typecheck` | `0` | All 10 workspace projects passed after `pnpm build` refreshed workspace `dist/*.d.ts` files. |
-| Full Tests & Coverage | `pnpm test:coverage` | `0` | **53 passed (53)** test files, **339 passed (339)** tests (`Duration 68.22s`). Three live-container assertions in `dockerManager.test.ts` (1) and `processManager.test.ts` (2) returned early because host Docker daemon was unreachable. |
-| V8 Coverage Scope | `vitest.config.ts` | Threshold Met (`>=80%`) | Covers `protocol/src/**/*.ts` (100% Stmts/Branch/Funcs/Lines) and `security/src/**/*.ts` (91.54% Stmts, 94.44% Branch, 100% Funcs, 91.54% Lines); combined All files: **97.28% Stmts, 94.44% Branch, 100% Funcs, 97.28% Lines**. |
+| Check                 | Command              | Exit Status             | Exact Scope & Outcome                                                                                                                                                                                                                     |
+| --------------------- | -------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace Build       | `pnpm build`         | `0`                     | Built all 10 workspace packages (`apps/web` Vite bundle succeeded in 1m 40s; `monaco-vendor` = 4,504.38 kB / 1,159.72 kB gzip, `index` = 144.37 kB / 37.33 kB gzip).                                                                      |
+| Linter                | `pnpm lint`          | `0`                     | `eslint .` — 0 errors across repository.                                                                                                                                                                                                  |
+| Typecheck             | `pnpm typecheck`     | `0`                     | All 10 workspace projects passed after `pnpm build` refreshed workspace `dist/*.d.ts` files.                                                                                                                                              |
+| Full Tests & Coverage | `pnpm test:coverage` | `0`                     | **53 passed (53)** test files, **339 passed (339)** tests (`Duration 68.22s`). Three live-container assertions in `dockerManager.test.ts` (1) and `processManager.test.ts` (2) returned early because host Docker daemon was unreachable. |
+| V8 Coverage Scope     | `vitest.config.ts`   | Threshold Met (`>=80%`) | Covers `protocol/src/**/*.ts` (100% Stmts/Branch/Funcs/Lines) and `security/src/**/*.ts` (91.54% Stmts, 94.44% Branch, 100% Funcs, 91.54% Lines); combined All files: **97.28% Stmts, 94.44% Branch, 100% Funcs, 97.28% Lines**.          |
 
 ### 16.2 Corrections to Earlier Audit Claims (Sections 3, 4, 10, 15)
 
 Re-verification against actual repository files identified inaccuracies in the 2026-09-23 sections above:
+
 1. **Referenced Non-Existent Paths:** Earlier Section 3/4 referenced `apps/runtime/src/preview/preview.ts`, `tests/preview.test.ts`, `tests/yjs-sync.test.ts`, `tests/awareness.test.ts`, and `tests/docker.test.ts`. Actual implementations live under `apps/web/src/features/preview/HtmlPreview.tsx`, `packages/collaboration/tests/yjsMonacoBinding.test.ts`, and `apps/runtime/tests/dockerManager.test.ts`.
 2. **Coverage Measurement Scope:** Section 10 reported per-package statement coverage (`86%`–`95%`) across all modules, whereas root `vitest.config.ts` strictly limits coverage instrumentation (`coverage.include`) to `packages/protocol/src/**/*.ts` and `packages/security/src/**/*.ts`.
 3. **E2E Suite Claim (`TASK-040`):** `tests/e2e/workspace.spec.ts` (lines 1–63) consists solely of commented-out workflow blocks ending in `expect(true).toBe(true);` and is not an executable functional E2E gate.
@@ -551,4 +554,3 @@ Re-verification against actual repository files identified inaccuracies in the 2
 2. **`BUG-019` (High / S1):** `apps/api/src/routes/git.ts` and `apps/api/src/routes/changesets.ts` are stubs; `apps/api/src/routes/runtimeWs.ts` handles only `ping`/`pong` rather than Worker-to-Runtime RPC dispatch; `ProjectsPage.tsx` drops `repoUrl` from `CreateProjectModal`; and `@co-vibe/git` (`GitWorktreeManager`, `GitManager`) / `ChangeSetManager` are not wired into `pairingServer.ts`.
 3. **`BUG-020` (High / S1):** `apps/api/src/routes/workspaceWs.ts` and `apps/api/src/routes/agentHistory.ts` lack project/workspace membership RBAC enforcement, and `apps/api/src/services/auditService.ts` buffers audit events in memory rather than writing to PostgreSQL `audit_logs`.
 4. **`BUG-021` (Medium / S2):** `tests/e2e/workspace.spec.ts` (`TASK-040`) and two-client live Yjs Durable Object convergence / 24h stability benchmarks remain unimplemented.
-

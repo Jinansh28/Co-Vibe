@@ -36,7 +36,11 @@ describe('Saved Agent Task & Run History API & Service (TASK-053)', () => {
 
     const exp = Math.floor(Date.now() / 1000) + 3600;
     authToken = await sign({ sub: testSub, email: testEmail, exp }, SECRET, 'HS256');
-    outsiderToken = await sign({ sub: outsiderSub, email: 'outsider@co-vibe.dev', exp }, SECRET, 'HS256');
+    outsiderToken = await sign(
+      { sub: outsiderSub, email: 'outsider@co-vibe.dev', exp },
+      SECRET,
+      'HS256'
+    );
     viewerToken = await sign({ sub: viewerSub, email: 'viewer@co-vibe.dev', exp }, SECRET, 'HS256');
   });
 
@@ -466,30 +470,24 @@ describe('Saved Agent Task & Run History API & Service (TASK-053)', () => {
       });
       expect(convRes.status).toBe(403);
 
-      const runProgRes = await app.request(
-        `/api/v1/agent/tasks/${taskId}/runs/${runId}/progress`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${outsiderToken}`,
-          },
-          body: JSON.stringify({ state: 'EXECUTING' }),
-        }
-      );
+      const runProgRes = await app.request(`/api/v1/agent/tasks/${taskId}/runs/${runId}/progress`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${outsiderToken}`,
+        },
+        body: JSON.stringify({ state: 'EXECUTING' }),
+      });
       expect(runProgRes.status).toBe(403);
 
-      const runCsRes = await app.request(
-        `/api/v1/agent/tasks/${taskId}/runs/${runId}/changeset`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${outsiderToken}`,
-          },
-          body: JSON.stringify({ patch: 'diff' }),
-        }
-      );
+      const runCsRes = await app.request(`/api/v1/agent/tasks/${taskId}/runs/${runId}/changeset`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${outsiderToken}`,
+        },
+        body: JSON.stringify({ patch: 'diff' }),
+      });
       expect(runCsRes.status).toBe(403);
 
       const progRes = await app.request(`/api/v1/agent/tasks/${taskId}/progress`, {

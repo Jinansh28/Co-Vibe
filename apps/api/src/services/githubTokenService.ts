@@ -55,7 +55,9 @@ export function resolveGithubEncryptionKey(env?: Env['Bindings']): string {
   }
 
   if (configured === DEV_GITHUB_ENCRYPTION_FALLBACK && !isDevOrTestEnvironment(env)) {
-    throw new Error('Insecure fallback GITHUB_TOKEN_ENCRYPTION_KEY configured in non-dev/non-test environment');
+    throw new Error(
+      'Insecure fallback GITHUB_TOKEN_ENCRYPTION_KEY configured in non-dev/non-test environment'
+    );
   }
 
   return configured;
@@ -182,7 +184,10 @@ export class InMemoryGithubTokenService implements IGithubTokenService {
     };
   }
 
-  public async getDecryptedToken(authUserId: string, env?: Env['Bindings']): Promise<string | null> {
+  public async getDecryptedToken(
+    authUserId: string,
+    env?: Env['Bindings']
+  ): Promise<string | null> {
     const rec = this.records.get(authUserId);
     if (!rec) {
       return null;
@@ -289,7 +294,10 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
     };
   }
 
-  public async getDecryptedToken(authUserId: string, env?: Env['Bindings']): Promise<string | null> {
+  public async getDecryptedToken(
+    authUserId: string,
+    env?: Env['Bindings']
+  ): Promise<string | null> {
     const effectiveEnv = env ?? this.env;
     const { data: userRow, error: uErr } = await this.client
       .from('users')

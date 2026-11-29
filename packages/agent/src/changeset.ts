@@ -30,7 +30,10 @@ export class ChangeSetManager {
     return stdout.trim();
   }
 
-  async applyChangeSet(changeSet: ChangeSet, acceptedHunks?: boolean | string[]): Promise<ChangeSetStatus> {
+  async applyChangeSet(
+    changeSet: ChangeSet,
+    acceptedHunks?: boolean | string[]
+  ): Promise<ChangeSetStatus> {
     if (changeSet.status !== 'pending' && changeSet.status !== 'stale') {
       return changeSet.status;
     }
@@ -46,7 +49,7 @@ export class ChangeSetManager {
     }
 
     const patchPath = path.join(this.workspacePath, `.git`, `patch-${changeSet.id}.diff`);
-    
+
     try {
       const currentHead = await this.execGit(['rev-parse', 'HEAD']);
       await fs.writeFile(patchPath, effectivePatch, 'utf-8');
@@ -57,14 +60,14 @@ export class ChangeSetManager {
           await this.execGit(['apply', patchPath]);
           return 'accepted';
         } catch (err: any) {
-          console.error("Clean apply failed:", err);
+          console.error('Clean apply failed:', err);
           return 'conflicted';
         }
       } else {
         // Base revision changed, try 3-way apply
         try {
           await this.execGit(['apply', '--3way', patchPath]);
-          
+
           // Verify if it introduced conflict markers
           const diff = await this.execGit(['diff']);
           if (diff.includes('<<<<<<<')) {
@@ -76,10 +79,10 @@ export class ChangeSetManager {
             }
             return 'conflicted';
           }
-          
+
           return 'accepted';
         } catch (err: any) {
-          console.error("3-way apply failed:", err);
+          console.error('3-way apply failed:', err);
           // If git apply --3way fails (e.g., due to conflicts), it returns non-zero.
           // Restore the modified files to avoid workspace corruption.
           if (changeSet.changedFiles && changeSet.changedFiles.length > 0) {

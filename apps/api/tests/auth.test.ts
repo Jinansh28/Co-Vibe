@@ -127,7 +127,11 @@ describe('Worker JWT Authentication Middleware', () => {
   });
 
   it('fails closed (500) in production when SUPABASE_JWT_SECRET is missing', async () => {
-    const devToken = await sign({ sub: 'usr_12345', exp: Math.floor(Date.now() / 1000) + 3600 }, SECRET, 'HS256');
+    const devToken = await sign(
+      { sub: 'usr_12345', exp: Math.floor(Date.now() / 1000) + 3600 },
+      SECRET,
+      'HS256'
+    );
     const res = await app.request(
       '/api/v1/auth/me',
       {
@@ -141,7 +145,11 @@ describe('Worker JWT Authentication Middleware', () => {
   });
 
   it('fails closed (500) in staging when SUPABASE_JWT_SECRET uses dev fallback secret', async () => {
-    const devToken = await sign({ sub: 'usr_12345', exp: Math.floor(Date.now() / 1000) + 3600 }, SECRET, 'HS256');
+    const devToken = await sign(
+      { sub: 'usr_12345', exp: Math.floor(Date.now() / 1000) + 3600 },
+      SECRET,
+      'HS256'
+    );
     const res = await app.request(
       '/api/v1/auth/me',
       {

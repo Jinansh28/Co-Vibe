@@ -29,11 +29,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpenWorkspa
     : 'Recent';
 
   const roleColor =
-    project.role === 'owner'
-      ? '#818cf8'
-      : project.role === 'editor'
-        ? '#34d399'
-        : '#94a3b8';
+    project.role === 'owner' ? '#818cf8' : project.role === 'editor' ? '#34d399' : '#94a3b8';
 
   return (
     <div
@@ -129,7 +125,9 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpenWorkspa
         <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
           <span>Created {formattedDate}</span>
           {typeof project.workspaceCount === 'number' && (
-            <span>• {project.workspaceCount} workspace{project.workspaceCount === 1 ? '' : 's'}</span>
+            <span>
+              • {project.workspaceCount} workspace{project.workspaceCount === 1 ? '' : 's'}
+            </span>
           )}
         </div>
 
@@ -191,40 +189,40 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpenWorkspa
             </button>
           )}
           <button
-          type="button"
-          onClick={() => onOpenWorkspace(project.id, project.activeWorkspaceId)}
-          aria-label={`Open workspace for ${project.name}`}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '8px 14px',
-            borderRadius: '8px',
-            border: 'none',
-            backgroundColor: '#6366f1',
-            color: '#ffffff',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            transition: 'background-color 0.2s ease, transform 0.1s ease',
-            boxShadow: '0 2px 8px rgba(99, 102, 241, 0.35)',
-          }}
-        >
-          Open Workspace
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            type="button"
+            onClick={() => onOpenWorkspace(project.id, project.activeWorkspaceId)}
+            aria-label={`Open workspace for ${project.name}`}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              border: 'none',
+              backgroundColor: '#6366f1',
+              color: '#ffffff',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              transition: 'background-color 0.2s ease, transform 0.1s ease',
+              boxShadow: '0 2px 8px rgba(99, 102, 241, 0.35)',
+            }}
           >
-            <path d="M5 12h14" />
-            <path d="M12 5l7 7-7 7" />
-          </svg>
-        </button>
+            Open Workspace
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M5 12h14" />
+              <path d="M12 5l7 7-7 7" />
+            </svg>
+          </button>
         </div>
       </div>
     </div>

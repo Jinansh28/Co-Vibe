@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   build-and-test:
@@ -27,6 +28,9 @@ jobs:
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Format Check
+        run: pnpm run format:check
+
       - name: Lint
         run: pnpm run lint
 
@@ -36,5 +40,50 @@ jobs:
       - name: Typecheck
         run: pnpm run typecheck
 
-      - name: Run Vitest
-        run: pnpm run test
+      - name: Typecheck Playwright E2E Spec
+        run: pnpm exec tsc -p tests/e2e/tsconfig.json --noEmit
+
+      - name: Run Vitest with Coverage
+        run: pnpm run test:coverage
+
+  staging-e2e:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.E2E_BASE_URL != '') || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js v22
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run Staging Acceptance Checks
+        if: env.STAGING_API_URL != ''
+        env:
+          STAGING_API_URL: ${{ vars.STAGING_API_URL || secrets.STAGING_API_URL }}
+          STAGING_TOKEN: ${{ secrets.STAGING_TOKEN }}
+          STAGING_NON_MEMBER_TOKEN: ${{ secrets.STAGING_NON_MEMBER_TOKEN }}
+          STAGING_PROJECT_ID: ${{ vars.STAGING_PROJECT_ID }}
+          STAGING_WORKSPACE_ID: ${{ vars.STAGING_WORKSPACE_ID }}
+        run: pnpm run verify:staging
+
+      - name: Run Playwright E2E Suite
+        env:
+          E2E_BASE_URL: ${{ vars.E2E_BASE_URL || secrets.E2E_BASE_URL }}
+          E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+          E2E_USER_B_EMAIL: ${{ secrets.E2E_USER_B_EMAIL }}
+          E2E_USER_B_PASSWORD: ${{ secrets.E2E_USER_B_PASSWORD }}
+        run: pnpm run test:e2e

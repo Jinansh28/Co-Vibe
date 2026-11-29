@@ -7,9 +7,13 @@ vi.mock('@co-vibe/collaboration', () => ({
   },
   AwarenessManager: class {
     setLocalState() {}
-    getLocalState() { return {}; }
-    getAwareness() { return {}; }
-  }
+    getLocalState() {
+      return {};
+    }
+    getAwareness() {
+      return {};
+    }
+  },
 }));
 
 // Mock ResizeObserver for Monaco Editor
@@ -90,7 +94,6 @@ if (typeof globalThis !== 'undefined' && !(globalThis as any).ClipboardItem) {
   (globalThis as any).ClipboardItem = class ClipboardItem {};
 }
 
-
 // Ignore Monaco Editor unmount cancellation rejections in JSDOM
 if (typeof process !== 'undefined') {
   process.on('unhandledRejection', (reason: any) => {
@@ -99,7 +102,3 @@ if (typeof process !== 'undefined') {
     }
   });
 }
-
-
-
-

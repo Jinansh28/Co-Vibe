@@ -16,7 +16,7 @@ describe('DiffViewer', () => {
     originalFetch = global.fetch;
     global.fetch = vi.fn();
   });
-  
+
   afterEach(() => {
     global.fetch = originalFetch;
   });
@@ -57,9 +57,12 @@ describe('DiffViewer', () => {
     fireEvent.click(screen.getByTestId('accept-button'));
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith('/api/v1/changesets/123/accept', expect.objectContaining({
-        method: 'POST'
-      }));
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/v1/changesets/123/accept',
+        expect.objectContaining({
+          method: 'POST',
+        })
+      );
       expect(onAccept).toHaveBeenCalledWith('123', ['src/test.ts #1 @@ -1,1 +1,1 @@']);
     });
   });
@@ -97,9 +100,12 @@ describe('DiffViewer', () => {
     fireEvent.click(screen.getByTestId('reject-button'));
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith('/api/v1/changesets/123/reject', expect.objectContaining({
-        method: 'POST'
-      }));
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/v1/changesets/123/reject',
+        expect.objectContaining({
+          method: 'POST',
+        })
+      );
       expect(onReject).toHaveBeenCalledWith('123');
     });
   });
@@ -154,7 +160,10 @@ describe('DiffViewer', () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
       status: 409,
-      json: async () => ({ status: 'conflicted', message: 'Merge conflict detected in src/math.ts' }),
+      json: async () => ({
+        status: 'conflicted',
+        message: 'Merge conflict detected in src/math.ts',
+      }),
     });
 
     render(
@@ -172,7 +181,9 @@ describe('DiffViewer', () => {
     fireEvent.click(screen.getByTestId('accept-button'));
 
     await waitFor(() => {
-      expect(screen.getByTestId('diff-viewer-error').textContent).toContain('Merge conflict detected');
+      expect(screen.getByTestId('diff-viewer-error').textContent).toContain(
+        'Merge conflict detected'
+      );
     });
     expect(onAccept).not.toHaveBeenCalled();
   });

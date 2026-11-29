@@ -4,11 +4,11 @@ export class MockAIProvider implements AIProvider {
   public supportsToolCalling = true;
   private mockResponses: string[] = [];
   private mockToolCalls: any[] = [];
-  
+
   setMockResponse(responses: string[]) {
     this.mockResponses = responses;
   }
-  
+
   setMockToolCalls(toolCalls: any[]) {
     this.mockToolCalls = toolCalls;
   }
@@ -16,14 +16,14 @@ export class MockAIProvider implements AIProvider {
   async generate(options: GenerateOptions): Promise<GenerateResponse> {
     const content = this.mockResponses.shift() || 'Mock response';
     const tool_calls = this.mockToolCalls.shift();
-    
+
     return {
       message: {
         role: 'assistant',
         content,
-        tool_calls
+        tool_calls,
       },
-      finishReason: tool_calls ? 'tool_calls' : 'stop'
+      finishReason: tool_calls ? 'tool_calls' : 'stop',
     };
   }
 

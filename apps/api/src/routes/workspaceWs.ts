@@ -1,9 +1,5 @@
 import { Hono } from 'hono';
-import {
-  resolveJwtSecret,
-  verifyAuthToken,
-  type Env,
-} from '../middleware/auth.js';
+import { resolveJwtSecret, verifyAuthToken, type Env } from '../middleware/auth.js';
 import { getProjectService } from '../services/projectService.js';
 
 export const workspaceWsRoutes = new Hono<Env>();
@@ -21,8 +17,7 @@ workspaceWsRoutes.get('/:id/room', async (c) => {
   }
 
   const supabaseUrl =
-    c.env?.SUPABASE_URL ||
-    (typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
+    c.env?.SUPABASE_URL || (typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
   const serviceRoleKey =
     c.env?.SUPABASE_SERVICE_ROLE_KEY ||
     (typeof process !== 'undefined' ? process.env?.SUPABASE_SERVICE_ROLE_KEY : undefined);

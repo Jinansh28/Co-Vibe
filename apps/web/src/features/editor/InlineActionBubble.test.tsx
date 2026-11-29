@@ -100,10 +100,7 @@ describe('InlineActionBubble Component', () => {
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
 
     expect(defaultProps.onSubmit).toHaveBeenCalledTimes(1);
-    expect(defaultProps.onSubmit).toHaveBeenCalledWith(
-      'Optimize for memory efficiency',
-      'custom'
-    );
+    expect(defaultProps.onSubmit).toHaveBeenCalledWith('Optimize for memory efficiency', 'custom');
   });
 
   it('does not submit empty prompt on Enter', () => {

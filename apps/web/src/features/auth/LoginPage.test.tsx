@@ -34,9 +34,7 @@ describe('LoginPage & AuthProvider Component', () => {
   const renderWithProviders = (ui: React.ReactNode, initialSession = null) => {
     return render(
       <NotificationProvider>
-        <AuthProvider initialSession={initialSession}>
-          {ui}
-        </AuthProvider>
+        <AuthProvider initialSession={initialSession}>{ui}</AuthProvider>
       </NotificationProvider>
     );
   };

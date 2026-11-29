@@ -157,7 +157,9 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
 
   const [savedTasks, setSavedTasks] = useState<AgentTaskDetailsRecord[]>([]);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [selectedTaskDetails, setSelectedTaskDetails] = useState<AgentTaskDetailsRecord | null>(null);
+  const [selectedTaskDetails, setSelectedTaskDetails] = useState<AgentTaskDetailsRecord | null>(
+    null
+  );
   const [activeTab, setActiveTab] = useState<'stream' | 'history'>('stream');
 
   const executedPromptRef = useRef<string | null>(null);
@@ -321,7 +323,12 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
               {
                 taskId: details.id,
                 runId: 'past-run',
-                state: details.status === 'completed' ? 'SUCCESS' : details.status === 'failed' ? 'FAILED' : 'PENDING',
+                state:
+                  details.status === 'completed'
+                    ? 'SUCCESS'
+                    : details.status === 'failed'
+                      ? 'FAILED'
+                      : 'PENDING',
                 stepName: 'Task Run',
                 message: details.prompt,
                 percentage: 100,
@@ -479,14 +486,17 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                 onReviewDiff(event.diffData);
               }
               if (currentTaskId && currentRunId) {
-                fetch(apiUrl(`/api/v1/agent/tasks/${currentTaskId}/runs/${currentRunId}/progress`), {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-                  },
-                  body: JSON.stringify(event),
-                }).catch(() => {});
+                fetch(
+                  apiUrl(`/api/v1/agent/tasks/${currentTaskId}/runs/${currentRunId}/progress`),
+                  {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                    },
+                    body: JSON.stringify(event),
+                  }
+                ).catch(() => {});
               }
             } catch {
               // Ignore non-json chunk
@@ -518,7 +528,11 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
           const hasDiff = streamAccumulator.some((e) => Boolean(e.diffData));
           const diffEvent = streamAccumulator.find((e) => Boolean(e.diffData));
           const status =
-            lastEvent?.state === 'SUCCESS' ? 'completed' : lastEvent?.state === 'FAILED' ? 'failed' : 'completed';
+            lastEvent?.state === 'SUCCESS'
+              ? 'completed'
+              : lastEvent?.state === 'FAILED'
+                ? 'failed'
+                : 'completed';
 
           const currentConversations: AgentConversationEntry[] = [
             ...(selectedTaskDetails?.conversations || [{ role: 'user', content: text }]),
@@ -679,7 +693,14 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
             borderRadius: 'var(--radius-xs)',
           }}
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
             <line x1="18" y1="6" x2="6" y2="18" />
             <line x1="6" y1="6" x2="18" y2="18" />
           </svg>
@@ -764,7 +785,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                 fontSize: '9px',
                 padding: '0 4px',
                 borderRadius: '8px',
-                backgroundColor: activeTab === 'history' ? 'rgba(255,255,255,0.3)' : 'var(--bg-input)',
+                backgroundColor:
+                  activeTab === 'history' ? 'rgba(255,255,255,0.3)' : 'var(--bg-input)',
               }}
             >
               {savedTasks.length}
@@ -774,8 +796,18 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
       </div>
 
       {activeTab === 'history' ? (
-        <div data-testid="agent-history-list" style={{ padding: '12px', flex: 1, minHeight: 0, minWidth: 0, overflowY: 'auto' }}>
-          <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px' }}>
+        <div
+          data-testid="agent-history-list"
+          style={{ padding: '12px', flex: 1, minHeight: 0, minWidth: 0, overflowY: 'auto' }}
+        >
+          <div
+            style={{
+              fontSize: '11px',
+              fontWeight: 600,
+              color: 'var(--text-muted)',
+              marginBottom: '8px',
+            }}
+          >
             SAVED WORKSPACE RUNS
           </div>
           {savedTasks.length === 0 ? (
@@ -792,7 +824,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                   style={{
                     padding: '8px 10px',
                     borderRadius: 'var(--radius-md)',
-                    backgroundColor: t.id === selectedTaskId ? 'var(--bg-panel-raised)' : 'var(--bg-input)',
+                    backgroundColor:
+                      t.id === selectedTaskId ? 'var(--bg-panel-raised)' : 'var(--bg-input)',
                     border: `1px solid ${t.id === selectedTaskId ? 'var(--accent)' : 'var(--border-subtle)'}`,
                     cursor: 'pointer',
                     display: 'flex',
@@ -800,7 +833,13 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                     gap: '4px',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
                     <span
                       style={{
                         fontSize: '9px',
@@ -811,14 +850,14 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                           t.status === 'completed'
                             ? 'var(--success-subtle)'
                             : t.status === 'failed'
-                            ? 'rgba(239, 68, 68, 0.15)'
-                            : 'rgba(234, 179, 8, 0.15)',
+                              ? 'rgba(239, 68, 68, 0.15)'
+                              : 'rgba(234, 179, 8, 0.15)',
                         color:
                           t.status === 'completed'
                             ? 'var(--success)'
                             : t.status === 'failed'
-                            ? 'rgb(239, 68, 68)'
-                            : 'rgb(234, 179, 8)',
+                              ? 'rgb(239, 68, 68)'
+                              : 'rgb(234, 179, 8)',
                         textTransform: 'uppercase',
                       }}
                     >
@@ -893,11 +932,23 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                 </button>
               )}
             </div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', marginTop: '4px' }}>
-              {activeGoal ? (selectedTaskId ? `Task: ${activeGoal}` : 'Current Task') : 'Idle — Ready for prompt'}
+            <div
+              style={{
+                fontSize: '12px',
+                fontWeight: 600,
+                color: 'var(--text-primary)',
+                marginTop: '4px',
+              }}
+            >
+              {activeGoal
+                ? selectedTaskId
+                  ? `Task: ${activeGoal}`
+                  : 'Current Task'
+                : 'Idle — Ready for prompt'}
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-              {activeGoal || 'Enter instructions below to have the agent analyze files, write code, or execute tests.'}
+              {activeGoal ||
+                'Enter instructions below to have the agent analyze files, write code, or execute tests.'}
             </div>
             {selectedTaskDetails?.changeSet && (
               <button
@@ -1053,7 +1104,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                   overflow: 'hidden',
                 }}
               >
-                [Code Snippet: {localSnippet.filePath}:L{localSnippet.startLine}-L{localSnippet.endLine}]
+                [Code Snippet: {localSnippet.filePath}:L{localSnippet.startLine}-L
+                {localSnippet.endLine}]
               </span>
             </div>
 
@@ -1092,7 +1144,11 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                 handleSend();
               }
             }}
-            placeholder={isExecuting ? 'Agent is working on current task...' : 'Ask agent to generate, modify, or run tests...'}
+            placeholder={
+              isExecuting
+                ? 'Agent is working on current task...'
+                : 'Ask agent to generate, modify, or run tests...'
+            }
             rows={3}
             style={{
               width: '100%',
@@ -1119,7 +1175,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
               right: '8px',
               padding: '4px 8px',
               borderRadius: 'var(--radius-xs)',
-              backgroundColor: prompt.trim() && !isExecuting ? 'var(--accent)' : 'var(--border-subtle)',
+              backgroundColor:
+                prompt.trim() && !isExecuting ? 'var(--accent)' : 'var(--border-subtle)',
               color: prompt.trim() && !isExecuting ? '#ffffff' : 'var(--text-disabled)',
               fontSize: '11px',
               fontWeight: 600,

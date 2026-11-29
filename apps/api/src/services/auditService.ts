@@ -44,9 +44,7 @@ export interface IAuditService {
 export class InMemoryAuditService implements IAuditService {
   private logs: AuditLogEvent[] = [];
 
-  public async logEvent(
-    event: Omit<AuditLogEvent, 'id' | 'createdAt'>
-  ): Promise<AuditLogEvent> {
+  public async logEvent(event: Omit<AuditLogEvent, 'id' | 'createdAt'>): Promise<AuditLogEvent> {
     const log: AuditLogEvent = {
       ...event,
       id: generateUUID(),
@@ -78,9 +76,7 @@ export class SupabaseAuditService implements IAuditService {
     return this.fallback.getLogs();
   }
 
-  public async logEvent(
-    event: Omit<AuditLogEvent, 'id' | 'createdAt'>
-  ): Promise<AuditLogEvent> {
+  public async logEvent(event: Omit<AuditLogEvent, 'id' | 'createdAt'>): Promise<AuditLogEvent> {
     const id = generateUUID();
     const createdAt = new Date().toISOString();
 
@@ -100,8 +96,7 @@ export class SupabaseAuditService implements IAuditService {
       }
     }
 
-    const projectId =
-      event.projectId && isValidUuid(event.projectId) ? event.projectId : null;
+    const projectId = event.projectId && isValidUuid(event.projectId) ? event.projectId : null;
     const workspaceId =
       event.workspaceId && isValidUuid(event.workspaceId) ? event.workspaceId : null;
 
@@ -147,8 +142,7 @@ let cachedKey = '';
 
 export function getAuditService(env?: Env['Bindings']): IAuditService {
   const supabaseUrl =
-    env?.SUPABASE_URL ||
-    (typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
+    env?.SUPABASE_URL || (typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
   const serviceRoleKey =
     env?.SUPABASE_SERVICE_ROLE_KEY ||
     (typeof process !== 'undefined' ? process.env?.SUPABASE_SERVICE_ROLE_KEY : undefined);
