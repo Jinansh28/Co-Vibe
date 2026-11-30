@@ -71,4 +71,37 @@ describe('ContextRetriever', () => {
     expect(results[0].file).toBe('/src/errorFile.ts');
     expect(results[0].relevance).toBeGreaterThanOrEqual(10);
   });
+
+  it('AI-02: constructs deterministic lexical + AST + stack trace context within 500ms under 40% token budget', () => {
+    const retriever = new ContextRetriever(); // Default 40% budget of 8000 tokens = 3200 tokens (12800 chars)
+    const fileContents = new Map<string, string>();
+
+    for (let i = 0; i < 30; i++) {
+      fileContents.set(
+        `src/module-${i}.ts`,
+        `export function helper${i}(x: number): number {\n  return x + ${i};\n}\nexport interface Config${i} { enabled: boolean; }\n` +
+          `// padding comment line\n`.repeat(15)
+      );
+    }
+    fileContents.set(
+      'src/math.ts',
+      `export function computeTotal(a: number, b: number): number {\n  return a + b;\n}\n`
+    );
+
+    const stackTrace = `Error: Unexpected NaN\n    at computeTotal (src/math.ts:2:10)\n`;
+    const startedAt = performance.now();
+    const firstRun = retriever.query('computeTotal helper1', fileContents, stackTrace);
+    const elapsedMs = performance.now() - startedAt;
+    const secondRun = retriever.query('computeTotal helper1', fileContents, stackTrace);
+
+    console.info(`[Context AI-02] elapsedMs=${elapsedMs.toFixed(2)} chunks=${firstRun.length}`);
+
+    expect(elapsedMs).toBeLessThan(500);
+    expect(firstRun).toEqual(secondRun);
+    expect(firstRun.length).toBeGreaterThan(0);
+    expect(firstRun[0].file).toBe('src/math.ts');
+
+    const totalChars = firstRun.reduce((acc, chunk) => acc + chunk.content.length, 0);
+    expect(totalChars).toBeLessThanOrEqual(3200 * 4);
+  });
 });

@@ -21,7 +21,7 @@
 
 ```text
 Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-059 (Local CI/Coverage/Test Implementation Complete; Live Docker/Staging/E2E Blocked on Env)
+Current Task:       TASK-059 (Live Docker RT-02..RT-04, AI-02, AI-04, 60s DO Soak & Simulated-Network CRDT Verified; Staging/DB/E2E Blocked on Env)
 Completed Tasks:    TASK-001 through TASK-041 (all tasks complete)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -41,13 +41,12 @@ Completed Tasks:    TASK-001 through TASK-041 (all tasks complete)
                     TASK-056 — Worker AuthZ Hardening, RBAC Enforcement & Postgres Audit Persistence (COMPLETE)
                     TASK-057 — Worker-to-Runtime RPC Bridge, Git/GitHub Flow & Worktree ChangeSet Execution (COMPLETE)
                     TASK-058 — Frontend Status Fidelity, Collaboration Lifecycle & Gemini Header Hardening (COMPLETE)
-                    TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE ENV GATES PENDING)
+                    TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          Run live Docker (`RT-02`..`RT-04`), 24h DO soak, staging acceptance (`verify:staging`), and live Playwright E2E (`pnpm test:e2e`) in provisioned Docker + staging env
-Blocked Tasks:      - Live Docker container assertions (`RT-02`, `RT-03`, `RT-04`) skipped on Windows dev host (`dockerDesktopLinuxEngine` pipe unreachable).
-                    - Live staging verification (`CF-01`, `CF-02`, `AUTH-01`, `AUTH-02`, `RT-01`), live Playwright E2E (`pnpm test:e2e`), and 24h DO soak require provisioned Supabase/CF staging URLs & credentials.
-Known Risks:        - Long-lived 24h DO memory soak (`SOAK_DURATION_MS=86400000`) and simulated-network CRDT benchmark remain to be executed on staging Worker environment (local fast smoke soak and CRDT tests pass).
-                    - Sandbox Docker container assertions and live Playwright E2E browser run require target Docker/staging infrastructure before production release.
+Next Task:          Provision Postgres DATABASE_URL, authenticated Wrangler + Worker secrets, staging tokens/RUNTIME_URL, and E2E credentials; then run db:migrate (001..008), deploy:api/web, verify:staging (CF-01, CF-02, AUTH-01, AUTH-02, RT-01), 24h DO soak (SOAK_DURATION_MS=86400000), and live Playwright E2E (pnpm test:e2e)
+Blocked Tasks:      - `pnpm db:migrate` (`DATABASE_URL`/`POSTGRES_URL` unset), Cloudflare Worker/Pages deploy (`wrangler whoami` unauthenticated), `pnpm verify:staging` (`STAGING_API_URL`/`STAGING_*`/`RUNTIME_URL` unset), and live Playwright E2E (`E2E_BASE_URL`/`E2E_USER_EMAIL`/`E2E_USER_PASSWORD` unset).
+Known Risks:        - Long-lived 24h DO memory soak (`SOAK_DURATION_MS=86400000`) remains to be executed on staging Worker environment (local 60s soak `60159ms`/`894` cycles/`45849` persistedBytes/`70.88MB` peakHeapDelta and simulated-network CRDT bench `CRDT_NETWORK_DELAY_MS=50 CRDT_JITTER_MS=20` `p95=195.3ms` pass).
+                    - Live Playwright E2E browser run (`COL-01`–`COL-03`, `CS-01`, `BUG-021`) and `AUTH-03` live verification require target staging/dev services and user credentials before production release.
 ```
 
 ---
@@ -2552,7 +2551,7 @@ Create follow-up task TASK-020B to clamp awareness selection range bounds to `mo
 
 This checklist directly verifies compliance with the Technical Requirements Document (TRD) acceptance criteria before release.
 
-> **Verification Status Note (2026-11-30):** Offline unit/integration verification (including `WorkspaceRoom` hibernation/restart recovery, `/api/v1/health`, RBAC/JWT enforcement, AES-256-GCM vault, worktree `git apply --3way`, security policy/redactor, CRDT convergence benchmark, and DO soak smoke harness) passes under Vitest (`pnpm test:coverage`). Pre-release checklist boxes below remain unchecked (`[ ]`) where live Docker daemon (`RT-02`–`RT-04`), live Cloudflare/Supabase staging (`CF-01`, `CF-02`, `AUTH-01`, `AUTH-02`, `RT-01`), live Ollama (`AI-01`), or live Playwright browser execution against running services (`COL-01`–`COL-03`, `CS-01`) has not yet run on target infrastructure.
+> **Verification Status Note (2026-11-30):** Local verification on this host confirmed `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `tsc -p tests/e2e/tsconfig.json --noEmit`, `pnpm test:coverage` (`76` files, `469` tests; `83.37%` stmts/lines, `80.67%` branches, `83.96%` funcs), `pnpm docker:build-sandbox` (`co-vibe-sandbox:latest` on Docker `29.7.2`), live Docker container integration tests (`dockerManager.test.ts` + `processManager.test.ts`, `17/17` passed with zero skips for `RT-02`–`RT-04`), simulated-network `CRDT_NETWORK_DELAY_MS=50 CRDT_JITTER_MS=20 pnpm bench:crdt` (`p50=174.7ms`, `p95=195.3ms < 300ms`, `max=200.4ms`), 60s `SOAK_DURATION_MS=60000 pnpm soak:do` (`durationMs=60159`, `894` cycles, `45849` persistedBytes, `70.88MB` peakHeapDelta), deterministic `ContextRetriever` SLA (`AI-02`: `32.60ms` standalone / `174.65ms` under coverage `< 500ms`, under `40%` token budget), live local Ollama (`qwen3.5:4b` at `127.0.0.1:11434`) streaming (`AI-01`), live unmocked `AgentOrchestrator` + `GeminiProvider` + `node --test` `needs_fix` repair loop (`AI-04`), real Git worktree isolation (`AI-03`), real `git apply --3way` / conflict rejection (`CS-02`, `CS-03`), and security policy/redactor enforcement (`SEC-01`–`SEC-03`). Pre-release checklist boxes remain unchecked (`[ ]`) where live Cloudflare/Supabase staging (`CF-01`, `CF-02`, `AUTH-01`–`AUTH-03`, `RT-01`) or live Playwright browser execution against running services (`COL-01`–`COL-03`, `CS-01`) has not yet run on target infrastructure. Note also `007`–`008` DB migrations remain pending `DATABASE_URL`/`POSTGRES_URL` (`pnpm db:migrate`).
 
 ### 1. Control & Infrastructure
 
@@ -2569,9 +2568,9 @@ This checklist directly verifies compliance with the Technical Requirements Docu
 ### 3. Local Runtime & Docker Execution
 
 - [ ] **RT-01:** Local runtime daemon pairs with Worker API using 6-digit one-time code.
-- [ ] **RT-02:** Sandbox Docker containers launch with `--cap-drop=ALL --security-opt=no-new-privileges` and non-root UID `10001`.
-- [ ] **RT-03:** Host Docker socket (`/var/run/docker.sock`) is NOT accessible inside sandbox containers.
-- [ ] **RT-04:** Process execution exceeding 60 seconds is automatically terminated with `SIGKILL`.
+- [x] **RT-02:** Sandbox Docker containers launch with `--cap-drop=ALL --security-opt=no-new-privileges` and non-root UID `10001`.
+- [x] **RT-03:** Host Docker socket (`/var/run/docker.sock`) is NOT accessible inside sandbox containers.
+- [x] **RT-04:** Process execution exceeding 60 seconds is automatically terminated with `SIGKILL`.
 
 ### 4. Real-time Collaboration & Monaco Editor
 
@@ -2581,22 +2580,22 @@ This checklist directly verifies compliance with the Technical Requirements Docu
 
 ### 5. Autonomous AI Agent & Context Engine
 
-- [ ] **AI-01:** Local Ollama model streams token responses to agent orchestrator over provider interface.
-- [ ] **AI-02:** Context engine constructs deterministic prompt context (lexical + AST + stack trace) within 500ms under 40% token budget.
-- [ ] **AI-03:** Agent edits remain completely isolated inside Git worktrees during task execution.
-- [ ] **AI-04:** Automated test failure triggers agent `needs_fix` state repair loop up to 3 retry attempts.
+- [x] **AI-01:** Local Ollama model streams token responses to agent orchestrator over provider interface.
+- [x] **AI-02:** Context engine constructs deterministic prompt context (lexical + AST + stack trace) within 500ms under 40% token budget.
+- [x] **AI-03:** Agent edits remain completely isolated inside Git worktrees during task execution.
+- [x] **AI-04:** Automated test failure triggers agent `needs_fix` state repair loop up to 3 retry attempts.
 
 ### 6. Change Sets & Git Operations
 
 - [ ] **CS-01:** Agent modifications render as side-by-side diffs in DiffViewer UI.
-- [ ] **CS-02:** Accepting a change set executes three-way patch application (`git apply --3way`) against shared workspace branch.
-- [ ] **CS-03:** Conflicting patch application is safely rejected without corrupting workspace files.
+- [x] **CS-02:** Accepting a change set executes three-way patch application (`git apply --3way`) against shared workspace branch.
+- [x] **CS-03:** Conflicting patch application is safely rejected without corrupting workspace files.
 
 ### 7. Security Hardening
 
-- [ ] **SEC-01:** Path traversal attempt `../../etc/passwd` throws `PATH_NOT_ALLOWED` error.
-- [ ] **SEC-02:** Arbitrary shell execution `sh -c` is blocked by command policy validator.
-- [ ] **SEC-03:** GitHub tokens and JWT secrets are redacted from stdout/stderr terminal streams.
+- [x] **SEC-01:** Path traversal attempt `../../etc/passwd` throws `PATH_NOT_ALLOWED` error.
+- [x] **SEC-02:** Arbitrary shell execution `sh -c` is blocked by command policy validator.
+- [x] **SEC-03:** GitHub tokens and JWT secrets are redacted from stdout/stderr terminal streams.
 
 ---
 
@@ -2658,4 +2657,4 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
   - **Health, Durable Object Hibernation & Staging Verification (`apps/api/src/index.ts`, `apps/api/src/durable-objects/WorkspaceRoom.ts`, `apps/api/tests/health.test.ts`, `collaboration/durableObject.test.ts`, `scripts/verify-staging.ts`, `scripts/verify-staging.test.ts`):** Mounted unauthenticated `GET /api/v1/health` before `apiV1` auth middleware (`CF-01`); updated `WorkspaceRoom` to broadcast via `ctx.getWebSockets()` across Hibernation API wakes and await/guard `ctx.storage.put('docState', state)` (`CF-02`); added DO wake/restart persistence tests and `verify:staging` script covering `CF-01`, `CF-02`, `AUTH-01`, `AUTH-02`, and `RT-01`.
   - **CRDT Convergence & DO Soak Harness (`tests/vitest.config.ts`, `tests/collaboration/doHarness.ts`, `crdtConvergence.test.ts`, `workspaceRoomSoak.test.ts`):** Added 5-client Yjs convergence p95 latency benchmark (`< 300ms` SLA) and configurable `WorkspaceRoom` soak/memory-stability test (`SOAK_DURATION_MS`, supporting `86400000` for 24h staging soak).
   - **Coverage Gate, Runtime Checks & CI (`vitest.config.ts`, `.github/workflows/ci.yml`, `.prettierignore`, `apps/runtime/tests/{dockerManager,processManager,runtimeRpcHandlers,testRunner,workerClient}.test.ts`, `apps/api/tests/*`, `apps/web/src/**/*`, `packages/*`):** Expanded `vitest.config.ts` `coverage.include` across all 10 `apps/*` and `packages/*` workspaces (`>= 80%` statements/branches/functions/lines), added explicit `RT-02`/`RT-03`/`RT-04` assertions in runtime tests, and upgraded CI with `pnpm run format:check`, `tsc -p tests/e2e/tsconfig.json --noEmit`, `pnpm run test:coverage`, and a gated `staging-e2e` job.
-- **Verification & Blockers:** `pnpm test:coverage` passed (`76` files, `468` tests, `83.73%` stmts/lines, `80.56%` branches, `83.96%` funcs). Live Docker assertions (`RT-02`, `RT-03`, `RT-04`) skip on host without Docker daemon; live `verify:staging`, 24h DO soak (`SOAK_DURATION_MS=86400000`), and live `pnpm test:e2e` require provisioned Docker + staging/E2E environment variables.
+- **Verification & Blockers:** `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `tsc -p tests/e2e/tsconfig.json --noEmit`, and `pnpm test:coverage` (`76` files, `469` tests, `83.37%` stmts/lines, `80.67%` branches, `83.96%` funcs) passed on 2026-11-30. Live verification also passed: `pnpm docker:build-sandbox` (`co-vibe-sandbox:latest` on Docker `29.7.2`) + `pnpm --filter @co-vibe/runtime test -- dockerManager.test.ts processManager.test.ts` (`17/17` passed with zero skips, verifying `RT-02`–`RT-04`); `CRDT_NETWORK_DELAY_MS=50 CRDT_JITTER_MS=20 pnpm bench:crdt` (`p50=174.7ms`, `p95=195.3ms < 300ms`, `max=200.4ms`); `SOAK_DURATION_MS=60000 pnpm soak:do` (`60159ms`, `894` cycles, `45849` persistedBytes, `70.88MB` peakHeapDelta); `ContextRetriever` SLA test (`AI-02`: `32.60ms` standalone / `174.65ms` under coverage `< 500ms`, under `40%` token budget); live Ollama (`qwen3.5:4b`) `AI-01` streaming; and live unmocked `AgentOrchestrator` + `GeminiProvider` + `node --test` `needs_fix` repair loop (`AI-04`). Remaining blockers: `pnpm db:migrate` (`DATABASE_URL`/`POSTGRES_URL` unset), Cloudflare deploy (`wrangler whoami` unauthenticated), `pnpm verify:staging` (`STAGING_*`/`RUNTIME_URL` unset), 24h DO soak (`SOAK_DURATION_MS=86400000` unexecuted), and live `pnpm test:e2e` (`E2E_*` unset, keeping `BUG-021` at `FIXED` pending live browser pass).

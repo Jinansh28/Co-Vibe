@@ -197,6 +197,6 @@ describe('DockerManager Unit & Integration Tests', () => {
       await dockerManager.stopContainer(containerId, 1);
       await dockerManager.removeContainer(containerId, true);
       containerId = null;
-    });
+    }, 30000);
   });
 });
