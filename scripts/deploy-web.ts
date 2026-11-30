@@ -11,7 +11,9 @@ const webDistDir = path.resolve(rootDir, 'apps/web/dist');
 const projectName = process.env.CF_PAGES_PROJECT_NAME || 'co-vibe-web';
 
 if (!fs.existsSync(webDistDir)) {
-  console.error(`Error: Web build directory not found at ${webDistDir}. Run "pnpm --filter @co-vibe/web run build" first.`);
+  console.error(
+    `Error: Web build directory not found at ${webDistDir}. Run "pnpm --filter @co-vibe/web run build" first.`
+  );
   process.exit(1);
 }
 

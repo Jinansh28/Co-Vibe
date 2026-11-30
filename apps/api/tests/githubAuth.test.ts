@@ -155,4 +155,86 @@ describe('GitHub OAuth & AES-256-GCM Token Vault (AUTH-03)', () => {
     expect(deleteRes.status).toBe(200);
     expect(await inMemoryGithubTokenService.getStatus(userSub)).toEqual({ connected: false });
   });
+
+  it('serves /me and /verify, validates authorize/callback error states (503, 400, 502)', async () => {
+    const meRes = await app.request('/api/v1/auth/me', {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    expect(meRes.status).toBe(200);
+    expect(((await meRes.json()) as { user: { sub: string } }).user.sub).toBe(userSub);
+
+    const verifyRes = await app.request('/api/v1/auth/verify', {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    expect(verifyRes.status).toBe(200);
+    expect(((await verifyRes.json()) as { status: string }).status).toBe('authenticated');
+
+    const noClientId = await app.request('/api/v1/auth/github/authorize', {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    expect(noClientId.status).toBe(503);
+
+    const withRedirect = await app.request(
+      '/api/v1/auth/github/authorize?redirectUri=https%3A%2F%2Fapp.co-vibe.dev%2Fcb&state=s1',
+      { headers: { Authorization: `Bearer ${userToken}` } },
+      { GITHUB_CLIENT_ID: 'gh-client' } as any
+    );
+    expect(withRedirect.status).toBe(200);
+    expect(((await withRedirect.json()) as { url: string }).url).toContain('redirect_uri=');
+
+    const badJson = await app.request('/api/v1/auth/github/callback', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}`, 'Content-Type': 'application/json' },
+      body: '{invalid',
+    });
+    expect(badJson.status).toBe(400);
+
+    const badCode = await app.request('/api/v1/auth/github/callback', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: '' }),
+    });
+    expect(badCode.status).toBe(400);
+
+    const missingCreds = await app.request('/api/v1/auth/github/callback', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'abc' }),
+    });
+    expect(missingCreds.status).toBe(503);
+
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('bad gateway', { status: 500 })) as any;
+    const badGw = await app.request(
+      '/api/v1/auth/github/callback',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${userToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: 'abc' }),
+      },
+      { GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'sec' } as any
+    );
+    expect(badGw.status).toBe(502);
+
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ error: 'bad_verification_code', error_description: 'Code expired' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }
+      )
+    ) as any;
+    const oauthErr = await app.request(
+      '/api/v1/auth/github/callback',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${userToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: 'abc' }),
+      },
+      { GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'sec' } as any
+    );
+    expect(oauthErr.status).toBe(400);
+  });
 });

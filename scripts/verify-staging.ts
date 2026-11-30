@@ -1,0 +1,273 @@
+import { pathToFileURL } from 'node:url';
+
+export interface StagingVerificationConfig {
+  stagingApiUrl?: string;
+  stagingToken?: string;
+  stagingNonMemberToken?: string;
+  stagingProjectId?: string;
+  stagingWorkspaceId?: string;
+  runtimeUrl?: string;
+}
+
+export interface StagingCheckResult {
+  id: 'CF-01' | 'AUTH-01' | 'AUTH-02' | 'CF-02' | 'RT-01';
+  status: 'passed' | 'failed' | 'skipped';
+  detail: string;
+}
+
+export interface StagingVerificationDeps {
+  fetchFn?: typeof fetch;
+  createWebSocket?: (url: string) => {
+    addEventListener: (event: string, listener: (ev?: any) => void) => void;
+    close: () => void;
+  };
+}
+
+function normalizeBaseUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
+
+function toWsBaseUrl(httpUrl: string): string {
+  const parsed = new URL(httpUrl);
+  const proto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${parsed.host}`;
+}
+
+async function verifyWebSocketSyncFrame(
+  wsUrl: string,
+  createWebSocket: NonNullable<StagingVerificationDeps['createWebSocket']>
+): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const ws = createWebSocket(wsUrl);
+    const timer = setTimeout(() => {
+      try {
+        ws.close();
+      } catch {
+        // ignore close error
+      }
+      reject(new Error('Timed out waiting for WorkspaceRoom initial SyncStep1 frame'));
+    }, 5000);
+
+    ws.addEventListener('message', () => {
+      clearTimeout(timer);
+      try {
+        ws.close();
+      } catch {
+        // ignore close error
+      }
+      resolve();
+    });
+
+    ws.addEventListener('error', (err: unknown) => {
+      clearTimeout(timer);
+      reject(err instanceof Error ? err : new Error('WorkspaceRoom WebSocket connection failed'));
+    });
+  });
+}
+
+export async function runStagingVerification(
+  config: StagingVerificationConfig,
+  deps: StagingVerificationDeps = {}
+): Promise<StagingCheckResult[]> {
+  const fetchFn = deps.fetchFn ?? fetch;
+  const results: StagingCheckResult[] = [];
+
+  if (!config.stagingApiUrl) {
+    throw new Error('STAGING_API_URL is required to run staging Worker acceptance checks.');
+  }
+
+  const apiBase = normalizeBaseUrl(config.stagingApiUrl);
+
+  // CF-01: GET /api/v1/health -> 200 OK
+  try {
+    const healthRes = await fetchFn(`${apiBase}/api/v1/health`);
+    const body = (await healthRes.json().catch(() => ({}))) as { status?: string };
+    if (healthRes.status === 200 && body.status === 'ok') {
+      results.push({ id: 'CF-01', status: 'passed', detail: 'GET /api/v1/health -> 200 OK' });
+    } else {
+      results.push({
+        id: 'CF-01',
+        status: 'failed',
+        detail: `Expected 200 OK with status=ok, got ${healthRes.status}`,
+      });
+    }
+  } catch (err) {
+    results.push({
+      id: 'CF-01',
+      status: 'failed',
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // AUTH-01: Unauthenticated /api/v1/projects -> 401
+  try {
+    const unauthRes = await fetchFn(`${apiBase}/api/v1/projects`);
+    if (unauthRes.status === 401) {
+      results.push({
+        id: 'AUTH-01',
+        status: 'passed',
+        detail: 'Unauthenticated GET /api/v1/projects -> 401 Unauthorized',
+      });
+    } else {
+      results.push({
+        id: 'AUTH-01',
+        status: 'failed',
+        detail: `Expected 401 Unauthorized, got ${unauthRes.status}`,
+      });
+    }
+  } catch (err) {
+    results.push({
+      id: 'AUTH-01',
+      status: 'failed',
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // AUTH-02: Non-member GET /api/v1/projects/:id -> 403
+  if (config.stagingNonMemberToken && config.stagingProjectId) {
+    try {
+      const forbiddenRes = await fetchFn(
+        `${apiBase}/api/v1/projects/${encodeURIComponent(config.stagingProjectId)}`,
+        {
+          headers: { Authorization: `Bearer ${config.stagingNonMemberToken}` },
+        }
+      );
+      if (forbiddenRes.status === 403) {
+        results.push({
+          id: 'AUTH-02',
+          status: 'passed',
+          detail: 'Non-member GET /api/v1/projects/:id -> 403 Forbidden',
+        });
+      } else {
+        results.push({
+          id: 'AUTH-02',
+          status: 'failed',
+          detail: `Expected 403 Forbidden, got ${forbiddenRes.status}`,
+        });
+      }
+    } catch (err) {
+      results.push({
+        id: 'AUTH-02',
+        status: 'failed',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  } else {
+    results.push({
+      id: 'AUTH-02',
+      status: 'skipped',
+      detail: 'Requires STAGING_NON_MEMBER_TOKEN and STAGING_PROJECT_ID',
+    });
+  }
+
+  // CF-02: WorkspaceRoom WebSocket sync across reconnects
+  const wsFactory =
+    deps.createWebSocket ??
+    (typeof WebSocket !== 'undefined' ? (url: string) => new WebSocket(url) : undefined);
+
+  if (config.stagingToken && config.stagingWorkspaceId && wsFactory) {
+    const wsUrl = `${toWsBaseUrl(apiBase)}/api/v1/workspaces/${encodeURIComponent(config.stagingWorkspaceId)}/room?token=${encodeURIComponent(config.stagingToken)}`;
+    try {
+      await verifyWebSocketSyncFrame(wsUrl, wsFactory);
+      await verifyWebSocketSyncFrame(wsUrl, wsFactory);
+      results.push({
+        id: 'CF-02',
+        status: 'passed',
+        detail: 'WorkspaceRoom WebSocket sync handshake succeeded across reconnect',
+      });
+    } catch (err) {
+      results.push({
+        id: 'CF-02',
+        status: 'failed',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  } else {
+    results.push({
+      id: 'CF-02',
+      status: 'skipped',
+      detail: 'Requires STAGING_TOKEN, STAGING_WORKSPACE_ID, and WebSocket support',
+    });
+  }
+
+  // RT-01: Runtime 6-digit pairing handshake
+  if (config.runtimeUrl) {
+    const rtBase = normalizeBaseUrl(config.runtimeUrl);
+    try {
+      const codeRes = await fetchFn(`${rtBase}/api/v1/pairing/code`);
+      const codeBody = (await codeRes.json()) as { ok?: boolean; code?: string };
+      if (!codeRes.ok || !codeBody.ok || !codeBody.code || !/^\d{6}$/.test(codeBody.code)) {
+        results.push({
+          id: 'RT-01',
+          status: 'failed',
+          detail: `Invalid pairing code response (${codeRes.status})`,
+        });
+      } else {
+        const verifyRes = await fetchFn(`${rtBase}/api/v1/pairing/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: codeBody.code }),
+        });
+        const verifyBody = (await verifyRes.json()) as { ok?: boolean; token?: string };
+        if (verifyRes.ok && verifyBody.ok && verifyBody.token) {
+          results.push({
+            id: 'RT-01',
+            status: 'passed',
+            detail: 'Runtime 6-digit pairing code verified and exchanged for JWT token',
+          });
+        } else {
+          results.push({
+            id: 'RT-01',
+            status: 'failed',
+            detail: `Pairing verification failed (${verifyRes.status})`,
+          });
+        }
+      }
+    } catch (err) {
+      results.push({
+        id: 'RT-01',
+        status: 'failed',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  } else {
+    results.push({
+      id: 'RT-01',
+      status: 'skipped',
+      detail: 'Requires RUNTIME_URL (e.g. http://127.0.0.1:7890)',
+    });
+  }
+
+  return results;
+}
+
+async function main() {
+  const results = await runStagingVerification({
+    stagingApiUrl: process.env.STAGING_API_URL,
+    stagingToken: process.env.STAGING_TOKEN,
+    stagingNonMemberToken: process.env.STAGING_NON_MEMBER_TOKEN,
+    stagingProjectId: process.env.STAGING_PROJECT_ID,
+    stagingWorkspaceId: process.env.STAGING_WORKSPACE_ID,
+    runtimeUrl: process.env.RUNTIME_URL,
+  });
+
+  for (const r of results) {
+    console.log(`[${r.status.toUpperCase()}] ${r.id}: ${r.detail}`);
+  }
+
+  if (results.some((r) => r.status === 'failed')) {
+    process.exit(1);
+  }
+}
+
+const isEntrypoint =
+  typeof process !== 'undefined' &&
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isEntrypoint) {
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  });
+}

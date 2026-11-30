@@ -26,10 +26,7 @@ function createMockDockerDeps() {
     return { id: `mock-container-${spawnedContainerConfigs.length}` } as any;
   });
 
-  const activeStreams = new Map<
-    any,
-    { stdout: PassThrough; stderr: PassThrough; cmd: string[] }
-  >();
+  const activeStreams = new Map<any, { stdout: PassThrough; stderr: PassThrough; cmd: string[] }>();
 
   vi.spyOn(dockerInst.modem, 'demuxStream').mockImplementation(
     (stream: any, stdoutPass: PassThrough, stderrPass: PassThrough) => {
@@ -49,9 +46,7 @@ function createMockDockerDeps() {
         setTimeout(() => {
           if (!stream._destroyed) {
             stdoutPass.write(
-              Buffer.from(
-                `ran ${innerCmd.join(' ')} AIzaSyDummyKeyForUnitTesting1234567890abcd\n`
-              )
+              Buffer.from(`ran ${innerCmd.join(' ')} AIzaSyDummyKeyForUnitTesting1234567890abcd\n`)
             );
             stream.emit('end');
           }
@@ -277,7 +272,9 @@ describe('Pairing Server HTTP Endpoints', () => {
         headers: { Origin: 'https://studio.covibe.dev' },
       });
       expect(customRes.status).toBe(200);
-      expect(customRes.headers.get('access-control-allow-origin')).toBe('https://studio.covibe.dev');
+      expect(customRes.headers.get('access-control-allow-origin')).toBe(
+        'https://studio.covibe.dev'
+      );
     } finally {
       if (prevOrigins === undefined) {
         delete process.env.RUNTIME_ALLOWED_ORIGINS;
@@ -304,10 +301,22 @@ describe('Pairing Server HTTP Endpoints', () => {
     const endpoints: Array<{ url: string; method: string; body?: string }> = [
       { url: `${baseUrl}/api/v1/files`, method: 'GET' },
       { url: `${baseUrl}/api/v1/files/content?path=README.md`, method: 'GET' },
-      { url: `${baseUrl}/api/v1/exec`, method: 'POST', body: JSON.stringify({ cmd: 'node', args: ['--version'] }) },
+      {
+        url: `${baseUrl}/api/v1/exec`,
+        method: 'POST',
+        body: JSON.stringify({ cmd: 'node', args: ['--version'] }),
+      },
       { url: `${baseUrl}/api/v1/exec/fake-id/kill`, method: 'POST' },
-      { url: `${baseUrl}/api/v1/exec/fake-id/stdin`, method: 'POST', body: JSON.stringify({ input: 'hi' }) },
-      { url: `${baseUrl}/api/v1/agent/run`, method: 'POST', body: JSON.stringify({ prompt: 'hi' }) },
+      {
+        url: `${baseUrl}/api/v1/exec/fake-id/stdin`,
+        method: 'POST',
+        body: JSON.stringify({ input: 'hi' }),
+      },
+      {
+        url: `${baseUrl}/api/v1/agent/run`,
+        method: 'POST',
+        body: JSON.stringify({ prompt: 'hi' }),
+      },
       { url: `${baseUrl}/api/v1/changesets/cs-1/accept`, method: 'POST' },
     ];
 
@@ -388,7 +397,9 @@ describe('Pairing Server HTTP Endpoints', () => {
     const fileNames2 = data2.files.map((f: any) => f.name);
     expect(fileNames2).not.toContain('README.md');
 
-    await fs.rm(path.join(process.cwd(), '.workspaces', testWsId), { recursive: true, force: true }).catch(() => {});
+    await fs
+      .rm(path.join(process.cwd(), '.workspaces', testWsId), { recursive: true, force: true })
+      .catch(() => {});
   });
 
   it('rejects path traversal in X-Workspace-Id header across endpoints with 403', async () => {
@@ -517,7 +528,10 @@ describe('Pairing Server HTTP Endpoints', () => {
     expect(res.headers.get('content-type')).toContain('application/x-ndjson');
 
     const text = await res.text();
-    const lines = text.trim().split('\n').map((l) => JSON.parse(l));
+    const lines = text
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
 
     expect(lines.length).toBeGreaterThan(0);
     const states = lines.map((l: any) => l.state);
@@ -525,7 +539,9 @@ describe('Pairing Server HTTP Endpoints', () => {
     expect(states).toContain('EXECUTING');
     expect(states).toContain('SUCCESS');
 
-    await fs.rm(path.join(process.cwd(), '.workspaces', testWsId), { recursive: true, force: true }).catch(() => {});
+    await fs
+      .rm(path.join(process.cwd(), '.workspaces', testWsId), { recursive: true, force: true })
+      .catch(() => {});
   });
 
   it('POST /api/v1/agent/run accepts optional visual snapshot image and passes to agent', async () => {
@@ -542,14 +558,18 @@ describe('Pairing Server HTTP Endpoints', () => {
         prompt: 'Fix button alignment in this screenshot',
         image: {
           mimeType: 'image/png',
-          base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+          base64:
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
         },
       }),
     });
 
     expect(res.status).toBe(200);
     const text = await res.text();
-    const lines = text.trim().split('\n').map((l) => JSON.parse(l));
+    const lines = text
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
 
     expect(lines.length).toBeGreaterThan(0);
     const visualEvent = lines.find((l: any) => l.stepName === 'Visual Context');
@@ -557,7 +577,9 @@ describe('Pairing Server HTTP Endpoints', () => {
     expect(visualEvent.image?.mimeType).toBe('image/png');
     expect(visualEvent.image?.base64).toBeDefined();
 
-    await fs.rm(path.join(process.cwd(), '.workspaces', testWsId), { recursive: true, force: true }).catch(() => {});
+    await fs
+      .rm(path.join(process.cwd(), '.workspaces', testWsId), { recursive: true, force: true })
+      .catch(() => {});
   });
 
   it('handles changeset endpoints: accept saves staged file and reject discards it', async () => {
@@ -791,124 +813,138 @@ describe('Pairing Server HTTP Endpoints', () => {
     await fs.rm(wsRoot, { recursive: true, force: true }).catch(() => {});
   });
 
-  it('uses Git worktree isolation for agent edits, emits real hunks, and returns 409 on 3-way conflict without corrupting workspace', { timeout: 15000 }, async () => {
-    const { execFile } = await import('node:child_process');
-    const { promisify } = await import('node:util');
-    const execFileAsync = promisify(execFile);
+  it(
+    'uses Git worktree isolation for agent edits, emits real hunks, and returns 409 on 3-way conflict without corrupting workspace',
+    { timeout: 15000 },
+    async () => {
+      const { execFile } = await import('node:child_process');
+      const { promisify } = await import('node:util');
+      const execFileAsync = promisify(execFile);
 
-    const testWsId = `test-ws-wt-${Date.now()}`;
-    const wsRoot = path.join(process.cwd(), '.workspaces', testWsId);
-    await fs.mkdir(wsRoot, { recursive: true });
+      const testWsId = `test-ws-wt-${Date.now()}`;
+      const wsRoot = path.join(process.cwd(), '.workspaces', testWsId);
+      await fs.mkdir(wsRoot, { recursive: true });
 
-    await execFileAsync('git', ['init'], { cwd: wsRoot });
-    await execFileAsync('git', ['config', 'user.name', 'Test'], { cwd: wsRoot });
-    await execFileAsync('git', ['config', 'user.email', 'test@example.com'], { cwd: wsRoot });
-    await execFileAsync('git', ['config', 'core.autocrlf', 'false'], { cwd: wsRoot });
+      await execFileAsync('git', ['init'], { cwd: wsRoot });
+      await execFileAsync('git', ['config', 'user.name', 'Test'], { cwd: wsRoot });
+      await execFileAsync('git', ['config', 'user.email', 'test@example.com'], { cwd: wsRoot });
+      await execFileAsync('git', ['config', 'core.autocrlf', 'false'], { cwd: wsRoot });
 
-    const initialContent = [
-      'line 1',
-      'line 2',
-      'line 3',
-      'line 4',
-      'line 5',
-      'line 6',
-      'line 7',
-      'line 8',
-      'line 9',
-      'line 10',
-    ].join('\n') + '\n';
+      const initialContent =
+        [
+          'line 1',
+          'line 2',
+          'line 3',
+          'line 4',
+          'line 5',
+          'line 6',
+          'line 7',
+          'line 8',
+          'line 9',
+          'line 10',
+        ].join('\n') + '\n';
 
-    await fs.writeFile(path.join(wsRoot, 'app.ts'), initialContent);
-    await execFileAsync('git', ['add', '.'], { cwd: wsRoot });
-    await execFileAsync('git', ['commit', '-m', 'base commit'], { cwd: wsRoot });
-    const baseSha = (await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: wsRoot })).stdout.trim();
+      await fs.writeFile(path.join(wsRoot, 'app.ts'), initialContent);
+      await execFileAsync('git', ['add', '.'], { cwd: wsRoot });
+      await execFileAsync('git', ['commit', '-m', 'base commit'], { cwd: wsRoot });
+      const baseSha = (
+        await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: wsRoot })
+      ).stdout.trim();
 
-    // Create a mock agent-staged changeset via worktree patch (two separate hunks)
-    const { GitWorktreeManager, extractPatchHunkIds } = await import('@co-vibe/git');
-    const { pendingChangeSets } = await import('../src/server/pairingServer.js');
-    const os = await import('node:os');
-    const wtDir = path.join(os.tmpdir(), `wt-pairing-test-${Date.now()}`);
-    const wtMgr = new GitWorktreeManager(wsRoot);
-    await wtMgr.createWorktree(baseSha, wtDir);
+      // Create a mock agent-staged changeset via worktree patch (two separate hunks)
+      const { GitWorktreeManager, extractPatchHunkIds } = await import('@co-vibe/git');
+      const { pendingChangeSets } = await import('../src/server/pairingServer.js');
+      const os = await import('node:os');
+      const wtDir = path.join(os.tmpdir(), `wt-pairing-test-${Date.now()}`);
+      const wtMgr = new GitWorktreeManager(wsRoot);
+      await wtMgr.createWorktree(baseSha, wtDir);
 
-    const agentContent = [
-      'line 1 agent',
-      'line 2',
-      'line 3',
-      'line 4',
-      'line 5',
-      'line 6',
-      'line 7',
-      'line 8',
-      'line 9',
-      'line 10 agent',
-    ].join('\n') + '\n';
-    await fs.writeFile(path.join(wtDir, 'app.ts'), agentContent);
-    const patch = (await wtMgr.generatePatch(wtDir, baseSha)).replace(/\r\n/g, '\n') + '\n';
-    const hunks = extractPatchHunkIds(patch);
-    expect(hunks).toHaveLength(2);
-    await wtMgr.removeWorktree(wtDir);
+      const agentContent =
+        [
+          'line 1 agent',
+          'line 2',
+          'line 3',
+          'line 4',
+          'line 5',
+          'line 6',
+          'line 7',
+          'line 8',
+          'line 9',
+          'line 10 agent',
+        ].join('\n') + '\n';
+      await fs.writeFile(path.join(wtDir, 'app.ts'), agentContent);
+      const patch = (await wtMgr.generatePatch(wtDir, baseSha)).replace(/\r\n/g, '\n') + '\n';
+      const hunks = extractPatchHunkIds(patch);
+      expect(hunks).toHaveLength(2);
+      await wtMgr.removeWorktree(wtDir);
 
-    // Partial hunk acceptance writes only Hunk 1 cleanly
-    const partialId = `cs-partial-${Date.now()}`;
-    pendingChangeSets.set(partialId, {
-      id: partialId,
-      filePath: 'app.ts',
-      originalContent: initialContent,
-      modifiedContent: agentContent,
-      workspaceRoot: wsRoot,
-      baseRevision: baseSha,
-      patch,
-      changedFiles: ['app.ts'],
-      hunks,
-      createdAt: Date.now(),
-    });
+      // Partial hunk acceptance writes only Hunk 1 cleanly
+      const partialId = `cs-partial-${Date.now()}`;
+      pendingChangeSets.set(partialId, {
+        id: partialId,
+        filePath: 'app.ts',
+        originalContent: initialContent,
+        modifiedContent: agentContent,
+        workspaceRoot: wsRoot,
+        baseRevision: baseSha,
+        patch,
+        changedFiles: ['app.ts'],
+        hunks,
+        createdAt: Date.now(),
+      });
 
-    const partialRes = await fetch(`${baseUrl}/api/v1/changesets/${partialId}/accept`, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ acceptedHunks: [hunks[0]] }),
-    });
-    expect(partialRes.status).toBe(200);
-    const afterPartial = (await fs.readFile(path.join(wsRoot, 'app.ts'), 'utf8')).replace(/\r\n/g, '\n');
-    expect(afterPartial).toContain('line 1 agent');
-    expect(afterPartial).toContain('line 10\n');
-    expect(afterPartial).not.toContain('line 10 agent');
+      const partialRes = await fetch(`${baseUrl}/api/v1/changesets/${partialId}/accept`, {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ acceptedHunks: [hunks[0]] }),
+      });
+      expect(partialRes.status).toBe(200);
+      const afterPartial = (await fs.readFile(path.join(wsRoot, 'app.ts'), 'utf8')).replace(
+        /\r\n/g,
+        '\n'
+      );
+      expect(afterPartial).toContain('line 1 agent');
+      expect(afterPartial).toContain('line 10\n');
+      expect(afterPartial).not.toContain('line 10 agent');
 
-    // Now simulate human commit conflicting with line 1, and accept full patch -> expect 409 Conflict
-    const humanContent = initialContent.replace('line 1\n', 'line 1 human\n');
-    await fs.writeFile(path.join(wsRoot, 'app.ts'), humanContent);
-    await execFileAsync('git', ['add', 'app.ts'], { cwd: wsRoot });
-    await execFileAsync('git', ['commit', '-m', 'human edit line 1'], { cwd: wsRoot });
+      // Now simulate human commit conflicting with line 1, and accept full patch -> expect 409 Conflict
+      const humanContent = initialContent.replace('line 1\n', 'line 1 human\n');
+      await fs.writeFile(path.join(wsRoot, 'app.ts'), humanContent);
+      await execFileAsync('git', ['add', 'app.ts'], { cwd: wsRoot });
+      await execFileAsync('git', ['commit', '-m', 'human edit line 1'], { cwd: wsRoot });
 
-    const conflictId = `cs-conflict-${Date.now()}`;
-    pendingChangeSets.set(conflictId, {
-      id: conflictId,
-      filePath: 'app.ts',
-      originalContent: initialContent,
-      modifiedContent: agentContent,
-      workspaceRoot: wsRoot,
-      baseRevision: baseSha,
-      patch,
-      changedFiles: ['app.ts'],
-      hunks,
-      createdAt: Date.now(),
-    });
+      const conflictId = `cs-conflict-${Date.now()}`;
+      pendingChangeSets.set(conflictId, {
+        id: conflictId,
+        filePath: 'app.ts',
+        originalContent: initialContent,
+        modifiedContent: agentContent,
+        workspaceRoot: wsRoot,
+        baseRevision: baseSha,
+        patch,
+        changedFiles: ['app.ts'],
+        hunks,
+        createdAt: Date.now(),
+      });
 
-    const conflictRes = await fetch(`${baseUrl}/api/v1/changesets/${conflictId}/accept`, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ acceptedHunks: hunks }),
-    });
-    expect(conflictRes.status).toBe(409);
-    const conflictBody = (await conflictRes.json()) as Record<string, any>;
-    expect(conflictBody.status).toBe('conflicted');
+      const conflictRes = await fetch(`${baseUrl}/api/v1/changesets/${conflictId}/accept`, {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ acceptedHunks: hunks }),
+      });
+      expect(conflictRes.status).toBe(409);
+      const conflictBody = (await conflictRes.json()) as Record<string, any>;
+      expect(conflictBody.status).toBe('conflicted');
 
-    // Workspace file remains clean (no conflict markers)
-    const afterConflict = (await fs.readFile(path.join(wsRoot, 'app.ts'), 'utf8')).replace(/\r\n/g, '\n');
-    expect(afterConflict).toBe(humanContent);
-    expect(afterConflict).not.toContain('<<<<<<<');
+      // Workspace file remains clean (no conflict markers)
+      const afterConflict = (await fs.readFile(path.join(wsRoot, 'app.ts'), 'utf8')).replace(
+        /\r\n/g,
+        '\n'
+      );
+      expect(afterConflict).toBe(humanContent);
+      expect(afterConflict).not.toContain('<<<<<<<');
 
-    await fs.rm(wsRoot, { recursive: true, force: true }).catch(() => {});
-  });
+      await fs.rm(wsRoot, { recursive: true, force: true }).catch(() => {});
+    }
+  );
 });

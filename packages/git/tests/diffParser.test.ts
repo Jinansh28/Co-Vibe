@@ -30,10 +30,7 @@ describe('diffParser & GitManager safety', () => {
     expect(parsed.files[0].hunks[1].header).toBe('@@ -10,3 +10,3 @@');
 
     const ids = extractPatchHunkIds(MULTI_HUNK_PATCH);
-    expect(ids).toEqual([
-      'src/math.ts #1 @@ -1,3 +1,3 @@',
-      'src/math.ts #2 @@ -10,3 +10,3 @@',
-    ]);
+    expect(ids).toEqual(['src/math.ts #1 @@ -1,3 +1,3 @@', 'src/math.ts #2 @@ -10,3 +10,3 @@']);
   });
 
   it('filters unified diff patch to only selected hunks', () => {

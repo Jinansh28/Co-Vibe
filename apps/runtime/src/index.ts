@@ -26,7 +26,11 @@ for (const envPath of [
 export const PORT = Number(process.env.RUNTIME_PORT || 7890);
 
 export { TokenManager };
-export { createPairingServer, createPairingRequestHandler, applyChangeSetInWorkspace } from './server/pairingServer.js';
+export {
+  createPairingServer,
+  createPairingRequestHandler,
+  applyChangeSetInWorkspace,
+} from './server/pairingServer.js';
 export {
   WorkerClient,
   RpcHandlerError,
@@ -54,15 +58,8 @@ export {
   type ProcessExecOptions,
   type ProcessExecResult,
 } from './process/ProcessManager.js';
-export {
-  StreamBuffer,
-  type StreamBufferOptions,
-} from './process/streamBuffer.js';
-export {
-  TestRunner,
-  type TestResult,
-  type FailedSpec,
-} from './process/TestRunner.js';
+export { StreamBuffer, type StreamBufferOptions } from './process/streamBuffer.js';
+export { TestRunner, type TestResult, type FailedSpec } from './process/TestRunner.js';
 
 export function createRuntimeServer(tokenManager?: TokenManager): Server {
   const manager = tokenManager || new TokenManager();
@@ -83,7 +80,9 @@ if (process.env.NODE_ENV !== 'test') {
   if (process.env.WORKER_WS_URL && typeof globalThis.WebSocket !== 'undefined') {
     const workerClient = new WorkerClient({
       workerUrl: process.env.WORKER_WS_URL,
-      token: () => tokenManager.getActiveToken() ?? tokenManager.generateRuntimeToken(process.env.WORKSPACE_ID).token,
+      token: () =>
+        tokenManager.getActiveToken() ??
+        tokenManager.generateRuntimeToken(process.env.WORKSPACE_ID).token,
     });
     registerRuntimeRpcHandlers(workerClient, { dockerManager, processManager });
     workerClient.connect();

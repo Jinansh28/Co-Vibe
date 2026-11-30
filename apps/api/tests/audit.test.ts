@@ -10,13 +10,13 @@ describe('Audit Middleware', () => {
   beforeEach(() => {
     auditService.reset();
     app = new Hono<Env>();
-    
+
     // Mock auth middleware
     app.use('*', async (c, next) => {
       c.set('authUser', { sub: 'test-user-id' });
       await next();
     });
-    
+
     app.use('*', auditMiddleware);
 
     app.post('/api/v1/projects', (c) => {
@@ -39,11 +39,11 @@ describe('Audit Middleware', () => {
   it('should log project.created on POST /api/v1/projects', async () => {
     const res = await app.request('/api/v1/projects', {
       method: 'POST',
-      body: JSON.stringify({ name: 'Test' })
+      body: JSON.stringify({ name: 'Test' }),
     });
-    
+
     expect(res.status).toBe(201);
-    
+
     const logs = auditService.getLogs();
     expect(logs.length).toBe(1);
     expect(logs[0].eventType).toBe('project.created');
@@ -56,11 +56,11 @@ describe('Audit Middleware', () => {
   it('should log workspace.started on POST /api/v1/projects/:id/workspaces', async () => {
     const res = await app.request('/api/v1/projects/proj-123/workspaces', {
       method: 'POST',
-      body: JSON.stringify({ name: 'WS' })
+      body: JSON.stringify({ name: 'WS' }),
     });
-    
+
     expect(res.status).toBe(201);
-    
+
     const logs = auditService.getLogs();
     expect(logs.length).toBe(1);
     expect(logs[0].eventType).toBe('workspace.started');
@@ -72,11 +72,11 @@ describe('Audit Middleware', () => {
 
   it('should log changeset.accepted on POST /api/v1/changesets/:id/accept', async () => {
     const res = await app.request('/api/v1/changesets/cs-789/accept', {
-      method: 'POST'
+      method: 'POST',
     });
-    
+
     expect(res.status).toBe(200);
-    
+
     const logs = auditService.getLogs();
     expect(logs.length).toBe(1);
     expect(logs[0].eventType).toBe('changeset.accepted');
@@ -86,11 +86,11 @@ describe('Audit Middleware', () => {
 
   it('should not log on GET requests', async () => {
     const res = await app.request('/api/v1/projects', {
-      method: 'GET'
+      method: 'GET',
     });
-    
+
     expect(res.status).toBe(200);
-    
+
     const logs = auditService.getLogs();
     expect(logs.length).toBe(0);
   });

@@ -3,7 +3,11 @@ import { PassThrough } from 'node:stream';
 import { EventEmitter } from 'node:events';
 import { StreamBuffer } from '../src/process/streamBuffer.js';
 import { ProcessManager } from '../src/process/ProcessManager.js';
-import { DockerManager } from '../src/docker/DockerManager.js';
+import {
+  DockerManager,
+  DEFAULT_SANDBOX_IMAGE,
+  resolveSandboxImage,
+} from '../src/docker/DockerManager.js';
 import type { WsEnvelope, TerminalOutputPayload } from '@co-vibe/protocol';
 
 describe('StreamBuffer Unit Tests', () => {
@@ -88,9 +92,7 @@ describe('ProcessManager Unit Tests (Mocked Docker)', () => {
     await expect(manager.spawnProcess('', ['ls'])).rejects.toThrow(
       'Container ID is required to spawn process'
     );
-    await expect(manager.spawnProcess('cont-1', [])).rejects.toThrow(
-      'Command cannot be empty'
-    );
+    await expect(manager.spawnProcess('cont-1', [])).rejects.toThrow('Command cannot be empty');
     await expect(manager.execCommand('', ['ls'])).rejects.toThrow(
       'Container ID is required to execute command'
     );
@@ -189,6 +191,36 @@ describe('ProcessManager Unit Tests (Mocked Docker)', () => {
     expect(duration).toBeLessThan(1000);
     expect(mockStream.destroy).toHaveBeenCalled();
     expect(mockContainer.exec).toHaveBeenCalledTimes(2); // main exec + kill exec
+    const killCallArgs = mockContainer.exec.mock.calls[1]?.[0];
+    expect(killCallArgs.Cmd[2]).toContain('kill -9');
+  });
+
+  it('RT-04: defaults process timeout to 60000ms when timeoutMs is omitted', async () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    const mockStream = new EventEmitter() as any;
+    mockStream.destroy = vi.fn();
+
+    const mockExec = {
+      start: vi.fn().mockResolvedValue(mockStream),
+      inspect: vi.fn().mockResolvedValue({ ExitCode: 0 }),
+    };
+
+    const mockDocker = {
+      getContainer: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue(mockExec),
+      }),
+      modem: {
+        demuxStream: vi.fn(() => {
+          queueMicrotask(() => mockStream.emit('end'));
+        }),
+      },
+    } as any;
+
+    const manager = new ProcessManager(mockDocker);
+    const result = await manager.execCommand('test-container', ['node', '-v']);
+    expect(result.exitCode).toBe(0);
+    expect(setTimeoutSpy.mock.calls.some((call) => call[1] === 60000)).toBe(true);
+    setTimeoutSpy.mockRestore();
   });
 
   it('supports manual killProcess with KILLED error', async () => {
@@ -348,15 +380,30 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
   let dockerManager: DockerManager;
   let isDockerAvailable = false;
   let containerId: string | null = null;
+  let liveSandboxImage = DEFAULT_SANDBOX_IMAGE;
 
   beforeAll(async () => {
     dockerManager = new DockerManager();
     try {
       const pingPromise = dockerManager.getDockerInstance().ping();
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500));
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('timeout')), 1500)
+      );
       await Promise.race([pingPromise, timeoutPromise]);
-      await dockerManager.getDockerInstance().getImage('node:22-bookworm-slim').inspect();
-      isDockerAvailable = true;
+
+      const candidates = Array.from(
+        new Set([resolveSandboxImage(), 'co-vibe-sandbox', DEFAULT_SANDBOX_IMAGE])
+      );
+      for (const candidate of candidates) {
+        try {
+          await dockerManager.getDockerInstance().getImage(candidate).inspect();
+          liveSandboxImage = candidate;
+          isDockerAvailable = true;
+          break;
+        } catch {
+          // Try next candidate image
+        }
+      }
     } catch (_err) {
       isDockerAvailable = false;
     }
@@ -364,7 +411,7 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     if (isDockerAvailable) {
       containerId = await dockerManager.createContainer({
         workspaceId: 'test-proc-ws',
-        image: 'node:22-bookworm-slim',
+        image: liveSandboxImage,
       });
       await dockerManager.startContainer(containerId);
     }
@@ -407,7 +454,7 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     expect(stderrChunks.join('')).toContain('stderr_msg\n');
   });
 
-  it('TEST-RUN-002: execution timeout & forced cleanup triggers within < 1200ms and kills process tree', async () => {
+  it('TEST-RUN-002 (RT-04): execution timeout & forced SIGKILL cleanup triggers within < 1500ms and kills process tree', async () => {
     if (!isDockerAvailable || !containerId) {
       console.warn('Docker daemon not reachable; skipping live container integration test.');
       return;

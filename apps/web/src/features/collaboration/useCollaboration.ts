@@ -69,18 +69,24 @@ export function useCollaboration(
   }, [workspaceId, token]);
 
   useEffect(() => {
-    if (!docRef.current || !filePath || !editorInstance || !awarenessManagerRef.current || !synced) {
+    if (
+      !docRef.current ||
+      !filePath ||
+      !editorInstance ||
+      !awarenessManagerRef.current ||
+      !synced
+    ) {
       return;
     }
 
     const yText = docRef.current.getText(filePath);
-    
+
     const initializeBinding = (yText: Y.Text) => {
       // If we are re-binding, destroy the old one
       if (bindingRef.current) {
         bindingRef.current.destroy();
       }
-      
+
       const binding = new YjsMonacoAdapter(
         yText,
         editorInstance,
@@ -104,11 +110,11 @@ export function useCollaboration(
         { signal: controller.signal },
         workspaceId || undefined
       )
-        .then(res => {
+        .then((res) => {
           clearTimeout(timeoutId);
           return res.json();
         })
-        .then(data => {
+        .then((data) => {
           if (data.ok && typeof data.content === 'string') {
             // Check if it's still empty, to prevent overwriting collaborative changes that might have happened during fetch
             if (yText.length === 0 && data.content.length > 0) {
@@ -117,7 +123,7 @@ export function useCollaboration(
           }
           initializeBinding(yText);
         })
-        .catch(err => {
+        .catch((err) => {
           clearTimeout(timeoutId);
           console.error('Failed to load file content:', err);
           initializeBinding(yText);

@@ -57,7 +57,9 @@ describe('EditorPane Inline Code Action Integration', () => {
   function setupMockEditor() {
     const actions: any[] = [];
     const commands: any[] = [];
-    const cursorListeners: Array<(e: { position: { lineNumber: number; column: number } }) => void> = [];
+    const cursorListeners: Array<
+      (e: { position: { lineNumber: number; column: number } }) => void
+    > = [];
     const cursorDispose = vi.fn();
     let currentSelection = {
       startLineNumber: 10,

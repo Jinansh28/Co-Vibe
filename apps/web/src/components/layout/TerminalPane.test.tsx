@@ -71,7 +71,9 @@ describe('TerminalPane Component with Problems Drawer & Multi-Tab Sessions', () 
     render(<TerminalPane isOpen={true} />);
 
     // Initially in terminal tab (shows honest empty state rather than fake Vite banner)
-    expect(screen.getByTestId('terminal-empty-state').textContent).toContain('No terminal output yet');
+    expect(screen.getByTestId('terminal-empty-state').textContent).toContain(
+      'No terminal output yet'
+    );
     expect(screen.queryByText('VITE v5.4.10 ready in 240 ms')).toBeNull();
     expect(screen.queryByTestId('problems-empty-state')).toBeNull();
 
@@ -115,11 +117,7 @@ describe('TerminalPane Component with Problems Drawer & Multi-Tab Sessions', () 
     const mockFixWithAI = vi.fn();
 
     render(
-      <TerminalPane
-        isOpen={true}
-        onNavigateToFile={mockNavigate}
-        onFixWithAI={mockFixWithAI}
-      />
+      <TerminalPane isOpen={true} onNavigateToFile={mockNavigate} onFixWithAI={mockFixWithAI} />
     );
 
     // Switch to problems tab
@@ -160,9 +158,13 @@ describe('TerminalPane Component with Problems Drawer & Multi-Tab Sessions', () 
 
     // Append isolated outputs and mark both running
     act(() => {
-      useTerminalStore.getState().appendLine('default', { stream: 'stdout', chunk: 'dev server output' });
+      useTerminalStore
+        .getState()
+        .appendLine('default', { stream: 'stdout', chunk: 'dev server output' });
       useTerminalStore.getState().setSessionRunning('default', true, 'exec-1', null);
-      useTerminalStore.getState().appendLine(secondId, { stream: 'stdout', chunk: 'interactive cli output' });
+      useTerminalStore
+        .getState()
+        .appendLine(secondId, { stream: 'stdout', chunk: 'interactive cli output' });
       useTerminalStore.getState().setSessionRunning(secondId, true, 'exec-2', null);
     });
 

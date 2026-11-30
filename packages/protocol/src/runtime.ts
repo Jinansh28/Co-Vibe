@@ -154,12 +154,9 @@ export function isSafeGitRepoUrl(rawUrl: string): boolean {
   return true;
 }
 
-export const SafeRepoUrlSchema = z
-  .string()
-  .trim()
-  .refine(isSafeGitRepoUrl, {
-    message: 'Repository URL must be a valid HTTPS URL without embedded credentials',
-  });
+export const SafeRepoUrlSchema = z.string().trim().refine(isSafeGitRepoUrl, {
+  message: 'Repository URL must be a valid HTTPS URL without embedded credentials',
+});
 
 export const GitCloneBodySchema = z.object({
   repoUrl: SafeRepoUrlSchema,
@@ -174,4 +171,3 @@ export const ChangeSetAcceptBodySchema = z.object({
 });
 
 export type ChangeSetAcceptBody = z.infer<typeof ChangeSetAcceptBodySchema>;
-

@@ -72,4 +72,63 @@ describe('runtimeConfig token & pairing helpers', () => {
       })
     );
   });
+
+  it('handles storage reads/errors, concurrent pairing dedup, failed pairing, and full URL fetchRuntime', async () => {
+    localStorage.setItem('co_vibe_runtime_token', 'persisted-tok');
+    expect(getRuntimeToken()).toBe('persisted-tok');
+
+    setRuntimeToken(null);
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage blocked');
+    });
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota exceeded');
+    });
+    expect(getRuntimeToken()).toBeNull();
+    setRuntimeToken('mem-only');
+    expect(getRuntimeToken()).toBe('mem-only');
+    getItemSpy.mockRestore();
+    setItemSpy.mockRestore();
+    setRuntimeToken(null);
+
+    // Failed code response -> null
+    vi.spyOn(global, 'fetch').mockResolvedValueOnce(new Response('err', { status: 500 }));
+    expect(await pairWithRuntime()).toBeNull();
+
+    // Missing code JSON -> null
+    vi.spyOn(global, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false }), { status: 200 })
+    );
+    expect(await pairWithRuntime()).toBeNull();
+
+    // Verify failure -> null
+    vi.spyOn(global, 'fetch').mockResolvedValueOnce(new Response('bad code', { status: 403 }));
+    expect(await pairWithRuntime('999999')).toBeNull();
+
+    // Verify malformed response + network exception -> null
+    vi.spyOn(global, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false }), { status: 200 })
+    );
+    expect(await pairWithRuntime('999999')).toBeNull();
+
+    vi.spyOn(global, 'fetch').mockRejectedValueOnce(new Error('network down'));
+    expect(await pairWithRuntime('999999')).toBeNull();
+
+    // Concurrent calls share promise, and full URL + 401 when auto-pair fails keeps original 401
+    let resolveFetch!: (val: Response) => void;
+    const deferred = new Promise<Response>((r) => {
+      resolveFetch = r;
+    });
+    vi.spyOn(global, 'fetch').mockReturnValueOnce(deferred as any);
+    const p1 = pairWithRuntime('111222');
+    const p2 = pairWithRuntime('111222');
+    resolveFetch(new Response('bad', { status: 400 }));
+    expect(await Promise.all([p1, p2])).toEqual([null, null]);
+
+    vi.spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response('unauth', { status: 401 }))
+      .mockResolvedValueOnce(new Response('no code', { status: 503 }));
+    const failRes = await fetchRuntime('http://127.0.0.1:7890/health');
+    expect(failRes.status).toBe(401);
+  });
 });

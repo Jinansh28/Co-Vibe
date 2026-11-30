@@ -46,8 +46,9 @@ export function apiUrl(path: string, env: ApiEnvOverrides = readDefaultEnv()): s
  */
 export function getWsBaseUrl(
   env: ApiEnvOverrides = readDefaultEnv(),
-  loc: Pick<Location, 'protocol' | 'host' | 'hostname'> | undefined =
-    typeof window !== 'undefined' ? window.location : undefined
+  loc: Pick<Location, 'protocol' | 'host' | 'hostname'> | undefined = typeof window !== 'undefined'
+    ? window.location
+    : undefined
 ): string {
   const explicitWs = env.VITE_WS_URL?.trim();
   if (explicitWs) {

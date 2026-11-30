@@ -11,13 +11,7 @@ describe('HtmlPreview Component', () => {
 
   it('renders sandboxed iframe with srcDoc and file path badge', () => {
     const htmlContent = '<h1>Hello Live Preview</h1>';
-    render(
-      <HtmlPreview
-        filePath="src/index.html"
-        content={htmlContent}
-        onClose={vi.fn()}
-      />
-    );
+    render(<HtmlPreview filePath="src/index.html" content={htmlContent} onClose={vi.fn()} />);
 
     const iframe = screen.getByTestId('html-preview-iframe') as HTMLIFrameElement;
     expect(iframe).toBeTruthy();
@@ -58,13 +52,7 @@ describe('HtmlPreview Component', () => {
 
   it('triggers onClose callback when Close button is clicked', () => {
     const onClose = vi.fn();
-    render(
-      <HtmlPreview
-        filePath="index.html"
-        content="<p>Test</p>"
-        onClose={onClose}
-      />
-    );
+    render(<HtmlPreview filePath="index.html" content="<p>Test</p>" onClose={onClose} />);
 
     const closeButton = screen.getByRole('button', { name: /Close/i });
     fireEvent.click(closeButton);

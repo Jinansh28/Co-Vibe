@@ -5,7 +5,10 @@ export class OllamaProvider implements AIProvider {
   private baseUrl: string;
   private defaultModel: string;
 
-  constructor(baseUrl: string = 'http://127.0.0.1:11434', defaultModel: string = 'qwen2.5-coder:7b') {
+  constructor(
+    baseUrl: string = 'http://127.0.0.1:11434',
+    defaultModel: string = 'qwen2.5-coder:7b'
+  ) {
     this.baseUrl = baseUrl;
     this.defaultModel = defaultModel;
   }
@@ -55,7 +58,7 @@ export class OllamaProvider implements AIProvider {
         options: {
           temperature: options.temperature,
           num_predict: options.maxTokens,
-        }
+        },
       }),
     });
 
@@ -85,7 +88,7 @@ export class OllamaProvider implements AIProvider {
         options: {
           temperature: options.temperature,
           num_predict: options.maxTokens,
-        }
+        },
       }),
     });
 

@@ -13,7 +13,7 @@ console.log(`Deploying Cloudflare Worker from ${apiDir}...`);
 const result = spawnSync('npx', ['wrangler', 'deploy', '-c', wranglerToml], {
   cwd: apiDir,
   stdio: 'inherit',
-  shell: process.platform === 'win32'
+  shell: process.platform === 'win32',
 });
 
 if (result.error) {

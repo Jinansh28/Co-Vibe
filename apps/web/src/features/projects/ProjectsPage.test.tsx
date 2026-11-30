@@ -148,10 +148,7 @@ describe('ProjectsPage Component', () => {
 
     await act(async () => {
       renderWithProviders(
-        <ProjectsPage
-          initialProjects={initialProjects}
-          onOpenWorkspace={handleOpenWorkspace}
-        />
+        <ProjectsPage initialProjects={initialProjects} onOpenWorkspace={handleOpenWorkspace} />
       );
     });
 

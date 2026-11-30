@@ -157,9 +157,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
 
   clearSession: (sessionId) =>
     set((state) => ({
-      sessions: state.sessions.map((s) =>
-        s.id === sessionId ? { ...s, lines: [] } : s
-      ),
+      sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, lines: [] } : s)),
     })),
 
   setSessionRunning: (sessionId, isRunning, executionId, abortController) =>
@@ -170,24 +168,19 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
           ...s,
           isRunning,
           executionId: executionId !== undefined ? executionId : s.executionId,
-          abortController:
-            abortController !== undefined ? abortController : s.abortController,
+          abortController: abortController !== undefined ? abortController : s.abortController,
         };
       }),
     })),
 
   setSessionTitle: (sessionId, title) =>
     set((state) => ({
-      sessions: state.sessions.map((s) =>
-        s.id === sessionId ? { ...s, title } : s
-      ),
+      sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, title } : s)),
     })),
 
   setSessionRunType: (sessionId, runType) =>
     set((state) => ({
-      sessions: state.sessions.map((s) =>
-        s.id === sessionId ? { ...s, runType } : s
-      ),
+      sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, runType } : s)),
     })),
 
   resetSessions: () => {

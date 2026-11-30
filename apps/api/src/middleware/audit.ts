@@ -29,7 +29,10 @@ export const auditMiddleware: MiddlewareHandler<Env> = async (c, next) => {
             targetId = body.project.id;
             projectId = body.project.id;
           }
-        } else if (path.match(/^\/api\/v1\/projects\/[^/]+\/workspaces$/) && c.req.method === 'POST') {
+        } else if (
+          path.match(/^\/api\/v1\/projects\/[^/]+\/workspaces$/) &&
+          c.req.method === 'POST'
+        ) {
           eventType = 'workspace.started';
           targetType = 'workspace';
           if (body.workspace) {
@@ -37,7 +40,10 @@ export const auditMiddleware: MiddlewareHandler<Env> = async (c, next) => {
             workspaceId = body.workspace.id;
             projectId = body.workspace.projectId;
           }
-        } else if (path.match(/^\/api\/v1\/changesets\/[^/]+\/accept$/) && c.req.method === 'POST') {
+        } else if (
+          path.match(/^\/api\/v1\/changesets\/[^/]+\/accept$/) &&
+          c.req.method === 'POST'
+        ) {
           eventType = 'changeset.accepted';
           targetType = 'changeset';
           const match = path.match(/^\/api\/v1\/changesets\/([^/]+)\/accept$/);

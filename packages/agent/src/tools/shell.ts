@@ -24,13 +24,11 @@ export interface CreateShellToolsOptions {
   executor?: ShellCommandExecutor;
 }
 
-export function createShellTools(
-  workspaceRootOrOptions?: string | CreateShellToolsOptions
-) {
+export function createShellTools(workspaceRootOrOptions?: string | CreateShellToolsOptions) {
   const options: CreateShellToolsOptions =
     typeof workspaceRootOrOptions === 'string'
       ? { workspaceRoot: workspaceRootOrOptions }
-      : workspaceRootOrOptions ?? {};
+      : (workspaceRootOrOptions ?? {});
 
   const { workspaceRoot, executor } = options;
 
@@ -56,9 +54,7 @@ export function createShellTools(
         cwd: workspaceRoot,
         timeoutMs: 60000,
       });
-      const combined = redactSecrets(
-        [result.stdout, result.stderr].filter(Boolean).join('\n')
-      );
+      const combined = redactSecrets([result.stdout, result.stderr].filter(Boolean).join('\n'));
       if (result.exitCode !== 0) {
         return combined
           ? `${label} failed with exit code ${result.exitCode}\n${combined}`
@@ -87,10 +83,17 @@ export function createShellTools(
 
   const runTests: ToolDefinition = {
     name: 'run_tests',
-    description: 'Runs the test suite inside the workspace sandbox using an allowed test runner binary.',
+    description:
+      'Runs the test suite inside the workspace sandbox using an allowed test runner binary.',
     schema: z.object({
-      testBinary: z.string().optional().describe('Test runner binary (default: "npm"). Must be in allowlist.'),
-      testArgs: z.array(z.string()).optional().describe('Arguments for the test runner (default: ["test"]).'),
+      testBinary: z
+        .string()
+        .optional()
+        .describe('Test runner binary (default: "npm"). Must be in allowlist.'),
+      testArgs: z
+        .array(z.string())
+        .optional()
+        .describe('Arguments for the test runner (default: ["test"]).'),
     }),
     timeoutMs: 60000,
     execute: async ({ testBinary, testArgs }) => {

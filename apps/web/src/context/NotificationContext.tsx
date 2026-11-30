@@ -53,10 +53,7 @@ export const NotificationProvider: React.FC<NotificationProviderProps> = ({ chil
       }}
     >
       {children}
-      <ToastContainer
-        notifications={notifications}
-        onDismiss={dismissNotification}
-      />
+      <ToastContainer notifications={notifications} onDismiss={dismissNotification} />
     </NotificationContext.Provider>
   );
 };

@@ -100,7 +100,15 @@ export const DiffReviewModal: React.FC<DiffReviewModalProps> = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.5px', textTransform: 'uppercase', color: 'var(--accent)' }}>
+            <span
+              style={{
+                fontSize: '12px',
+                fontWeight: 700,
+                letterSpacing: '0.5px',
+                textTransform: 'uppercase',
+                color: 'var(--accent)',
+              }}
+            >
               AI Diff Review
             </span>
             <span
@@ -116,7 +124,13 @@ export const DiffReviewModal: React.FC<DiffReviewModalProps> = ({
             >
               Pending Approval
             </span>
-            <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontFamily: 'var(--font-code)' }}>
+            <span
+              style={{
+                fontSize: '12px',
+                color: 'var(--text-secondary)',
+                fontFamily: 'var(--font-code)',
+              }}
+            >
               {diffData.filePath}
             </span>
           </div>
@@ -138,7 +152,14 @@ export const DiffReviewModal: React.FC<DiffReviewModalProps> = ({
               justifyContent: 'center',
             }}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>

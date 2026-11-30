@@ -54,7 +54,8 @@ function unwrapOptionalSchema(schema: z.ZodTypeAny): {
  * Converts a Zod v3 schema into a plain JSON Schema object for LLM tool declarations.
  */
 export function zodSchemaToJsonSchema(schema: z.ZodTypeAny): Record<string, unknown> {
-  const customJsonSchema = (schema as unknown as { jsonSchema?: Record<string, unknown> }).jsonSchema;
+  const customJsonSchema = (schema as unknown as { jsonSchema?: Record<string, unknown> })
+    .jsonSchema;
   if (customJsonSchema && typeof customJsonSchema === 'object') {
     return customJsonSchema;
   }
@@ -65,8 +66,7 @@ export function zodSchemaToJsonSchema(schema: z.ZodTypeAny): Record<string, unkn
 
   switch (def?.typeName) {
     case 'ZodObject': {
-      const rawShape =
-        typeof def.shape === 'function' ? def.shape() : def.shape || {};
+      const rawShape = typeof def.shape === 'function' ? def.shape() : def.shape || {};
       const properties: Record<string, unknown> = {};
       const required: string[] = [];
 

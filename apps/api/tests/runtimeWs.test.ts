@@ -97,11 +97,9 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
       SECRET,
       'HS256'
     );
-    const res = await app.request(
-      `/ws/runtime?token=${token}`,
-      {},
-      { ENVIRONMENT: 'production' } as any
-    );
+    const res = await app.request(`/ws/runtime?token=${token}`, {}, {
+      ENVIRONMENT: 'production',
+    } as any);
     expect(res.status).toBe(500);
     const body = (await res.json()) as Record<string, any>;
     expect(body.error).toBe('Internal Server Error');
@@ -113,11 +111,10 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
       SECRET,
       'HS256'
     );
-    const res = await app.request(
-      `/ws/runtime?token=${token}`,
-      {},
-      { ENVIRONMENT: 'production', RUNTIME_JWT_SECRET: SECRET } as any
-    );
+    const res = await app.request(`/ws/runtime?token=${token}`, {}, {
+      ENVIRONMENT: 'production',
+      RUNTIME_JWT_SECRET: SECRET,
+    } as any);
     expect(res.status).toBe(500);
   });
 
@@ -128,18 +125,19 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
       runtimeSecret,
       'HS256'
     );
-    const res = await app.request(
-      `/ws/runtime?token=${token}`,
-      {},
-      { ENVIRONMENT: 'production', RUNTIME_JWT_SECRET: runtimeSecret } as any
-    );
+    const res = await app.request(`/ws/runtime?token=${token}`, {}, {
+      ENVIRONMENT: 'production',
+      RUNTIME_JWT_SECRET: runtimeSecret,
+    } as any);
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, any>;
     expect(body.runtimeId).toBe('runtime-prod-01');
   });
 
   it('routes RPC request/response correlation, handles timeouts, offline errors, and close cleanup', async () => {
-    await expect(sendRuntimeRpc('ws-offline', 'git.status', {})).rejects.toThrow(RuntimeOfflineError);
+    await expect(sendRuntimeRpc('ws-offline', 'git.status', {})).rejects.toThrow(
+      RuntimeOfflineError
+    );
 
     const sentPayloads: string[] = [];
     const fakeSocket = {
@@ -186,5 +184,117 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
     cleanup();
     expect(runtimeBridge.hasConnection('ws-rpc-1')).toBe(false);
     await expect(pendingOnClose).rejects.toThrow(RuntimeOfflineError);
+  });
+
+  it('upgrades GET /ws/runtime with WebSocketPair, handles ping/pong, binary/JSON RPC, and close cleanup', async () => {
+    const OriginalResponse = globalThis.Response;
+    const listeners = new Map<string, Array<(event: any) => void>>();
+    const sentMessages: string[] = [];
+
+    class FakeWebSocket {
+      accept() {}
+      send(msg: string) {
+        sentMessages.push(msg);
+      }
+      addEventListener(type: string, cb: (event: any) => void) {
+        const list = listeners.get(type) ?? [];
+        list.push(cb);
+        listeners.set(type, list);
+      }
+    }
+
+    (globalThis as any).WebSocketPair = class {
+      0 = new FakeWebSocket();
+      1 = new FakeWebSocket();
+    };
+    (globalThis as any).Response = class extends OriginalResponse {
+      readonly status: number;
+      readonly webSocket: WebSocket | null;
+      constructor(body?: BodyInit | null, init?: ResponseInit & { webSocket?: WebSocket | null }) {
+        const status = init?.status === 101 ? 200 : init?.status;
+        super(body, { ...init, status });
+        this.status = init?.status ?? 200;
+        this.webSocket = init?.webSocket ?? null;
+      }
+    };
+
+    try {
+      const token = await sign(
+        {
+          sub: 'rt-ws-upgrade',
+          workspaceId: 'ws-upgrade-1',
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        },
+        SECRET,
+        'HS256'
+      );
+
+      const res = await app.request(`/ws/runtime?token=${token}`, {
+        headers: { Upgrade: 'websocket' },
+      });
+      expect(res.status).toBe(101);
+      expect(runtimeBridge.hasConnection('ws-upgrade-1')).toBe(true);
+
+      const messageHandlers = listeners.get('message') ?? [];
+      expect(messageHandlers.length).toBeGreaterThan(0);
+
+      // Ping -> Pong
+      for (const h of messageHandlers) {
+        h({ data: JSON.stringify({ type: 'ping', id: 'p-1' }) });
+      }
+      expect(sentMessages).toHaveLength(1);
+      expect(JSON.parse(sentMessages[0])).toMatchObject({ type: 'pong', replyTo: 'p-1' });
+
+      // Binary ArrayBuffer RPC response & invalid JSON ignored safely
+      const rpcPromise = sendRuntimeRpc('ws-upgrade-1', 'git.status', {}, 5000);
+      const req = JSON.parse(sentMessages[1]);
+      const encoded = new TextEncoder().encode(
+        JSON.stringify({
+          type: 'rpc.response',
+          requestId: req.requestId,
+          ok: true,
+          result: { branch: 'main' },
+        })
+      );
+      for (const h of messageHandlers) {
+        h({ data: encoded });
+        h({ data: 'not-valid-json{' });
+      }
+      await expect(rpcPromise).resolves.toEqual({ branch: 'main' });
+
+      // Close event cleans up runtime registration
+      for (const h of listeners.get('close') ?? []) {
+        h({});
+      }
+      expect(runtimeBridge.hasConnection('ws-upgrade-1')).toBe(false);
+    } finally {
+      globalThis.Response = OriginalResponse;
+      delete (globalThis as any).WebSocketPair;
+    }
+
+    // socket.send throwing marks runtime offline immediately
+    runtimeBridge.registerConnection({
+      runtimeId: 'rt-throw',
+      workspaceId: 'ws-throw',
+      socket: {
+        send: () => {
+          throw new Error('socket broken');
+        },
+      },
+    });
+    await expect(sendRuntimeRpc('ws-throw', 'git.status', {}, 500)).rejects.toThrow(
+      RuntimeOfflineError
+    );
+    expect(runtimeBridge.hasConnection('ws-throw')).toBe(false);
+
+    // reset() cancels pending RPCs cleanly
+    runtimeBridge.registerConnection({
+      runtimeId: 'rt-reset',
+      workspaceId: 'ws-reset',
+      socket: { send: () => {} },
+    });
+    const pendingReset = sendRuntimeRpc('ws-reset', 'git.status', {}, 5000);
+    runtimeBridge.reset();
+    await expect(pendingReset).rejects.toThrow(RuntimeOfflineError);
   });
 });

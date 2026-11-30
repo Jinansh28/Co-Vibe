@@ -55,9 +55,7 @@ export function isDevOrTestEnvironment(env?: Env['Bindings']): boolean {
   return false;
 }
 
-export type JwtSecretResolution =
-  | { ok: true; secret: string }
-  | { ok: false; reason: string };
+export type JwtSecretResolution = { ok: true; secret: string } | { ok: false; reason: string };
 
 export function resolveJwtSecret(
   kind: 'supabase' | 'runtime',
@@ -197,24 +195,17 @@ export const authMiddleware: MiddlewareHandler<Env> = async (c, next) => {
   }
 
   if (!token) {
-    return c.json(
-      { error: 'Unauthorized', message: 'Missing authentication token' },
-      401
-    );
+    return c.json({ error: 'Unauthorized', message: 'Missing authentication token' }, 401);
   }
 
   const supabaseUrl =
-    c.env?.SUPABASE_URL ||
-    (typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
+    c.env?.SUPABASE_URL || (typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
 
   try {
     const payload = await verifyAuthToken(token, supabaseUrl, secretResolution.secret);
     c.set('authUser', payload);
     await next();
   } catch (_err) {
-    return c.json(
-      { error: 'Unauthorized', message: 'Invalid or expired token' },
-      401
-    );
+    return c.json({ error: 'Unauthorized', message: 'Invalid or expired token' }, 401);
   }
 };

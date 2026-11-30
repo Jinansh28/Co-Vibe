@@ -86,71 +86,83 @@ export function useFiles(workspaceId?: string | null) {
     }
   }, [workspaceId, workspaceKey]);
 
-  const getFileContent = useCallback(async (path: string): Promise<string> => {
-    const res = await fetchRuntime(
-      `/api/v1/files/content?path=${encodeURIComponent(path)}`,
-      {},
-      workspaceId || undefined
-    );
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to read file');
-    return data.content;
-  }, [workspaceId]);
+  const getFileContent = useCallback(
+    async (path: string): Promise<string> => {
+      const res = await fetchRuntime(
+        `/api/v1/files/content?path=${encodeURIComponent(path)}`,
+        {},
+        workspaceId || undefined
+      );
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to read file');
+      return data.content;
+    },
+    [workspaceId]
+  );
 
-  const saveFileContent = useCallback(async (path: string, content: string): Promise<void> => {
-    const res = await fetchRuntime(
-      `/api/v1/files/content?path=${encodeURIComponent(path)}`,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content }),
-      },
-      workspaceId || undefined
-    );
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to write file');
-  }, [workspaceId]);
+  const saveFileContent = useCallback(
+    async (path: string, content: string): Promise<void> => {
+      const res = await fetchRuntime(
+        `/api/v1/files/content?path=${encodeURIComponent(path)}`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content }),
+        },
+        workspaceId || undefined
+      );
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to write file');
+    },
+    [workspaceId]
+  );
 
-  const createFileOrFolder = useCallback(async (path: string, type: 'file' | 'folder'): Promise<void> => {
-    const res = await fetchRuntime(
-      `/api/v1/files?path=${encodeURIComponent(path)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type }),
-      },
-      workspaceId || undefined
-    );
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to create file/folder');
-    await fetchTree(); // Refresh tree
-  }, [fetchTree, workspaceId]);
+  const createFileOrFolder = useCallback(
+    async (path: string, type: 'file' | 'folder'): Promise<void> => {
+      const res = await fetchRuntime(
+        `/api/v1/files?path=${encodeURIComponent(path)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type }),
+        },
+        workspaceId || undefined
+      );
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to create file/folder');
+      await fetchTree(); // Refresh tree
+    },
+    [fetchTree, workspaceId]
+  );
 
-  const deleteFileOrFolder = useCallback(async (path: string): Promise<void> => {
-    const res = await fetchRuntime(
-      `/api/v1/files?path=${encodeURIComponent(path)}`,
-      {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-      },
-      workspaceId || undefined
-    );
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to delete file/folder');
+  const deleteFileOrFolder = useCallback(
+    async (path: string): Promise<void> => {
+      const res = await fetchRuntime(
+        `/api/v1/files?path=${encodeURIComponent(path)}`,
+        {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+        },
+        workspaceId || undefined
+      );
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to delete file/folder');
 
-    // Immediately update local state
-    const filterOutPath = (items: FileItem[], target: string): FileItem[] => {
-      return items
-        .filter((item) => item.id !== target && !item.id.startsWith(target + '/'))
-        .map((item) => ({
-          ...item,
-          children: item.children ? filterOutPath(item.children, target) : undefined,
-        }));
-    };
-    useFileTreeStore.getState().setTree(workspaceKey, (prev) => filterOutPath(prev, path));
+      // Immediately update local state
+      const filterOutPath = (items: FileItem[], target: string): FileItem[] => {
+        return items
+          .filter((item) => item.id !== target && !item.id.startsWith(target + '/'))
+          .map((item) => ({
+            ...item,
+            children: item.children ? filterOutPath(item.children, target) : undefined,
+          }));
+      };
+      useFileTreeStore.getState().setTree(workspaceKey, (prev) => filterOutPath(prev, path));
 
-    await fetchTree(); // Refresh tree
-  }, [fetchTree, workspaceId, workspaceKey]);
+      await fetchTree(); // Refresh tree
+    },
+    [fetchTree, workspaceId, workspaceKey]
+  );
 
   return {
     fileTree,
@@ -160,7 +172,7 @@ export function useFiles(workspaceId?: string | null) {
     getFileContent,
     saveFileContent,
     createFileOrFolder,
-    deleteFileOrFolder
+    deleteFileOrFolder,
   };
 }
 

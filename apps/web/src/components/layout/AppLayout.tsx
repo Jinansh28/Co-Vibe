@@ -2,7 +2,11 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { TopBar, type RuntimeConnectionStatus } from './TopBar.js';
 import { Sidebar } from './Sidebar.js';
 import { EditorPane, type CodeActionTriggerPayload } from './EditorPane.js';
-import { AgentPanel, type VisualAttachment, type CodeSnippetAttachment } from '../../features/agent/AgentPanel.js';
+import {
+  AgentPanel,
+  type VisualAttachment,
+  type CodeSnippetAttachment,
+} from '../../features/agent/AgentPanel.js';
 import { TerminalPane } from './TerminalPane.js';
 import { clampSize } from './ResizeHandle.js';
 import { useTerminalStore, type TerminalLine } from '../../features/terminal/useTerminalStore.js';
@@ -125,18 +129,29 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { status?: { branch?: string; modified?: unknown[]; staged?: unknown[]; untracked?: unknown[] } } | null) => {
-        if (!data?.status) return;
-        if (typeof data.status.branch === 'string' && data.status.branch.trim()) {
-          setLiveBranchName(data.status.branch.trim());
-        }
-        const dirty = Boolean(
-          (Array.isArray(data.status.modified) && data.status.modified.length > 0) ||
+      .then(
+        (
+          data: {
+            status?: {
+              branch?: string;
+              modified?: unknown[];
+              staged?: unknown[];
+              untracked?: unknown[];
+            };
+          } | null
+        ) => {
+          if (!data?.status) return;
+          if (typeof data.status.branch === 'string' && data.status.branch.trim()) {
+            setLiveBranchName(data.status.branch.trim());
+          }
+          const dirty = Boolean(
+            (Array.isArray(data.status.modified) && data.status.modified.length > 0) ||
             (Array.isArray(data.status.staged) && data.status.staged.length > 0) ||
             (Array.isArray(data.status.untracked) && data.status.untracked.length > 0)
-        );
-        setIsGitDirty(dirty);
-      })
+          );
+          setIsGitDirty(dirty);
+        }
+      )
       .catch(() => {
         // Ignore offline/unpaired git status fetch errors
       });
@@ -197,7 +212,10 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       // Open terminal drawer and mark session as running
       setIsTerminalOpen(true);
       store.setSessionRunning(targetSessionId, true, null, abortController);
-      store.appendLine(targetSessionId, { stream: 'system', chunk: `$ ${[cmd, ...args].join(' ')}\n` });
+      store.appendLine(targetSessionId, {
+        stream: 'system',
+        chunk: `$ ${[cmd, ...args].join(' ')}\n`,
+      });
 
       try {
         const res = await fetchRuntime(
@@ -379,14 +397,22 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       } else if (activeFilePath.endsWith('.rs')) {
         runCommand('cargo', ['run'], 'cargo run');
       } else if (activeFilePath.endsWith('.c')) {
-        const exitCode = await runCommand('gcc', [activeFilePath, '-o', 'main.exe'], `Run: ${fileLabel}`);
+        const exitCode = await runCommand(
+          'gcc',
+          [activeFilePath, '-o', 'main.exe'],
+          `Run: ${fileLabel}`
+        );
         if (exitCode === 0) {
           const exeName = navigator.userAgent.includes('Windows') ? 'main.exe' : './main.exe';
           const sessionId = useTerminalStore.getState().activeSessionId;
           runCommand(exeName, [], `Run: ${fileLabel}`, 'terminal', sessionId);
         }
       } else if (activeFilePath.endsWith('.cpp')) {
-        const exitCode = await runCommand('g++', [activeFilePath, '-o', 'main.exe'], `Run: ${fileLabel}`);
+        const exitCode = await runCommand(
+          'g++',
+          [activeFilePath, '-o', 'main.exe'],
+          `Run: ${fileLabel}`
+        );
         if (exitCode === 0) {
           const exeName = navigator.userAgent.includes('Windows') ? 'main.exe' : './main.exe';
           const sessionId = useTerminalStore.getState().activeSessionId;
@@ -416,12 +442,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   );
 
   // Navigate to file and focus Monaco on error line/column
-  const handleNavigateToFile = useCallback(
-    (filePath: string, line: number, column: number) => {
-      useEditorStore.getState().navigateToPosition(filePath, line, column);
-    },
-    []
-  );
+  const handleNavigateToFile = useCallback((filePath: string, line: number, column: number) => {
+    useEditorStore.getState().navigateToPosition(filePath, line, column);
+  }, []);
 
   // 1-Click Fix with AI: formats prompt, attaches snippet context, and dispatches to autonomous agent
   const handleFixWithAI = useCallback(
@@ -472,29 +495,26 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   );
 
   // 1-Click Fix for runtime errors streamed in the TerminalPane
-  const handleFixTerminalError = useCallback(
-    (errorOutput: string) => {
-      setIsAgentOpen(true);
-      const promptText = `Fix the following runtime error from the terminal execution:\n\`\`\`\n${errorOutput.trim()}\n\`\`\``;
+  const handleFixTerminalError = useCallback((errorOutput: string) => {
+    setIsAgentOpen(true);
+    const promptText = `Fix the following runtime error from the terminal execution:\n\`\`\`\n${errorOutput.trim()}\n\`\`\``;
 
-      const { activeFilePath, getActiveContent } = useEditorStore.getState();
-      let snippet: CodeSnippetAttachment | null = null;
-      if (activeFilePath && getActiveContent) {
-        const content = getActiveContent() || '';
-        snippet = {
-          filePath: activeFilePath,
-          startLine: 1,
-          endLine: Math.max(1, content.split('\n').length),
-          code: content,
-        };
-      }
+    const { activeFilePath, getActiveContent } = useEditorStore.getState();
+    let snippet: CodeSnippetAttachment | null = null;
+    if (activeFilePath && getActiveContent) {
+      const content = getActiveContent() || '';
+      snippet = {
+        filePath: activeFilePath,
+        startLine: 1,
+        endLine: Math.max(1, content.split('\n').length),
+        code: content,
+      };
+    }
 
-      setAttachedSnippet(snippet);
-      setAgentInitialPrompt(promptText);
-      setAgentAutoExecute(true);
-    },
-    []
-  );
+    setAttachedSnippet(snippet);
+    setAgentInitialPrompt(promptText);
+    setAgentAutoExecute(true);
+  }, []);
 
   // Global shortcut: Ctrl+P / Cmd+P or Cmd+K opens Quick Open; Ctrl+Shift+` opens a new terminal session
   useEffect(() => {
@@ -527,17 +547,25 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       : Math.max(120, Math.floor(viewportSize.width * 0.35));
   const availableSideWidth = Math.max(0, viewportSize.width - minEditorWidth);
 
-  const sidebarMinBound = Math.min(SIDEBAR_MIN_WIDTH, Math.max(100, Math.floor(availableSideWidth * 0.4)));
-  const agentMinBound = Math.min(AGENT_MIN_WIDTH, Math.max(140, Math.floor(availableSideWidth * 0.5)));
+  const sidebarMinBound = Math.min(
+    SIDEBAR_MIN_WIDTH,
+    Math.max(100, Math.floor(availableSideWidth * 0.4))
+  );
+  const agentMinBound = Math.min(
+    AGENT_MIN_WIDTH,
+    Math.max(140, Math.floor(availableSideWidth * 0.5))
+  );
 
   let effectiveSidebarWidth = isSidebarOpen
     ? clampSize(sidebarWidth, sidebarMinBound, SIDEBAR_MAX_WIDTH)
     : 0;
-  let effectiveAgentWidth = isAgentOpen
-    ? clampSize(agentWidth, agentMinBound, AGENT_MAX_WIDTH)
-    : 0;
+  let effectiveAgentWidth = isAgentOpen ? clampSize(agentWidth, agentMinBound, AGENT_MAX_WIDTH) : 0;
 
-  if (isSidebarOpen && isAgentOpen && effectiveSidebarWidth + effectiveAgentWidth > availableSideWidth) {
+  if (
+    isSidebarOpen &&
+    isAgentOpen &&
+    effectiveSidebarWidth + effectiveAgentWidth > availableSideWidth
+  ) {
     const totalRequested = effectiveSidebarWidth + effectiveAgentWidth;
     const ratio = availableSideWidth / Math.max(1, totalRequested);
     effectiveSidebarWidth = Math.max(
@@ -707,11 +735,16 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
               }
 
               // 3. Update currently active editor instance if open
-              const { updateActiveContent, activeFilePath: currentActive } = useEditorStore.getState();
+              const { updateActiveContent, activeFilePath: currentActive } =
+                useEditorStore.getState();
               if (updateActiveContent) {
                 const target = activeDiff.filePath.replace(/^\//, '');
                 const active = (currentActive || '').replace(/^\//, '');
-                if (active === target || active.endsWith('/' + target) || target.endsWith('/' + active)) {
+                if (
+                  active === target ||
+                  active.endsWith('/' + target) ||
+                  target.endsWith('/' + active)
+                ) {
                   updateActiveContent(activeDiff.modifiedContent);
                 }
               }

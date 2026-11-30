@@ -8,12 +8,7 @@ export interface SymbolInfo {
 
 export class SymbolParser {
   parse(filePath: string, content: string): SymbolInfo[] {
-    const sourceFile = ts.createSourceFile(
-      filePath,
-      content,
-      ts.ScriptTarget.Latest,
-      true
-    );
+    const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true);
 
     const symbols: SymbolInfo[] = [];
 
@@ -30,7 +25,11 @@ export class SymbolParser {
           type: 'class',
           line: sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1,
         });
-      } else if ((ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) && node.name && isExported(node)) {
+      } else if (
+        (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) &&
+        node.name &&
+        isExported(node)
+      ) {
         symbols.push({
           name: node.name.text,
           type: 'type',
@@ -41,9 +40,7 @@ export class SymbolParser {
     }
 
     function isExported(node: ts.Node): boolean {
-      return (
-        (ts.getCombinedModifierFlags(node as ts.Declaration) & ts.ModifierFlags.Export) !== 0
-      );
+      return (ts.getCombinedModifierFlags(node as ts.Declaration) & ts.ModifierFlags.Export) !== 0;
     }
 
     visit(sourceFile);

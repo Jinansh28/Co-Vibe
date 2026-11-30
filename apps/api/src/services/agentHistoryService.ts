@@ -80,7 +80,13 @@ export interface IAgentHistoryService {
   createTask(workspaceId: string, prompt: string): Promise<{ taskId: string; runId: string }>;
   addConversation(taskId: string, role: string, content: string, toolCalls?: any): Promise<void>;
   recordProgressEvent(taskId: string, runId: string, event: any): Promise<void>;
-  saveChangeSet(taskId: string, runId: string, patch: string, changedFiles: string[], id?: string): Promise<string>;
+  saveChangeSet(
+    taskId: string,
+    runId: string,
+    patch: string,
+    changedFiles: string[],
+    id?: string
+  ): Promise<string>;
   updateTaskStatus(taskId: string, status: string, error?: string): Promise<void>;
 }
 
@@ -183,7 +189,10 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
     if (error || !tasks || tasks.length === 0) return [];
 
     const taskIds = tasks.map((t: any) => t.id);
-    const { data: runs } = await this.client.from('agent_runs').select('id, task_id').in('task_id', taskIds);
+    const { data: runs } = await this.client
+      .from('agent_runs')
+      .select('id, task_id')
+      .in('task_id', taskIds);
     const { data: changeSets } = await this.client
       .from('change_sets')
       .select('id, task_id, patch, changed_files')
@@ -195,7 +204,11 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       const allFiles = taskChanges.flatMap((cs: any) => {
         if (Array.isArray(cs.changed_files)) return cs.changed_files;
         if (typeof cs.changed_files === 'string') {
-          try { return JSON.parse(cs.changed_files); } catch { return []; }
+          try {
+            return JSON.parse(cs.changed_files);
+          } catch {
+            return [];
+          }
         }
         return [];
       });
@@ -207,7 +220,9 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
         status: t.status,
         createdAt: t.created_at,
         runCount: taskRuns.length,
-        hasDiff: taskChanges.length > 0 && taskChanges.some((cs: any) => Boolean(cs.patch || cs.changed_files?.length)),
+        hasDiff:
+          taskChanges.length > 0 &&
+          taskChanges.some((cs: any) => Boolean(cs.patch || cs.changed_files?.length)),
         changedFiles: allFiles.length > 0 ? Array.from(new Set(allFiles)) : undefined,
       };
     });
@@ -223,13 +238,25 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
     if (isTableMissingError(tErr)) return this.fallback.getTaskDetails(taskId);
     if (tErr || !task) return null;
 
-    const { data: runs } = await this.client.from('agent_runs').select('*').eq('task_id', taskId).order('started_at');
+    const { data: runs } = await this.client
+      .from('agent_runs')
+      .select('*')
+      .eq('task_id', taskId)
+      .order('started_at');
     const runIds = (runs || []).map((r: any) => r.id);
     const { data: toolCalls } = runIds.length
       ? await this.client.from('tool_calls').select('*').in('run_id', runIds).order('started_at')
       : { data: [] };
-    const { data: convos } = await this.client.from('ai_conversations').select('*').eq('task_id', taskId).order('created_at');
-    const { data: changeSets } = await this.client.from('change_sets').select('*').eq('task_id', taskId).order('created_at', { ascending: false });
+    const { data: convos } = await this.client
+      .from('ai_conversations')
+      .select('*')
+      .eq('task_id', taskId)
+      .order('created_at');
+    const { data: changeSets } = await this.client
+      .from('change_sets')
+      .select('*')
+      .eq('task_id', taskId)
+      .order('created_at', { ascending: false });
 
     const latestCS = changeSets?.[0] || null;
     let parsedDiffData: any = undefined;
@@ -244,7 +271,11 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
     const allFiles = (changeSets || []).flatMap((cs: any) => {
       if (Array.isArray(cs.changed_files)) return cs.changed_files;
       if (typeof cs.changed_files === 'string') {
-        try { return JSON.parse(cs.changed_files); } catch { return []; }
+        try {
+          return JSON.parse(cs.changed_files);
+        } catch {
+          return [];
+        }
       }
       return [];
     });
@@ -287,7 +318,9 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
             patch: latestCS.patch,
             changedFiles: Array.isArray(latestCS.changed_files)
               ? latestCS.changed_files
-              : (typeof latestCS.changed_files === 'string' ? JSON.parse(latestCS.changed_files) : []),
+              : typeof latestCS.changed_files === 'string'
+                ? JSON.parse(latestCS.changed_files)
+                : [],
             status: latestCS.status,
             diffData: parsedDiffData,
           }
@@ -295,7 +328,10 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
     };
   }
 
-  public async createTask(workspaceId: string, prompt: string): Promise<{ taskId: string; runId: string }> {
+  public async createTask(
+    workspaceId: string,
+    prompt: string
+  ): Promise<{ taskId: string; runId: string }> {
     const taskId = generateUUID();
     const runId = generateUUID();
     const now = new Date().toISOString();
@@ -328,7 +364,12 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
     return { taskId, runId };
   }
 
-  public async addConversation(taskId: string, role: string, content: string, toolCalls?: any): Promise<void> {
+  public async addConversation(
+    taskId: string,
+    role: string,
+    content: string,
+    toolCalls?: any
+  ): Promise<void> {
     const now = new Date().toISOString();
     const { error } = await this.client.from('ai_conversations').insert({
       id: generateUUID(),
@@ -377,7 +418,11 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
 
     if (event.state === 'SUCCESS') {
       await this.updateTaskStatus(taskId, 'completed');
-      await this.addConversation(taskId, 'assistant', event.message || 'Task completed successfully.');
+      await this.addConversation(
+        taskId,
+        'assistant',
+        event.message || 'Task completed successfully.'
+      );
     } else if (event.state === 'FAILED') {
       await this.updateTaskStatus(taskId, 'failed', event.message);
       await this.addConversation(taskId, 'assistant', event.message || 'Task failed.');
@@ -429,11 +474,21 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       return this.fallback.updateTaskStatus(taskId, status, error);
     }
 
-    if (status === 'completed' || status === 'failed' || status === 'accepted' || status === 'rejected') {
+    if (
+      status === 'completed' ||
+      status === 'failed' ||
+      status === 'accepted' ||
+      status === 'rejected'
+    ) {
       const runStatus = status === 'completed' || status === 'accepted' ? 'completed' : 'failed';
       await this.client
         .from('agent_runs')
-        .update({ status: runStatus, completed_at: now, error_message: error ?? null, updated_at: now })
+        .update({
+          status: runStatus,
+          completed_at: now,
+          error_message: error ?? null,
+          updated_at: now,
+        })
         .eq('task_id', taskId)
         .is('completed_at', null);
     }
@@ -572,20 +627,42 @@ export class InMemoryAgentHistoryService implements IAgentHistoryService {
     };
   }
 
-  public async createTask(workspaceId: string, prompt: string): Promise<{ taskId: string; runId: string }> {
+  public async createTask(
+    workspaceId: string,
+    prompt: string
+  ): Promise<{ taskId: string; runId: string }> {
     const taskId = generateUUID();
     const runId = generateUUID();
     const now = getMonotonicIsoString();
 
-    this.tasks.set(taskId, { id: taskId, workspaceId, prompt, status: 'planning', createdAt: now, updatedAt: now });
-    this.runs.set(runId, { id: runId, taskId, status: 'running', startedAt: now, createdAt: now, updatedAt: now });
+    this.tasks.set(taskId, {
+      id: taskId,
+      workspaceId,
+      prompt,
+      status: 'planning',
+      createdAt: now,
+      updatedAt: now,
+    });
+    this.runs.set(runId, {
+      id: runId,
+      taskId,
+      status: 'running',
+      startedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
 
     await this.addConversation(taskId, 'user', prompt);
 
     return { taskId, runId };
   }
 
-  public async addConversation(taskId: string, role: string, content: string, toolCalls?: any): Promise<void> {
+  public async addConversation(
+    taskId: string,
+    role: string,
+    content: string,
+    toolCalls?: any
+  ): Promise<void> {
     const now = getMonotonicIsoString();
     const convList = this.conversations.get(taskId) || [];
     convList.push({
@@ -630,7 +707,11 @@ export class InMemoryAgentHistoryService implements IAgentHistoryService {
 
     if (event.state === 'SUCCESS') {
       await this.updateTaskStatus(taskId, 'completed');
-      await this.addConversation(taskId, 'assistant', event.message || 'Task completed successfully.');
+      await this.addConversation(
+        taskId,
+        'assistant',
+        event.message || 'Task completed successfully.'
+      );
     } else if (event.state === 'FAILED') {
       await this.updateTaskStatus(taskId, 'failed', event.message);
       await this.addConversation(taskId, 'assistant', event.message || 'Task failed.');
@@ -674,7 +755,12 @@ export class InMemoryAgentHistoryService implements IAgentHistoryService {
       task.updatedAt = now;
     }
 
-    if (status === 'completed' || status === 'failed' || status === 'accepted' || status === 'rejected') {
+    if (
+      status === 'completed' ||
+      status === 'failed' ||
+      status === 'accepted' ||
+      status === 'rejected'
+    ) {
       const runStatus = status === 'completed' || status === 'accepted' ? 'completed' : 'failed';
       for (const r of this.runs.values()) {
         if (r.taskId === taskId && !r.completedAt) {
@@ -699,8 +785,11 @@ let cachedClient: SupabaseClient | null = null;
 let cachedKey = '';
 
 export function getAgentHistoryService(env?: Env['Bindings']): IAgentHistoryService {
-  const supabaseUrl = env?.SUPABASE_URL || (typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
-  const serviceRoleKey = (env as any)?.SUPABASE_SERVICE_ROLE_KEY || (typeof process !== 'undefined' ? process.env?.SUPABASE_SERVICE_ROLE_KEY : undefined);
+  const supabaseUrl =
+    env?.SUPABASE_URL || (typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
+  const serviceRoleKey =
+    (env as any)?.SUPABASE_SERVICE_ROLE_KEY ||
+    (typeof process !== 'undefined' ? process.env?.SUPABASE_SERVICE_ROLE_KEY : undefined);
 
   if (supabaseUrl && serviceRoleKey) {
     const keyPair = `${supabaseUrl}::${serviceRoleKey}`;

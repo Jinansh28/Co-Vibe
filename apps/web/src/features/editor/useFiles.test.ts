@@ -54,7 +54,10 @@ describe('useFiles Hook', () => {
       } as any)
       .mockResolvedValueOnce({
         ok: true,
-        json: async () => ({ ok: true, files: [{ id: 'index.js', name: 'index.js', type: 'file' }] }),
+        json: async () => ({
+          ok: true,
+          files: [{ id: 'index.js', name: 'index.js', type: 'file' }],
+        }),
       } as any);
 
     const { result } = renderHook(() => useFiles('ws-test'));
@@ -69,9 +72,7 @@ describe('useFiles Hook', () => {
       await result.current.deleteFileOrFolder('README.md');
     });
 
-    expect(result.current.fileTree).toEqual([
-      { id: 'index.js', name: 'index.js', type: 'file' },
-    ]);
+    expect(result.current.fileTree).toEqual([{ id: 'index.js', name: 'index.js', type: 'file' }]);
   });
 
   it('shares fetched fileTree across independent useFiles consumers for the same workspace', async () => {
@@ -115,9 +116,7 @@ describe('useFiles Hook', () => {
               id: 'src/components',
               name: 'components',
               type: 'folder',
-              children: [
-                { id: 'src/components/Button.tsx', name: 'Button.tsx', type: 'file' },
-              ],
+              children: [{ id: 'src/components/Button.tsx', name: 'Button.tsx', type: 'file' }],
             },
             { id: 'src/index.ts', name: 'index.ts', type: 'file' },
           ],

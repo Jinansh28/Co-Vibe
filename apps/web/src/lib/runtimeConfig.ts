@@ -10,7 +10,9 @@ export function getRuntimeToken(): string | null {
   if (memoryRuntimeToken) return memoryRuntimeToken;
   try {
     const stored =
-      typeof window !== 'undefined' ? window.localStorage?.getItem(RUNTIME_TOKEN_STORAGE_KEY) : null;
+      typeof window !== 'undefined'
+        ? window.localStorage?.getItem(RUNTIME_TOKEN_STORAGE_KEY)
+        : null;
     if (stored) {
       memoryRuntimeToken = stored;
       return stored;
@@ -36,10 +38,7 @@ export function setRuntimeToken(token: string | null): void {
   }
 }
 
-export async function pairWithRuntime(
-  code?: string,
-  workspaceId?: string
-): Promise<string | null> {
+export async function pairWithRuntime(code?: string, workspaceId?: string): Promise<string | null> {
   if (pendingPairingPromise) return pendingPairingPromise;
 
   pendingPairingPromise = (async () => {

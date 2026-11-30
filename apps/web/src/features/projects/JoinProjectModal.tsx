@@ -7,11 +7,7 @@ interface JoinProjectModalProps {
   onJoin: (joinCode: string) => Promise<void>;
 }
 
-export const JoinProjectModal: React.FC<JoinProjectModalProps> = ({
-  isOpen,
-  onClose,
-  onJoin,
-}) => {
+export const JoinProjectModal: React.FC<JoinProjectModalProps> = ({ isOpen, onClose, onJoin }) => {
   const { showNotification } = useNotification();
   const [joinCode, setJoinCode] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);

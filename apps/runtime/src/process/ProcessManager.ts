@@ -47,10 +47,17 @@ export interface ManagedProcess {
 }
 
 export interface IProcessManager {
-  spawnProcess(containerId: string, command: string[], opts?: ProcessExecOptions): Promise<ManagedProcess>;
+  spawnProcess(
+    containerId: string,
+    command: string[],
+    opts?: ProcessExecOptions
+  ): Promise<ManagedProcess>;
   killProcess(processId: string, signal?: string): Promise<void>;
   writeStdin?(processId: string, input: string): boolean;
-  streamLogs(processId: string, onLine: (stream: 'stdout' | 'stderr', chunk: string) => void): () => void;
+  streamLogs(
+    processId: string,
+    onLine: (stream: 'stdout' | 'stderr', chunk: string) => void
+  ): () => void;
 }
 
 interface InternalProcessRecord extends ManagedProcess {
@@ -218,7 +225,12 @@ export class ProcessManager implements IProcessManager {
           destroyed?: boolean;
           writableEnded?: boolean;
         };
-        if (!writable || typeof writable.write !== 'function' || writable.destroyed || writable.writableEnded) {
+        if (
+          !writable ||
+          typeof writable.write !== 'function' ||
+          writable.destroyed ||
+          writable.writableEnded
+        ) {
           return false;
         }
         const payload = input.endsWith('\n') ? input : `${input}\n`;
@@ -379,7 +391,11 @@ export class ProcessManager implements IProcessManager {
     return proc.onOutput(onLine);
   }
 
-  private async killProcessTree(containerId: string, processId: string, signal: string): Promise<void> {
+  private async killProcessTree(
+    containerId: string,
+    processId: string,
+    signal: string
+  ): Promise<void> {
     const pidFile = `/tmp/covibe-${processId}.pid`;
     const sigNum = signal === 'SIGKILL' || signal === '9' ? '9' : signal.replace(/^SIG/, '');
 

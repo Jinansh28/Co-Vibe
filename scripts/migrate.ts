@@ -29,11 +29,10 @@ export async function ensureMigrationTable(db: DatabaseExecutor): Promise<void> 
  */
 export async function getAppliedMigrations(db: DatabaseExecutor): Promise<Set<string>> {
   await ensureMigrationTable(db);
-  const result = (await db.query(
-    'SELECT name FROM public.schema_migrations ORDER BY id ASC;'
-  )) as { rows?: Array<{ name: string }> } | Array<{ name: string }>;
+  const result = (await db.query('SELECT name FROM public.schema_migrations ORDER BY id ASC;')) as
+    { rows?: Array<{ name: string }> } | Array<{ name: string }>;
 
-  const rows = Array.isArray(result) ? result : result?.rows ?? [];
+  const rows = Array.isArray(result) ? result : (result?.rows ?? []);
   return new Set(rows.map((r) => r.name));
 }
 
@@ -45,7 +44,10 @@ export function loadMigrationFiles(migrationsDir: string): Array<{ name: string;
     throw new Error(`Migrations directory does not exist: ${migrationsDir}`);
   }
 
-  const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+  const files = fs
+    .readdirSync(migrationsDir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort();
 
   return files.map((file) => {
     const filePath = path.join(migrationsDir, file);
@@ -103,7 +105,8 @@ function loadDotEnvIfNeeded(rootDir: string): void {
 
 // CLI Execution Entrypoint
 const __filename = fileURLToPath(import.meta.url);
-const isDirectExecution = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+const isDirectExecution =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
 
 if (isDirectExecution) {
   const rootDir = path.resolve(path.dirname(__filename), '..');
@@ -111,7 +114,9 @@ if (isDirectExecution) {
 
   const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!connectionString) {
-    console.error('Error: DATABASE_URL or POSTGRES_URL environment variable is required to run migrations.');
+    console.error(
+      'Error: DATABASE_URL or POSTGRES_URL environment variable is required to run migrations.'
+    );
     process.exit(1);
   }
 
@@ -129,7 +134,9 @@ if (isDirectExecution) {
           { query: (sql, params) => client.query(sql, params) },
           defaultMigrationsDir
         );
-        console.log(`Migrations complete. Applied: ${result.applied.join(', ') || 'none'}. Skipped: ${result.skipped.join(', ') || 'none'}.`);
+        console.log(
+          `Migrations complete. Applied: ${result.applied.join(', ') || 'none'}. Skipped: ${result.skipped.join(', ') || 'none'}.`
+        );
       } finally {
         await client.end();
       }

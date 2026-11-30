@@ -56,7 +56,9 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   onResetHeight,
 }) => {
   const [internalHeight, setInternalHeight] = useState(DEFAULT_TERMINAL_HEIGHT);
-  const [activeTab, setActiveTab] = useState<'terminal' | 'output' | 'problems' | 'tests'>('terminal');
+  const [activeTab, setActiveTab] = useState<'terminal' | 'output' | 'problems' | 'tests'>(
+    'terminal'
+  );
   const [inputValue, setInputValue] = useState('');
   const outputEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -71,7 +73,8 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
   const effectiveLines = outputLines ?? activeSession?.lines ?? [];
-  const effectiveIsRunning = isRunning !== undefined ? isRunning : Boolean(activeSession?.isRunning);
+  const effectiveIsRunning =
+    isRunning !== undefined ? isRunning : Boolean(activeSession?.isRunning);
   const effectiveRunType = runType ?? activeSession?.runType ?? 'terminal';
 
   const diagnostics = useDiagnosticsStore((s) => s.diagnostics);
@@ -116,10 +119,14 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
 
   const getLineColor = (stream: TerminalLine['stream']) => {
     switch (stream) {
-      case 'stderr': return 'var(--error, #f85149)';
-      case 'system': return 'var(--warning, #d29922)';
-      case 'exit': return 'var(--text-muted)';
-      default: return 'var(--text-primary)';
+      case 'stderr':
+        return 'var(--error, #f85149)';
+      case 'system':
+        return 'var(--warning, #d29922)';
+      case 'exit':
+        return 'var(--text-muted)';
+      default:
+        return 'var(--text-primary)';
     }
   };
 
@@ -130,7 +137,11 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     onClear?.();
   };
 
-  const renderOutput = (linesToRender: TerminalLine[], showRunningPrompt: boolean, mode: 'terminal' | 'tests') => (
+  const renderOutput = (
+    linesToRender: TerminalLine[],
+    showRunningPrompt: boolean,
+    mode: 'terminal' | 'tests'
+  ) => (
     <div>
       {linesToRender.length === 0 ? (
         mode === 'tests' ? (
@@ -150,7 +161,11 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
         linesToRender.map((line, i) => (
           <div
             key={i}
-            style={{ color: getLineColor(line.stream), whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}
+            style={{
+              color: getLineColor(line.stream),
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-all',
+            }}
           >
             {line.stream === 'exit'
               ? `[Process exited with code ${line.exitCode ?? -1}]`
@@ -266,7 +281,8 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
                   data-testid="problems-badge"
                   className={errorCount > 0 ? 'error-badge' : 'warning-badge'}
                   style={{
-                    backgroundColor: errorCount > 0 ? 'var(--error, #f85149)' : 'var(--warning, #d29922)',
+                    backgroundColor:
+                      errorCount > 0 ? 'var(--error, #f85149)' : 'var(--warning, #d29922)',
                     color: '#ffffff',
                     borderRadius: '10px',
                     padding: '0 5px',
@@ -319,11 +335,24 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
                     (l) =>
                       l.stream === 'stderr' ||
                       (l.stream === 'exit' && (l.exitCode ?? 0) !== 0) ||
-                      /(?:TypeError|ReferenceError|SyntaxError|Error|Exception|ERR!):/i.test(l.chunk || '')
+                      /(?:TypeError|ReferenceError|SyntaxError|Error|Exception|ERR!):/i.test(
+                        l.chunk || ''
+                      )
                   )
-                  .map((l) => stripAnsi(l.chunk || (l.stream === 'exit' ? `[Process exited with code ${l.exitCode}]` : '')))
+                  .map((l) =>
+                    stripAnsi(
+                      l.chunk ||
+                        (l.stream === 'exit' ? `[Process exited with code ${l.exitCode}]` : '')
+                    )
+                  )
                   .join('\n');
-                onFixTerminalError(errorText || effectiveLines.map((l) => stripAnsi(l.chunk || '')).slice(-15).join('\n'));
+                onFixTerminalError(
+                  errorText ||
+                    effectiveLines
+                      .map((l) => stripAnsi(l.chunk || ''))
+                      .slice(-15)
+                      .join('\n')
+                );
               }}
               title="Fix this runtime error with AI Agent"
               style={{
@@ -350,7 +379,14 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             aria-label="Clear Log"
             style={{ padding: '2px', color: 'var(--text-muted)', borderRadius: 'var(--radius-xs)' }}
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
               <path d="M3 6h18" />
               <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
             </svg>
@@ -361,7 +397,14 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             aria-label="Close Terminal"
             style={{ padding: '2px', color: 'var(--text-muted)', borderRadius: 'var(--radius-xs)' }}
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
@@ -405,7 +448,9 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
                   cursor: 'pointer',
                   backgroundColor: isActive ? 'var(--bg-selected, #222c38)' : 'transparent',
                   color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
-                  border: isActive ? '1px solid var(--border-default, #303946)' : '1px solid transparent',
+                  border: isActive
+                    ? '1px solid var(--border-default, #303946)'
+                    : '1px solid transparent',
                   whiteSpace: 'nowrap',
                 }}
               >
@@ -489,7 +534,10 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             return renderOutput(effectiveLines, effectiveIsRunning, 'terminal');
           }
           if (activeTab === 'tests') {
-            if (runType === 'tests' || (outputLines !== undefined && effectiveRunType === 'tests')) {
+            if (
+              runType === 'tests' ||
+              (outputLines !== undefined && effectiveRunType === 'tests')
+            ) {
               return renderOutput(effectiveLines, effectiveIsRunning, 'tests');
             }
             if (testSession) {
@@ -515,12 +563,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             );
           }
           if (activeTab === 'problems') {
-            return (
-              <ProblemsView
-                onNavigateToFile={onNavigateToFile}
-                onFixWithAI={onFixWithAI}
-              />
-            );
+            return <ProblemsView onNavigateToFile={onNavigateToFile} onFixWithAI={onFixWithAI} />;
           }
           return null;
         })()}

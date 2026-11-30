@@ -1,0 +1,11 @@
+node_modules
+dist
+build
+.output
+.vite
+.wrangler
+coverage
+test-results
+playwright-report
+.workspaces
+pnpm-lock.yaml

@@ -11,7 +11,8 @@ const LOCAL_STORAGE_PROJECTS_KEY = 'co_vibe_projects_cache';
 const DEFAULT_STARTER_PROJECT: ProjectCardData = {
   id: 'starter-playground',
   name: 'Co-Vibe Playground',
-  description: 'Default collaborative starter workspace with Monaco editor, terminal execution, and AI agent.',
+  description:
+    'Default collaborative starter workspace with Monaco editor, terminal execution, and AI agent.',
   createdAt: new Date().toISOString(),
   role: 'owner',
   workspaceCount: 1,
@@ -66,7 +67,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const { user, session, signOut } = useAuth();
   const { showNotification } = useNotification();
 
-  const [projects, setProjects] = useState<ProjectCardData[]>(() => initialProjects || getLocalCachedProjects());
+  const [projects, setProjects] = useState<ProjectCardData[]>(
+    () => initialProjects || getLocalCachedProjects()
+  );
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -130,7 +133,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     };
   }, [initialProjects, session?.access_token]);
 
-  const handleCreateProject = async (data: { name: string; description?: string; repoUrl?: string }) => {
+  const handleCreateProject = async (data: {
+    name: string;
+    description?: string;
+    repoUrl?: string;
+  }) => {
     try {
       const res = await fetch(apiUrl('/api/v1/projects'), {
         method: 'POST',
@@ -306,11 +313,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          {user && (
-            <span style={{ fontSize: '13px', color: '#94a3b8' }}>
-              {user.email}
-            </span>
-          )}
+          {user && <span style={{ fontSize: '13px', color: '#94a3b8' }}>{user.email}</span>}
           <button
             type="button"
             onClick={() => signOut && signOut()}
@@ -369,58 +372,72 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             </p>
           </div>
 
-            <button
-              type="button"
-              data-testid="join-project-btn"
-              onClick={() => setIsJoinModalOpen(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '12px 20px',
-                borderRadius: '10px',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                color: '#cbd5e1',
-                fontSize: '14px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                transition: 'background-color 0.15s ease',
-              }}
+          <button
+            type="button"
+            data-testid="join-project-btn"
+            onClick={() => setIsJoinModalOpen(true)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '12px 20px',
+              borderRadius: '10px',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              backgroundColor: 'rgba(255, 255, 255, 0.05)',
+              color: '#cbd5e1',
+              fontSize: '14px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              transition: 'background-color 0.15s ease',
+            }}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                <polyline points="10 17 15 12 10 7" />
-                <line x1="15" y1="12" x2="3" y2="12" />
-              </svg>
-              Join Project
-            </button>
+              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+              <polyline points="10 17 15 12 10 7" />
+              <line x1="15" y1="12" x2="3" y2="12" />
+            </svg>
+            Join Project
+          </button>
 
-            <button
-              type="button"
-              data-testid="create-project-btn"
-              onClick={() => setIsModalOpen(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '12px 20px',
-                borderRadius: '10px',
-                border: 'none',
-                backgroundColor: '#6366f1',
-                color: '#ffffff',
-                fontSize: '14px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                boxShadow: '0 4px 14px rgba(99, 102, 241, 0.4)',
-                transition: 'transform 0.15s ease, background-color 0.15s ease',
-              }}
+          <button
+            type="button"
+            data-testid="create-project-btn"
+            onClick={() => setIsModalOpen(true)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '12px 20px',
+              borderRadius: '10px',
+              border: 'none',
+              backgroundColor: '#6366f1',
+              color: '#ffffff',
+              fontSize: '14px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              boxShadow: '0 4px 14px rgba(99, 102, 241, 0.4)',
+              transition: 'transform 0.15s ease, background-color 0.15s ease',
+            }}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              Create Project
-            </button>
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Create Project
+          </button>
         </div>
 
         {/* Filter & Search Bar */}
@@ -475,7 +492,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             <h3 style={{ margin: '0 0 8px 0', fontSize: '18px', color: '#e2e8f0' }}>
               {searchQuery ? 'No matching projects found' : 'No projects yet'}
             </h3>
-            <p style={{ margin: '0 0 20px 0', fontSize: '14px', maxWidth: '400px', marginInline: 'auto' }}>
+            <p
+              style={{
+                margin: '0 0 20px 0',
+                fontSize: '14px',
+                maxWidth: '400px',
+                marginInline: 'auto',
+              }}
+            >
               {searchQuery
                 ? 'Try refining your search query or clear the filter.'
                 : 'Create your first project to start coding with AI agents and real-time collaboration.'}
@@ -531,7 +555,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         onClose={() => setIsModalOpen(false)}
         onCreateProject={handleCreateProject}
       />
-      
+
       {/* Join Project Modal */}
       <JoinProjectModal
         isOpen={isJoinModalOpen}

@@ -1,9 +1,5 @@
 import { Hono, type Context } from 'hono';
-import {
-  GitBranchBodySchema,
-  GitCloneBodySchema,
-  GitCommitBodySchema,
-} from '@co-vibe/protocol';
+import { GitBranchBodySchema, GitCloneBodySchema, GitCommitBodySchema } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import { getProjectService } from '../services/projectService.js';
 import { getGithubTokenService } from '../services/githubTokenService.js';
@@ -54,9 +50,10 @@ function handleGitRpcError(c: Context<Env>, err: unknown): Response {
     return c.json({ error: 'Gateway Timeout', message: err.message }, 504);
   }
   if (err instanceof RuntimeRpcRemoteError) {
-    const status = err.status === 400 || err.status === 403 || err.status === 404 || err.status === 409
-      ? err.status
-      : 502;
+    const status =
+      err.status === 400 || err.status === 403 || err.status === 404 || err.status === 409
+        ? err.status
+        : 502;
     return c.json(
       {
         error: status === 400 ? 'Bad Request' : 'Bad Gateway',
@@ -95,7 +92,7 @@ gitRoutes.get('/:workspaceId/diff', async (c) => {
 
   try {
     const result = await sendRuntimeRpc<{ diff?: string } | string>(workspaceId, 'git.diff', {});
-    const diff = typeof result === 'string' ? result : result?.diff ?? '';
+    const diff = typeof result === 'string' ? result : (result?.diff ?? '');
     return c.json({ diff });
   } catch (err) {
     return handleGitRpcError(c, err);
@@ -171,7 +168,8 @@ gitRoutes.post('/:workspaceId/commit', async (c) => {
     await sendRuntimeRpc(workspaceId, 'git.commit', {
       message: parsed.data.message,
       stageAll: parsed.data.stageAll ?? false,
-      authorName: authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Co-Vibe User',
+      authorName:
+        authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Co-Vibe User',
       authorEmail: authUser.email || 'user@co-vibe.dev',
     });
 

@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  fuzzyFilterFiles,
-  splitPath,
-  isWordBoundary,
-} from './fuzzySearch.js';
+import { fuzzyFilterFiles, splitPath, isWordBoundary } from './fuzzySearch.js';
 
 describe('fuzzySearch Utility', () => {
   describe('splitPath', () => {
@@ -104,21 +100,13 @@ describe('fuzzySearch Utility', () => {
     });
 
     it('ranks exact basename matches higher than partial or deep path matches', () => {
-      const files = [
-        'apps/web/src/package.json.bak',
-        'package.json',
-        'sub/package.json',
-      ];
+      const files = ['apps/web/src/package.json.bak', 'package.json', 'sub/package.json'];
       const results = fuzzyFilterFiles(files, 'package.json');
       expect(results[0].path).toBe('package.json');
     });
 
     it('ranks prefix match on filename higher than arbitrary middle character match', () => {
-      const files = [
-        'src/components/TopBar.tsx',
-        'src/features/desktop.ts',
-        'src/tools/stop.ts',
-      ];
+      const files = ['src/components/TopBar.tsx', 'src/features/desktop.ts', 'src/tools/stop.ts'];
       const results = fuzzyFilterFiles(files, 'top');
       expect(results[0].path).toBe('src/components/TopBar.tsx');
     });

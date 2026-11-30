@@ -136,7 +136,10 @@ describe('SupabaseProjectService Unit Tests', () => {
       return {};
     });
 
-    const result = await service.getProject('11111111-1111-4111-8111-111111111111', 'auth-outsider');
+    const result = await service.getProject(
+      '11111111-1111-4111-8111-111111111111',
+      'auth-outsider'
+    );
     expect(result.status).toBe('forbidden');
   });
 
@@ -206,7 +209,9 @@ describe('SupabaseProjectService Unit Tests', () => {
         return {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
-          maybeSingle: vi.fn().mockResolvedValue({ data: { id: wsId, project_id: projId }, error: null }),
+          maybeSingle: vi
+            .fn()
+            .mockResolvedValue({ data: { id: wsId, project_id: projId }, error: null }),
         };
       }
       if (table === 'users') {
@@ -239,7 +244,9 @@ describe('SupabaseProjectService Unit Tests', () => {
         return {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
-          maybeSingle: vi.fn().mockResolvedValue({ data: { id: wsId, project_id: projId }, error: null }),
+          maybeSingle: vi
+            .fn()
+            .mockResolvedValue({ data: { id: wsId, project_id: projId }, error: null }),
         };
       }
       if (table === 'users') {

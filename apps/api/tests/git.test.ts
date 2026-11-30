@@ -40,13 +40,14 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
     ownerToken = await sign({ sub: ownerSub, email: 'owner@co-vibe.dev', exp }, SECRET, 'HS256');
     viewerToken = await sign({ sub: viewerSub, email: 'viewer@co-vibe.dev', exp }, SECRET, 'HS256');
-    outsiderToken = await sign({ sub: outsiderSub, email: 'outsider@co-vibe.dev', exp }, SECRET, 'HS256');
+    outsiderToken = await sign(
+      { sub: outsiderSub, email: 'outsider@co-vibe.dev', exp },
+      SECRET,
+      'HS256'
+    );
   });
 
-  function connectFakeRuntime(
-    wsId: string,
-    handler: (req: any) => any
-  ): () => void {
+  function connectFakeRuntime(wsId: string, handler: (req: any) => any): () => void {
     return runtimeBridge.registerConnection({
       runtimeId: 'rt-git-test',
       workspaceId: wsId,
@@ -194,7 +195,9 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
     expect(await branchRes.json()).toEqual({ success: true, branch: 'feat/rpc-bridge' });
 
     const wsListRes = await inMemoryProjectService.listWorkspaces(projectId, ownerSub);
-    expect(wsListRes.status === 'ok' && wsListRes.workspaces[0]?.activeBranch).toBe('feat/rpc-bridge');
+    expect(wsListRes.status === 'ok' && wsListRes.workspaces[0]?.activeBranch).toBe(
+      'feat/rpc-bridge'
+    );
 
     const commitRes = await app.request(`/api/v1/workspaces/${workspaceId}/commit`, {
       method: 'POST',
@@ -220,6 +223,47 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
 
     const cloneRpc = capturedRpcCalls.find((c) => c.method === 'git.clone');
     expect(cloneRpc?.params?.authToken).toBe('gho_secret_clone_token_123456');
+
+    cleanup();
+  });
+
+  it('handles invalid workspace UUIDs, missing workspaces, invalid JSON, and RPC error statuses', async () => {
+    const badUuid = await app.request('/api/v1/workspaces/not-a-uuid!/status', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    expect(badUuid.status).toBe(400);
+
+    const missingWs = await app.request(
+      '/api/v1/workspaces/00000000-0000-4000-8000-000000000000/diff',
+      { headers: { Authorization: `Bearer ${ownerToken}` } }
+    );
+    expect(missingWs.status).toBe(404);
+
+    const cleanup = connectFakeRuntime(workspaceId, (req) => {
+      if (req.method === 'git.status') {
+        throw Object.assign(new Error('Invalid path'), { code: 'BAD_PATH', status: 400 });
+      }
+      throw Object.assign(new Error('Git crashed'), { code: 'GIT_FAIL', status: 500 });
+    });
+
+    for (const endpoint of ['branch', 'commit', 'clone']) {
+      const badJsonRes = await app.request(`/api/v1/workspaces/${workspaceId}/${endpoint}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+        body: '{invalid-json',
+      });
+      expect(badJsonRes.status).toBe(400);
+    }
+
+    const rpcBadReq = await app.request(`/api/v1/workspaces/${workspaceId}/status`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    expect(rpcBadReq.status).toBe(400);
+
+    const rpcBadGw = await app.request(`/api/v1/workspaces/${workspaceId}/diff`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    expect(rpcBadGw.status).toBe(502);
 
     cleanup();
   });

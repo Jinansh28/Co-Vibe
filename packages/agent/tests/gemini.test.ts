@@ -177,7 +177,11 @@ describe('GeminiProvider', () => {
       json: async () => mockResponseWithSignature,
     });
 
-    const provider = new GeminiProvider('test-api-key', 'gemini-3.5-flash-lite', 'https://mock.api');
+    const provider = new GeminiProvider(
+      'test-api-key',
+      'gemini-3.5-flash-lite',
+      'https://mock.api'
+    );
     const response = await provider.generate({
       model: 'default',
       messages: [{ role: 'user', content: 'List files' }],
@@ -194,7 +198,9 @@ describe('GeminiProvider', () => {
     });
 
     expect(response.message.tool_calls).toBeDefined();
-    expect(response.message.tool_calls![0].thoughtSignature).toBe('encrypted_opaque_thought_token_123');
+    expect(response.message.tool_calls![0].thoughtSignature).toBe(
+      'encrypted_opaque_thought_token_123'
+    );
 
     // Test turn 2: Echoing assistant message and tool response back to Gemini
     let sentPayload: any;
@@ -237,7 +243,9 @@ describe('GeminiProvider', () => {
     expect(modelTurn.parts[0].thoughtSignature).toBe('encrypted_opaque_thought_token_123');
 
     // Verify tool turn payload has valid JSON object in functionResponse
-    const toolTurn = sentPayload.contents.find((c: any) => c.role === 'user' && c.parts[0].functionResponse);
+    const toolTurn = sentPayload.contents.find(
+      (c: any) => c.role === 'user' && c.parts[0].functionResponse
+    );
     expect(toolTurn).toBeDefined();
     expect(toolTurn.parts[0].functionResponse.name).toBe('list_dir');
     expect(toolTurn.parts[0].functionResponse.response).toEqual({ files: ['src', 'package.json'] });
@@ -260,7 +268,11 @@ describe('GeminiProvider', () => {
       };
     });
 
-    const provider = new GeminiProvider('test-api-key', 'gemini-3.5-flash-lite', 'https://mock.api');
+    const provider = new GeminiProvider(
+      'test-api-key',
+      'gemini-3.5-flash-lite',
+      'https://mock.api'
+    );
     await provider.generate({
       model: 'default',
       messages: [

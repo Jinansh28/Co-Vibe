@@ -17,6 +17,9 @@
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md}\"",
     "db:migrate": "node --experimental-strip-types scripts/migrate.ts",
+    "verify:staging": "node --experimental-strip-types scripts/verify-staging.ts",
+    "bench:crdt": "vitest run tests/collaboration/crdtConvergence.test.ts",
+    "soak:do": "vitest run tests/collaboration/workspaceRoomSoak.test.ts",
     "deploy:api": "pnpm --filter @co-vibe/api run deploy",
     "deploy:web": "pnpm --filter @co-vibe/web run build && pnpm --filter @co-vibe/web run deploy",
     "docker:build-sandbox": "docker build -t co-vibe-sandbox -f infrastructure/docker/Dockerfile.sandbox ."

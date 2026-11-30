@@ -20,7 +20,8 @@ export const ToolTimeline: React.FC<ToolTimelineProps> = ({ events, onReviewDiff
             color: 'var(--text-secondary)',
           }}
         >
-          <span style={{ color: 'var(--accent)', fontWeight: 600 }}>[System]</span> Workspace loaded and ready for task commands.
+          <span style={{ color: 'var(--accent)', fontWeight: 600 }}>[System]</span> Workspace loaded
+          and ready for task commands.
         </div>
       </div>
     );
@@ -40,7 +41,7 @@ export const ToolTimeline: React.FC<ToolTimelineProps> = ({ events, onReviewDiff
             color: 'var(--text-secondary)',
           }}
         >
-          <span style={{ color: 'var(--accent)', fontWeight: 600 }}>[{event.state}] </span> 
+          <span style={{ color: 'var(--accent)', fontWeight: 600 }}>[{event.state}] </span>
           <span style={{ fontWeight: 600 }}>{event.stepName}: </span>
           {event.message}
           {event.diffData && (
@@ -64,7 +65,9 @@ export const ToolTimeline: React.FC<ToolTimelineProps> = ({ events, onReviewDiff
                 }}
               >
                 <span>🔍 Review Diff</span>
-                <span style={{ opacity: 0.8, fontFamily: 'var(--font-code)' }}>({event.diffData.filePath})</span>
+                <span style={{ opacity: 0.8, fontFamily: 'var(--font-code)' }}>
+                  ({event.diffData.filePath})
+                </span>
               </button>
             </div>
           )}

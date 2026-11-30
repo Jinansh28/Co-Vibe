@@ -104,7 +104,12 @@ function scoreAndCollectIndices(
     let nextIdx = targetLower.indexOf(targetChar, fTi);
     if (nextIdx === -1) {
       // Fallback to backward match if forward can't complete
-      return calculateScore(path, backwardIndices.map((i) => i + targetOffset), fileNameOffset, queryLower);
+      return calculateScore(
+        path,
+        backwardIndices.map((i) => i + targetOffset),
+        fileNameOffset,
+        queryLower
+      );
     }
 
     // Lookahead for a word boundary occurrence if not already at one
@@ -137,8 +142,18 @@ function scoreAndCollectIndices(
     fTi = nextIdx + 1;
   }
 
-  const scoreFwd = calculateScore(path, forwardIndices.map((i) => i + targetOffset), fileNameOffset, queryLower);
-  const scoreBwd = calculateScore(path, backwardIndices.map((i) => i + targetOffset), fileNameOffset, queryLower);
+  const scoreFwd = calculateScore(
+    path,
+    forwardIndices.map((i) => i + targetOffset),
+    fileNameOffset,
+    queryLower
+  );
+  const scoreBwd = calculateScore(
+    path,
+    backwardIndices.map((i) => i + targetOffset),
+    fileNameOffset,
+    queryLower
+  );
 
   return scoreFwd.score >= scoreBwd.score ? scoreFwd : scoreBwd;
 }
@@ -268,13 +283,7 @@ export function fuzzyFilterFiles(
     }
 
     // B) Also try matching full path if no match yet or to check path-level query
-    const pathMatch = scoreAndCollectIndices(
-      path,
-      pathLower,
-      queryLower,
-      0,
-      fileNameOffset
-    );
+    const pathMatch = scoreAndCollectIndices(path, pathLower, queryLower, 0, fileNameOffset);
 
     if (pathMatch) {
       if (!bestMatch || pathMatch.score > bestMatch.score) {

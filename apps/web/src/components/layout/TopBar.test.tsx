@@ -29,7 +29,9 @@ describe('TopBar Live Runtime Health & Workspace Status', () => {
         return Promise.resolve(new Response(JSON.stringify({ status: 'ok' }), { status: 200 }));
       }
       if (urlStr.endsWith('/api/v1/pairing/status')) {
-        return Promise.resolve(new Response(JSON.stringify({ ok: true, paired: true }), { status: 200 }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, paired: true }), { status: 200 })
+        );
       }
       return Promise.reject(new Error('Unexpected fetch'));
     });
@@ -53,13 +55,19 @@ describe('TopBar Live Runtime Health & Workspace Status', () => {
         return Promise.resolve(new Response(JSON.stringify({ status: 'ok' }), { status: 200 }));
       }
       if (urlStr.endsWith('/api/v1/pairing/status')) {
-        return Promise.resolve(new Response(JSON.stringify({ ok: true, paired: false }), { status: 200 }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, paired: false }), { status: 200 })
+        );
       }
       if (urlStr.endsWith('/api/v1/pairing/code')) {
-        return Promise.resolve(new Response(JSON.stringify({ ok: true, code: '123456' }), { status: 200 }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, code: '123456' }), { status: 200 })
+        );
       }
       if (urlStr.endsWith('/api/v1/pairing/verify')) {
-        return Promise.resolve(new Response(JSON.stringify({ ok: true, token: 'jwt-paired' }), { status: 200 }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, token: 'jwt-paired' }), { status: 200 })
+        );
       }
       return Promise.reject(new Error('Unexpected fetch'));
     });

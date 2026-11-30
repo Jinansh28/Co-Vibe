@@ -38,7 +38,11 @@ const { providerInstances, MockWebsocketProvider, mockAuthState } = vi.hoisted((
 
   const authState = { accessToken: 'test-jwt-token' as string | undefined };
 
-  return { providerInstances: instances, MockWebsocketProvider: MockProvider, mockAuthState: authState };
+  return {
+    providerInstances: instances,
+    MockWebsocketProvider: MockProvider,
+    mockAuthState: authState,
+  };
 });
 
 vi.mock('y-websocket', () => ({
@@ -81,9 +85,7 @@ describe('useCollaboration WebSocket URL routing', () => {
   it('derives wss:// URL from VITE_API_URL when VITE_WS_URL is unset', () => {
     vi.stubEnv('VITE_API_URL', 'https://co-vibe-api.workers.dev/');
 
-    renderHook(() =>
-      useCollaboration('ws-prod', null, null, { name: 'Dev', color: '#38bdf8' })
-    );
+    renderHook(() => useCollaboration('ws-prod', null, null, { name: 'Dev', color: '#38bdf8' }));
 
     expect(providerInstances).toHaveLength(1);
     expect(providerInstances[0].serverUrl).toBe('wss://co-vibe-api.workers.dev/api/v1/workspaces');
@@ -93,9 +95,7 @@ describe('useCollaboration WebSocket URL routing', () => {
     vi.stubEnv('VITE_API_URL', 'https://co-vibe-api.workers.dev');
     vi.stubEnv('VITE_WS_URL', 'wss://realtime.co-vibe.dev/');
 
-    renderHook(() =>
-      useCollaboration('ws-custom', null, null, { name: 'Dev', color: '#38bdf8' })
-    );
+    renderHook(() => useCollaboration('ws-custom', null, null, { name: 'Dev', color: '#38bdf8' }));
 
     expect(providerInstances).toHaveLength(1);
     expect(providerInstances[0].serverUrl).toBe('wss://realtime.co-vibe.dev/api/v1/workspaces');

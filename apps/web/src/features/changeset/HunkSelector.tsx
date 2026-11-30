@@ -9,7 +9,7 @@ export interface HunkSelectorProps {
 export const HunkSelector: React.FC<HunkSelectorProps> = ({ hunks, selectedHunks, onChange }) => {
   const handleToggle = (hunk: string) => {
     if (selectedHunks.includes(hunk)) {
-      onChange(selectedHunks.filter(h => h !== hunk));
+      onChange(selectedHunks.filter((h) => h !== hunk));
     } else {
       onChange([...selectedHunks, hunk]);
     }
@@ -24,7 +24,7 @@ export const HunkSelector: React.FC<HunkSelectorProps> = ({ hunks, selectedHunks
         <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No hunks found.</div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {hunks.map(hunk => (
+          {hunks.map((hunk) => (
             <label
               key={hunk}
               style={{
@@ -34,7 +34,7 @@ export const HunkSelector: React.FC<HunkSelectorProps> = ({ hunks, selectedHunks
                 fontSize: '12px',
                 color: 'var(--text-secondary)',
                 cursor: 'pointer',
-                userSelect: 'none'
+                userSelect: 'none',
               }}
             >
               <input

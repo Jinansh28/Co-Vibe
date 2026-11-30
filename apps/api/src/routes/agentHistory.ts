@@ -37,10 +37,7 @@ async function authorizeWorkspaceAccess(
   }
 
   if (requireWrite && membership.role === 'viewer') {
-    return c.json(
-      { error: 'Forbidden', message: 'Viewer role cannot modify agent tasks' },
-      403
-    );
+    return c.json({ error: 'Forbidden', message: 'Viewer role cannot modify agent tasks' }, 403);
   }
 
   return null;
@@ -161,7 +158,12 @@ agentHistoryRoutes.post('/agent/tasks/:taskId/conversations', async (c) => {
   }
 
   const service = getAgentHistoryService(c.env);
-  await service.addConversation(taskId, parsed.data.role, parsed.data.content, parsed.data.tool_calls);
+  await service.addConversation(
+    taskId,
+    parsed.data.role,
+    parsed.data.content,
+    parsed.data.tool_calls
+  );
   return c.json({ ok: true }, 201);
 });
 
@@ -200,9 +202,16 @@ agentHistoryRoutes.post('/agent/tasks/:taskId/runs/:runId/changeset', async (c) 
   }
 
   const patch = body?.patch || (body?.diffData ? JSON.stringify(body.diffData) : '');
-  const changedFiles = body?.changedFiles || (body?.diffData?.filePath ? [body.diffData.filePath] : []);
+  const changedFiles =
+    body?.changedFiles || (body?.diffData?.filePath ? [body.diffData.filePath] : []);
   const service = getAgentHistoryService(c.env);
-  const changeSetId = await service.saveChangeSet(taskId, runId, patch, changedFiles, body?.changeSetId);
+  const changeSetId = await service.saveChangeSet(
+    taskId,
+    runId,
+    patch,
+    changedFiles,
+    body?.changeSetId
+  );
   return c.json({ changeSetId }, 201);
 });
 

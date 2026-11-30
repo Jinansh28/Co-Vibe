@@ -6,7 +6,9 @@ import { assertWorkspacePath } from '../src/path-policy.js';
 
 describe('assertWorkspacePath', () => {
   it('throws PATH_NOT_ALLOWED on path traversal outside root', () => {
-    expect(() => assertWorkspacePath('/workspace/root', '../../etc/passwd')).toThrow('PATH_NOT_ALLOWED');
+    expect(() => assertWorkspacePath('/workspace/root', '../../etc/passwd')).toThrow(
+      'PATH_NOT_ALLOWED'
+    );
   });
 
   it('resolves valid relative paths correctly', () => {
@@ -29,7 +31,9 @@ describe('assertWorkspacePath', () => {
   });
 
   it('throws on null bytes', () => {
-    expect(() => assertWorkspacePath('/workspace/root', 'src/app.ts\0')).toThrow('PATH_NOT_ALLOWED');
+    expect(() => assertWorkspacePath('/workspace/root', 'src/app.ts\0')).toThrow(
+      'PATH_NOT_ALLOWED'
+    );
   });
 
   it('allows the root path itself', () => {

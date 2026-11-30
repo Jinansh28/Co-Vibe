@@ -13,7 +13,11 @@ export interface QuickOpenModalProps {
 /**
  * Helper to render highlighted text given matched character index set
  */
-function renderHighlightedParts(text: string, matchedSet: Set<number>, isBold = false): React.ReactNode {
+function renderHighlightedParts(
+  text: string,
+  matchedSet: Set<number>,
+  isBold = false
+): React.ReactNode {
   if (matchedSet.size === 0) {
     return text;
   }
@@ -207,7 +211,9 @@ export const QuickOpenModal: React.FC<QuickOpenModalProps> = ({
   // Keep active item scrolled into view
   useEffect(() => {
     if (listRef.current) {
-      const activeEl = listRef.current.querySelector<HTMLElement>(`[data-index="${selectedIndex}"]`);
+      const activeEl = listRef.current.querySelector<HTMLElement>(
+        `[data-index="${selectedIndex}"]`
+      );
       activeEl?.scrollIntoView?.({ block: 'nearest' });
     }
   }, [selectedIndex]);
@@ -300,7 +306,14 @@ export const QuickOpenModal: React.FC<QuickOpenModalProps> = ({
           }}
         >
           <span style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
               <circle cx="11" cy="11" r="8" />
               <line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>

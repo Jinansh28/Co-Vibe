@@ -72,7 +72,7 @@ describe('TabManager', () => {
         ]),
       },
     };
-    
+
     vi.mocked(monacoReact.useMonaco).mockReturnValue(mockMonaco as any);
 
     // Only main.tsx is open, App.tsx should be disposed
@@ -84,7 +84,7 @@ describe('TabManager', () => {
     } as any);
 
     render(<TabManager />);
-    
+
     expect(mockMonaco.editor.getModels).toHaveBeenCalled();
     expect(mockDisposeApp).toHaveBeenCalledTimes(1);
     expect(mockDisposeMain).not.toHaveBeenCalled();

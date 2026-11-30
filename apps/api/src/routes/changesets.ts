@@ -31,7 +31,10 @@ async function authorizeChangeSetMutation(c: Context<Env>, changeSetId: string) 
 
   if (membership.status === 'invalid_id') {
     return {
-      errorResponse: c.json({ error: 'Bad Request', message: 'Invalid workspace UUID format' }, 400),
+      errorResponse: c.json(
+        { error: 'Bad Request', message: 'Invalid workspace UUID format' },
+        400
+      ),
     };
   }
   if (membership.status === 'not_found') {

@@ -126,7 +126,8 @@ describe('Protocol Envelope Schemas', () => {
       ...payload,
       image: {
         mimeType: 'image/png',
-        base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        base64:
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
       },
     };
     const parsedImage = AgentTaskProgressPayloadSchema.parse(payloadWithImage);
@@ -169,7 +170,7 @@ describe('Protocol Envelope Schemas', () => {
         status: 'ok',
         timestamp: Date.now(),
         version: '0.1.0',
-      }),
+      })
     ).toThrow();
   });
 

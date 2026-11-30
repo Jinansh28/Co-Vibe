@@ -19,9 +19,18 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   const totalCount = diagnostics.length;
-  const errorCount = useMemo(() => diagnostics.filter((d) => d.severity === 'error').length, [diagnostics]);
-  const warningCount = useMemo(() => diagnostics.filter((d) => d.severity === 'warning').length, [diagnostics]);
-  const infoCount = useMemo(() => diagnostics.filter((d) => d.severity === 'info').length, [diagnostics]);
+  const errorCount = useMemo(
+    () => diagnostics.filter((d) => d.severity === 'error').length,
+    [diagnostics]
+  );
+  const warningCount = useMemo(
+    () => diagnostics.filter((d) => d.severity === 'warning').length,
+    [diagnostics]
+  );
+  const infoCount = useMemo(
+    () => diagnostics.filter((d) => d.severity === 'info').length,
+    [diagnostics]
+  );
 
   // Filter diagnostics based on severity and search query
   const filteredDiagnostics = useMemo(() => {
@@ -63,7 +72,9 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
     if (onNavigateToFile) {
       onNavigateToFile(item.filePath, item.startLineNumber, item.startColumn);
     } else {
-      useEditorStore.getState().navigateToPosition(item.filePath, item.startLineNumber, item.startColumn);
+      useEditorStore
+        .getState()
+        .navigateToPosition(item.filePath, item.startLineNumber, item.startColumn);
     }
   };
 
@@ -196,8 +207,12 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
               fontSize: '11px',
               border: 'none',
               cursor: 'pointer',
-              backgroundColor: filterSeverity === 'all' ? 'var(--bg-panel-solid, #21262d)' : 'transparent',
-              color: filterSeverity === 'all' ? 'var(--text-primary, #ffffff)' : 'var(--text-muted, #8b949e)',
+              backgroundColor:
+                filterSeverity === 'all' ? 'var(--bg-panel-solid, #21262d)' : 'transparent',
+              color:
+                filterSeverity === 'all'
+                  ? 'var(--text-primary, #ffffff)'
+                  : 'var(--text-muted, #8b949e)',
               fontWeight: filterSeverity === 'all' ? 600 : 400,
             }}
           >
@@ -212,8 +227,10 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
               fontSize: '11px',
               border: 'none',
               cursor: 'pointer',
-              backgroundColor: filterSeverity === 'error' ? 'rgba(248, 81, 73, 0.15)' : 'transparent',
-              color: filterSeverity === 'error' ? 'var(--error, #f85149)' : 'var(--text-muted, #8b949e)',
+              backgroundColor:
+                filterSeverity === 'error' ? 'rgba(248, 81, 73, 0.15)' : 'transparent',
+              color:
+                filterSeverity === 'error' ? 'var(--error, #f85149)' : 'var(--text-muted, #8b949e)',
               fontWeight: filterSeverity === 'error' ? 600 : 400,
             }}
           >
@@ -228,8 +245,12 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
               fontSize: '11px',
               border: 'none',
               cursor: 'pointer',
-              backgroundColor: filterSeverity === 'warning' ? 'rgba(210, 153, 34, 0.15)' : 'transparent',
-              color: filterSeverity === 'warning' ? 'var(--warning, #d29922)' : 'var(--text-muted, #8b949e)',
+              backgroundColor:
+                filterSeverity === 'warning' ? 'rgba(210, 153, 34, 0.15)' : 'transparent',
+              color:
+                filterSeverity === 'warning'
+                  ? 'var(--warning, #d29922)'
+                  : 'var(--text-muted, #8b949e)',
               fontWeight: filterSeverity === 'warning' ? 600 : 400,
             }}
           >
@@ -245,8 +266,10 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
                 fontSize: '11px',
                 border: 'none',
                 cursor: 'pointer',
-                backgroundColor: filterSeverity === 'info' ? 'rgba(88, 166, 255, 0.15)' : 'transparent',
-                color: filterSeverity === 'info' ? 'var(--info, #58a6ff)' : 'var(--text-muted, #8b949e)',
+                backgroundColor:
+                  filterSeverity === 'info' ? 'rgba(88, 166, 255, 0.15)' : 'transparent',
+                color:
+                  filterSeverity === 'info' ? 'var(--info, #58a6ff)' : 'var(--text-muted, #8b949e)',
                 fontWeight: filterSeverity === 'info' ? 600 : 400,
               }}
             >
@@ -343,7 +366,9 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
                     fontWeight: 600,
                   }}
                 >
-                  <span style={{ fontSize: '10px', color: 'var(--text-muted, #8b949e)', width: '12px' }}>
+                  <span
+                    style={{ fontSize: '10px', color: 'var(--text-muted, #8b949e)', width: '12px' }}
+                  >
                     {isCollapsed ? '▶' : '▼'}
                   </span>
                   <span style={{ color: 'var(--text-primary, #c9d1d9)' }}>{filePath}</span>
@@ -354,9 +379,12 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
                       marginLeft: 'auto',
                     }}
                   >
-                    ({[
+                    (
+                    {[
                       fileErrors > 0 ? `${fileErrors} error${fileErrors > 1 ? 's' : ''}` : null,
-                      fileWarnings > 0 ? `${fileWarnings} warning${fileWarnings > 1 ? 's' : ''}` : null,
+                      fileWarnings > 0
+                        ? `${fileWarnings} warning${fileWarnings > 1 ? 's' : ''}`
+                        : null,
                     ]
                       .filter(Boolean)
                       .join(', ') || `${items.length} items`}
@@ -481,4 +509,3 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
 };
 
 export default ProblemsView;
-

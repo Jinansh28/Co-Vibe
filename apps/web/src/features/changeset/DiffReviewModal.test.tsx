@@ -29,12 +29,7 @@ describe('DiffReviewModal', () => {
   });
 
   it('renders diff review modal with file path and DiffViewer controls', () => {
-    render(
-      <DiffReviewModal
-        diffData={sampleDiff}
-        onClose={vi.fn()}
-      />
-    );
+    render(<DiffReviewModal diffData={sampleDiff} onClose={vi.fn()} />);
 
     expect(screen.getByTestId('diff-review-modal')).toBeTruthy();
     expect(screen.getByText('AI Diff Review')).toBeTruthy();
@@ -45,12 +40,7 @@ describe('DiffReviewModal', () => {
 
   it('closes modal when close button is clicked', () => {
     const onClose = vi.fn();
-    render(
-      <DiffReviewModal
-        diffData={sampleDiff}
-        onClose={onClose}
-      />
-    );
+    render(<DiffReviewModal diffData={sampleDiff} onClose={onClose} />);
 
     fireEvent.click(screen.getByTestId('close-modal-button'));
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -58,12 +48,7 @@ describe('DiffReviewModal', () => {
 
   it('closes modal when Escape key is pressed', () => {
     const onClose = vi.fn();
-    render(
-      <DiffReviewModal
-        diffData={sampleDiff}
-        onClose={onClose}
-      />
-    );
+    render(<DiffReviewModal diffData={sampleDiff} onClose={onClose} />);
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -74,13 +59,7 @@ describe('DiffReviewModal', () => {
     const onClose = vi.fn();
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: true });
 
-    render(
-      <DiffReviewModal
-        diffData={sampleDiff}
-        onClose={onClose}
-        onAccept={onAccept}
-      />
-    );
+    render(<DiffReviewModal diffData={sampleDiff} onClose={onClose} onAccept={onAccept} />);
 
     fireEvent.click(screen.getByTestId('accept-button'));
 
@@ -95,13 +74,7 @@ describe('DiffReviewModal', () => {
     const onClose = vi.fn();
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: true });
 
-    render(
-      <DiffReviewModal
-        diffData={sampleDiff}
-        onClose={onClose}
-        onReject={onReject}
-      />
-    );
+    render(<DiffReviewModal diffData={sampleDiff} onClose={onClose} onReject={onReject} />);
 
     fireEvent.click(screen.getByTestId('reject-button'));
 

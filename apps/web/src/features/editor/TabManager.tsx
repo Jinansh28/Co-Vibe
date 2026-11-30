@@ -17,7 +17,7 @@ export const TabManager: React.FC = () => {
       const path = model.uri.path;
       // path is usually /src/App.tsx, so we remove the leading slash if needed
       const normalizedPath = path.startsWith('/') ? path.substring(1) : path;
-      
+
       if (!openFiles.includes(normalizedPath) && !openFiles.includes(path)) {
         // Only dispose if it's not the active file (just in case of race conditions)
         if (normalizedPath !== activeFilePath && path !== activeFilePath) {
@@ -50,7 +50,7 @@ export const TabManager: React.FC = () => {
         return (
           <div
             key={filePath}
-            data-testid={isActive ? "active-editor-tab" : "editor-tab"}
+            data-testid={isActive ? 'active-editor-tab' : 'editor-tab'}
             onClick={() => setActiveFile(filePath)}
             style={{
               height: '34px',
@@ -67,7 +67,14 @@ export const TabManager: React.FC = () => {
               cursor: 'pointer',
             }}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={isActive ? 'var(--accent)' : 'currentColor'} strokeWidth="2">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={isActive ? 'var(--accent)' : 'currentColor'}
+              strokeWidth="2"
+            >
               <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
               <polyline points="13 2 13 9 20 9" />
             </svg>
@@ -90,7 +97,14 @@ export const TabManager: React.FC = () => {
                 border: 'none',
               }}
             >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
               </svg>

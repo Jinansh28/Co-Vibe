@@ -22,11 +22,7 @@ export interface JwtPayload {
 
 function base64UrlEncode(buffer: Buffer | string): string {
   const buf = typeof buffer === 'string' ? Buffer.from(buffer, 'utf8') : buffer;
-  return buf
-    .toString('base64')
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_');
+  return buf.toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 function base64UrlDecode(str: string): string {
@@ -42,10 +38,7 @@ export function signHs256Jwt(payload: JwtPayload, secret: string): string {
   const encodedHeader = base64UrlEncode(JSON.stringify(header));
   const encodedPayload = base64UrlEncode(JSON.stringify(payload));
   const signatureInput = `${encodedHeader}.${encodedPayload}`;
-  const signature = crypto
-    .createHmac('sha256', secret)
-    .update(signatureInput)
-    .digest();
+  const signature = crypto.createHmac('sha256', secret).update(signatureInput).digest();
   const encodedSignature = base64UrlEncode(signature);
   return `${signatureInput}.${encodedSignature}`;
 }

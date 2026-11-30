@@ -5,7 +5,14 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    ignores: ['**/dist/**', '**/build/**', '**/.vite/**', '**/.wrangler/**', '**/coverage/**', '**/.workspaces/**'],
+    ignores: [
+      '**/dist/**',
+      '**/build/**',
+      '**/.vite/**',
+      '**/.wrangler/**',
+      '**/coverage/**',
+      '**/.workspaces/**',
+    ],
   },
   {
     files: ['**/*.ts', '**/*.tsx'],

@@ -303,29 +303,29 @@ The quality engineering manager monitors basic bug health metrics per release cy
 
 ## 10. CURRENT ACTIVE BUG LOG
 
-| Bug ID    | Title                                                | Severity | Component | Status   | Reported   | Related Task |
-| --------- | ---------------------------------------------------- | -------- | --------- | -------- | ---------- | ------------ |
-| **BUG-001** | `pathPolicy.test.ts` tests hardcode POSIX paths as expected values, failing on Windows | S3 | Security / Testing | **FIXED** | 2026-09-23 | TASK-038 |
-| **BUG-002** | `run_command` / `run_tests` tools use `child_process.exec` (shell form), allowing shell metacharacter injection via args after policy check | S1 | Security / Agent | **FIXED** | 2026-09-23 | TASK-038 |
-| **BUG-003** | WebSocket collaboration room connection fails: JWT algorithm mismatch (HS256 vs ES256) + WS route behind authMiddleware | S1 | Collaboration / WebSocket / Authentication | **FIXED** | 2026-09-23 | TASK-038 |
-| **BUG-004** | Program run button is not working: unwired onRunProject and missing exec API | S2 | Frontend / Runtime | **FIXED** | 2026-09-23 | None |
-| **BUG-005** | Editor code vanishes on refresh: Yjs collaboration binding overwrites document before remote sync | S1 | Collaboration / Frontend | **FIXED** | 2026-09-24 | None |
-| **BUG-006** | Orphan background tasks leaking and causing terminal lag upon project close | S2 | Docker / Runtime | **FIXED** | 2026-09-27 | None |
-| **BUG-007** | Project disappears when returning to dashboard: Projects API fetch missing Authorization header | S2 | Frontend / Authentication | **FIXED** | 2026-09-28 | None |
-| **BUG-008** | Code executes without output when running user scripts via terminal | S2 | Frontend / Runtime | **FIXED** | 2026-09-28 | None |
-| **BUG-009** | Stale closure in `handleMount` saves active file content to previously opened file tab | S1 | Frontend / Editor | **FIXED** | 2026-11-19 | None |
-| **BUG-010** | Missing `synced` and `workspaceId` in `useCollaboration.ts` dependency array leaves editor unbound on page refresh | S1 | Collaboration / Frontend | **FIXED** | 2026-11-19 | None |
-| **BUG-011** | Windows binary execution failure on `./main.exe` in `AppLayout.tsx` | S3 | Frontend / Runtime | **FIXED** | 2026-11-19 | None |
-| **BUG-012** | Workspace playground hangs on load with offline credentials or stopped runtime | S2 | Frontend / Auth | **FIXED** | 2026-11-20 | None |
-| **BUG-013** | Projects not displaying on dashboard when remote tables unmigrated or offline | S2 | Frontend / API Service | **FIXED** | 2026-11-21 | None |
-| **BUG-014** | Hardcoded React template in editor and file deletion state bugs | S2 | Frontend / Runtime Server | **FIXED** | 2026-11-21 | None |
-| **BUG-015** | Agent tool JSON schemas serialized as empty `{ type: 'object', properties: {} }` under `zod@^3.25.76` | S1 | Agent Tools / Model Orchestration | **FIXED** | 2026-11-26 | `packages/agent/tests/toolRegistry.test.ts`, `orchestrator.test.ts` |
-| **BUG-016** | Unvalidated `X-Workspace-Id` path traversal and global `WORKSPACE_ROOT` race in pairing server | S0 | Runtime Server / Agent Tools | **FIXED** | 2026-11-26 | `apps/runtime/tests/pairing.test.ts` |
-| **BUG-017** | Missing symlink escape resolution in `assertWorkspacePath` & uncovered barrel failing `test:coverage` at 75% | S1 | Security Policy / Test Gate | **FIXED** | 2026-11-26 | `packages/security/tests/pathPolicy.test.ts`, `index.test.ts` |
-| **BUG-018** | Runtime HTTP API allows wildcard CORS (`*`) without auth and executes commands on host bypassing `DockerManager`/`ProcessManager` | S0 | Runtime Server / Security | **FIXED** | 2026-11-26 | `TASK-055` (`tests/security/regressions/bug-018-security.test.ts`) |
-| **BUG-019** | Worker `/api/v1/git/*` and `/changesets/*` routes are stubs, `ProjectsPage` drops `repoUrl`, and worktree 3-way patch manager is unwired | S1 | API Worker / Git / Runtime | **FIXED** | 2026-11-27 | `TASK-057` |
-| **BUG-020** | Missing workspace/project membership RBAC checks on `workspaceWs.ts` and `agentHistory.ts`, plus in-memory-only `auditService.ts` | S1 | API Worker / AuthZ / Audit | **FIXED** | — | `TASK-056` |
-| **BUG-021** | `tests/e2e/workspace.spec.ts` (`TASK-040`) contains only commented-out workflow steps and `expect(true).toBe(true)` placeholders | S2 | QA / Playwright E2E | **CONFIRMED** | — | None (`TASK-059`) |
+| Bug ID      | Title                                                                                                                                       | Severity | Component                                  | Status    | Reported   | Related Task                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------ | --------- | ---------- | --------------------------------------------------------------------- |
+| **BUG-001** | `pathPolicy.test.ts` tests hardcode POSIX paths as expected values, failing on Windows                                                      | S3       | Security / Testing                         | **FIXED** | 2026-09-23 | TASK-038                                                              |
+| **BUG-002** | `run_command` / `run_tests` tools use `child_process.exec` (shell form), allowing shell metacharacter injection via args after policy check | S1       | Security / Agent                           | **FIXED** | 2026-09-23 | TASK-038                                                              |
+| **BUG-003** | WebSocket collaboration room connection fails: JWT algorithm mismatch (HS256 vs ES256) + WS route behind authMiddleware                     | S1       | Collaboration / WebSocket / Authentication | **FIXED** | 2026-09-23 | TASK-038                                                              |
+| **BUG-004** | Program run button is not working: unwired onRunProject and missing exec API                                                                | S2       | Frontend / Runtime                         | **FIXED** | 2026-09-23 | None                                                                  |
+| **BUG-005** | Editor code vanishes on refresh: Yjs collaboration binding overwrites document before remote sync                                           | S1       | Collaboration / Frontend                   | **FIXED** | 2026-09-24 | None                                                                  |
+| **BUG-006** | Orphan background tasks leaking and causing terminal lag upon project close                                                                 | S2       | Docker / Runtime                           | **FIXED** | 2026-09-27 | None                                                                  |
+| **BUG-007** | Project disappears when returning to dashboard: Projects API fetch missing Authorization header                                             | S2       | Frontend / Authentication                  | **FIXED** | 2026-09-28 | None                                                                  |
+| **BUG-008** | Code executes without output when running user scripts via terminal                                                                         | S2       | Frontend / Runtime                         | **FIXED** | 2026-09-28 | None                                                                  |
+| **BUG-009** | Stale closure in `handleMount` saves active file content to previously opened file tab                                                      | S1       | Frontend / Editor                          | **FIXED** | 2026-11-19 | None                                                                  |
+| **BUG-010** | Missing `synced` and `workspaceId` in `useCollaboration.ts` dependency array leaves editor unbound on page refresh                          | S1       | Collaboration / Frontend                   | **FIXED** | 2026-11-19 | None                                                                  |
+| **BUG-011** | Windows binary execution failure on `./main.exe` in `AppLayout.tsx`                                                                         | S3       | Frontend / Runtime                         | **FIXED** | 2026-11-19 | None                                                                  |
+| **BUG-012** | Workspace playground hangs on load with offline credentials or stopped runtime                                                              | S2       | Frontend / Auth                            | **FIXED** | 2026-11-20 | None                                                                  |
+| **BUG-013** | Projects not displaying on dashboard when remote tables unmigrated or offline                                                               | S2       | Frontend / API Service                     | **FIXED** | 2026-11-21 | None                                                                  |
+| **BUG-014** | Hardcoded React template in editor and file deletion state bugs                                                                             | S2       | Frontend / Runtime Server                  | **FIXED** | 2026-11-21 | None                                                                  |
+| **BUG-015** | Agent tool JSON schemas serialized as empty `{ type: 'object', properties: {} }` under `zod@^3.25.76`                                       | S1       | Agent Tools / Model Orchestration          | **FIXED** | 2026-11-26 | `packages/agent/tests/toolRegistry.test.ts`, `orchestrator.test.ts`   |
+| **BUG-016** | Unvalidated `X-Workspace-Id` path traversal and global `WORKSPACE_ROOT` race in pairing server                                              | S0       | Runtime Server / Agent Tools               | **FIXED** | 2026-11-26 | `apps/runtime/tests/pairing.test.ts`                                  |
+| **BUG-017** | Missing symlink escape resolution in `assertWorkspacePath` & uncovered barrel failing `test:coverage` at 75%                                | S1       | Security Policy / Test Gate                | **FIXED** | 2026-11-26 | `packages/security/tests/pathPolicy.test.ts`, `index.test.ts`         |
+| **BUG-018** | Runtime HTTP API allows wildcard CORS (`*`) without auth and executes commands on host bypassing `DockerManager`/`ProcessManager`           | S0       | Runtime Server / Security                  | **FIXED** | 2026-11-26 | `TASK-055` (`tests/security/regressions/bug-018-security.test.ts`)    |
+| **BUG-019** | Worker `/api/v1/git/*` and `/changesets/*` routes are stubs, `ProjectsPage` drops `repoUrl`, and worktree 3-way patch manager is unwired    | S1       | API Worker / Git / Runtime                 | **FIXED** | 2026-11-27 | `TASK-057`                                                            |
+| **BUG-020** | Missing workspace/project membership RBAC checks on `workspaceWs.ts` and `agentHistory.ts`, plus in-memory-only `auditService.ts`           | S1       | API Worker / AuthZ / Audit                 | **FIXED** | —          | `TASK-056`                                                            |
+| **BUG-021** | `tests/e2e/workspace.spec.ts` (`TASK-040`) contains only commented-out workflow steps and `expect(true).toBe(true)` placeholders            | S2       | QA / Playwright E2E                        | **FIXED** | 2026-11-30 | `TASK-059` (`tests/e2e/workspace.spec.ts`, `tests/e2e/tsconfig.json`) |
 
 ---
 
@@ -383,7 +383,6 @@ Replaced `child_process.exec` with `child_process.execFile` (no-shell form) for 
 
 `packages/security/tests/commandPolicy.test.ts` â€” existing policy tests cover the allowlist. A dedicated injection regression test should be added for args-with-metacharacters in a future sprint.
 
-
 ---
 
 ## BUG-003 â€” WebSocket collaboration room connection fails due to JWT algorithm mismatch and route placement
@@ -427,8 +426,6 @@ Related Task: TASK-038 (Security Hardening)
 
 All 32 API tests pass: `pnpm --filter @co-vibe/api test` â†’ 6 test files, 32 tests, 0 failures.
 
-
-
 ---
 
 ## BUG-004 — Program run button is not working
@@ -443,6 +440,7 @@ Related Task: None
 ### Summary
 
 The "Run" and "Tests" buttons in the IDE TopBar were visually present but clicking them did nothing. This was caused by two missing pieces:
+
 1. The `TopBar` component exposed `onRunProject` and `onRunTests` props, but its parent `AppLayout` did not implement or pass them.
 2. The local runtime daemon (`pairingServer.ts`) lacked a local HTTP endpoint for executing non-Docker host commands (like `npm run dev`) and streaming their output.
 
@@ -464,7 +462,6 @@ The "Run" and "Tests" buttons in the IDE TopBar were visually present but clicki
 ### Verification
 
 Tested manually by ensuring `pnpm dev:all` passes and that the UI buttons are now wired up and streaming NDJSON chunks properly to the Terminal drawer.
-
 
 ---
 
@@ -547,9 +544,10 @@ When a user created a project, it appeared correctly and opened the workspace. H
 ### Root Cause
 
 `Security` / `Configuration` — Two issues prevented projects from persisting:
+
 1. The frontend `ProjectsPage.tsx` was missing the `Authorization: Bearer <token>` header in its `fetch` calls to `/api/v1/projects`, leading to `401 Unauthorized` responses in production.
 2. In local development, `apps/web/vite.config.ts` lacked a proxy configuration for `/api`. Relative fetches like `/api/v1/projects` hit the Vite dev server on port `5173`, returning `404 Not Found` instead of reaching the Wrangler backend on port `8787`.
-The component caught these failures and incorrectly swallowed them by setting the projects list to an empty array `[]`.
+   The component caught these failures and incorrectly swallowed them by setting the projects list to an empty array `[]`.
 
 ### Fix
 
@@ -813,12 +811,14 @@ Opening a workspace loads real files from the runtime daemon, deleting a file cl
 
 **Status:** **FIXED** (2026-11-26)  
 **Severity:** S1 (High)  
-**Component:** `@co-vibe/agent` (`ToolRegistry`, `AgentOrchestrator`, `RepairLoop`)  
+**Component:** `@co-vibe/agent` (`ToolRegistry`, `AgentOrchestrator`, `RepairLoop`)
 
 ### Root Cause
+
 `ToolRegistry` inspected `(t.schema as any).jsonSchema` while passing tool declarations to `AIProvider.chat()`, which evaluated to `undefined` under `zod@^3.25.76` and caused every tool declaration sent to Gemini/Ollama to fall back to `{ type: 'object', properties: {} }`.
 
 ### Fix & Verification
+
 Added `zodSchemaToJsonSchema()` and `ToolRegistry.toAITools()` in `packages/agent/src/tools/registry.ts`, updated `orchestrator.ts` and `repair.ts` to use `toAITools()`, and added regression tests in `packages/agent/tests/toolRegistry.test.ts` and `packages/agent/tests/orchestrator.test.ts`.
 
 ---
@@ -827,13 +827,15 @@ Added `zodSchemaToJsonSchema()` and `ToolRegistry.toAITools()` in `packages/agen
 
 **Status:** **FIXED** (2026-11-26)  
 **Severity:** S0 (Critical)  
-**Component:** `apps/runtime` (`pairingServer.ts`), `@co-vibe/agent` (`filesystem.ts`, `shell.ts`)  
+**Component:** `apps/runtime` (`pairingServer.ts`), `@co-vibe/agent` (`filesystem.ts`, `shell.ts`)
 
 ### Root Cause
+
 1. `pairingServer.ts` used the `X-Workspace-Id` HTTP header directly in `path.join(WORKSPACES_BASE, workspaceId)` across file, exec, and agent endpoints without validating against `../` or separator injection.
 2. `POST /api/v1/agent/run` mutated global `process.env.WORKSPACE_ROOT` before building tools, creating a race condition across concurrent workspace agent runs.
 
 ### Fix & Verification
+
 Added `InvalidWorkspaceIdError` and strict `^[a-zA-Z0-9_-]{1,64}$` validation returning HTTP `403` in `apps/runtime/src/server/pairingServer.ts`, added per-workspace factories `createFilesystemTools(workspaceRoot)` and `createShellTools(workspaceRoot)` in `packages/agent`, and added a `403` path-traversal regression test in `apps/runtime/tests/pairing.test.ts`.
 
 ---
@@ -842,13 +844,15 @@ Added `InvalidWorkspaceIdError` and strict `^[a-zA-Z0-9_-]{1,64}$` validation re
 
 **Status:** **FIXED** (2026-11-26)  
 **Severity:** S1 (High)  
-**Component:** `@co-vibe/security` (`path-policy.ts`, `index.ts`)  
+**Component:** `@co-vibe/security` (`path-policy.ts`, `index.ts`)
 
 ### Root Cause
+
 1. `assertWorkspacePath()` checked only normalized lexical paths (`path.resolve`) and did not canonicalize on-disk symlinks/directory junctions via `fs.realpathSync` when the workspace root existed on disk.
 2. `packages/security/src/index.ts` had 0% function coverage (never imported directly in security tests), pulling `security` functions coverage to `75%` and failing the `vitest.config.ts` `80%` threshold.
 
 ### Fix & Verification
+
 Added disk `realpathSync` validation when the workspace root exists in `packages/security/src/path-policy.ts`, added a directory symlink/junction escape test in `packages/security/tests/pathPolicy.test.ts`, and added `packages/security/tests/index.test.ts` (bringing `pnpm test:coverage` to `97.28%` Stmts / `100%` Funcs, exit `0`).
 
 ---
@@ -857,12 +861,14 @@ Added disk `realpathSync` validation when the workspace root exists in `packages
 
 **Status:** **FIXED** (2026-11-26 — Resolved in `TASK-055`)  
 **Severity:** S0 (Critical)  
-**Component:** `apps/runtime/src/server/pairingServer.ts`, `DockerManager.ts`, `ProcessManager.ts`, `apps/api/src/index.ts`, `packages/security`, `packages/agent`  
+**Component:** `apps/runtime/src/server/pairingServer.ts`, `DockerManager.ts`, `ProcessManager.ts`, `apps/api/src/index.ts`, `packages/security`, `packages/agent`
 
 ### Description
+
 `pairingServer.ts` responded with `Access-Control-Allow-Origin: *`, performed no bearer token authentication on `/api/v1/files/*`, `/api/v1/exec`, `/api/v1/agent/run`, or `/api/v1/changesets/*`, and spawned allowlisted executables (`bash`, `sh`, `python`, `node`, etc.) directly on the host via `child_process.spawn` rather than routing execution through `DockerManager` and `ProcessManager`.
 
 ### Fix & Regression Test
+
 1. **Runtime Auth & Strict CORS (`apps/runtime/src/server/pairingServer.ts`, `apps/api/src/index.ts`, `apps/web/src/lib/runtimeConfig.ts`):** Required valid bearer JWTs via `tokenManager.verifyRuntimeToken()` (`401` on missing/invalid/expired, `403` on `workspaceId` vs `X-Workspace-Id` mismatch) on protected runtime endpoints, replaced wildcard `*` CORS with configurable origin allowlists (`Vary: Origin`), and updated frontend runtime callers to store/attach runtime bearer tokens and auto-pair on `401`.
 2. **Docker/ProcessManager Sandbox Routing (`DockerManager.ts`, `ProcessManager.ts`, `pairingServer.ts`, `packages/agent/src/tools/shell.ts`):** Enforced `--network=none` (`NetworkDisabled: true`, `HostConfig.NetworkMode: 'none'`), added container exec stdin support (`attachStdin`/`writeStdin`), and routed `/api/v1/exec*` and agent shell tools through injectable `DockerManager` + `ProcessManager` execution with 60s timeout and `StreamBuffer` redaction/throttling (removing host `child_process.spawn` / `execFile`).
 3. **Policy & Redaction Alignment (`packages/security/src/command-policy.ts`, `redactor.ts`):** Removed divergent `EXEC_ALLOWLIST` in `pairingServer.ts`, unified validation on `validateCommandPolicy()` (blocking `sh`/`bash`/`eval` and risky flags like `node -e`, `--eval`, `-p`, `npx -c`, `git -c`), and added `AIza...` and `github_pat_...` redaction patterns.
@@ -874,15 +880,17 @@ Added disk `realpathSync` validation when the workspace root exists in `packages
 
 **Status:** **FIXED** (2026-11-27 — Resolved in `TASK-057`)  
 **Severity:** S1 (High)  
-**Component:** `apps/api/src/routes/git.ts`, `changesets.ts`, `runtimeWs.ts`, `auth.ts`, `apps/web`, `apps/runtime`, `packages/git`, `packages/agent`  
+**Component:** `apps/api/src/routes/git.ts`, `changesets.ts`, `runtimeWs.ts`, `auth.ts`, `apps/web`, `apps/runtime`, `packages/git`, `packages/agent`
 
 ### Description
+
 - `apps/api/src/routes/git.ts` and `changesets.ts` returned static stub responses (`staged: []`, `diff: ''`).
 - `apps/api/src/routes/runtimeWs.ts` only handled `ping`/`pong` and did not bridge Worker RPC commands to connected runtime daemons.
 - `ProjectsPage.tsx` dropped `repoUrl` from `CreateProjectModal.tsx` when creating projects.
 - `@co-vibe/git` (`GitManager`, `GitWorktreeManager`) and `ChangeSetManager` were not wired into `pairingServer.ts`; `/api/v1/changesets/:id/accept` wrote full `modifiedContent` directly and ignored `acceptedHunks`.
 
 ### Fix & Regression Test
+
 1. **Worker-to-Runtime RPC Bridge (`apps/api/src/services/runtimeBridge.ts`, `runtimeWs.ts`, `apps/runtime/src/server/workerClient.ts`, `runtimeRpcHandlers.ts`):** Added typed Zod RPC request/response schemas in `@co-vibe/protocol`, indexed runtime WebSockets by `workspaceId`/`runtimeId` with close/error cleanup and `503`/`504` timeout/offline errors, and wired `WorkerClient.registerRpcHandler` to `GitManager`, `ChangeSetManager`, `TestRunner`, `assertWorkspacePath`, and `redactSecrets`.
 2. **Worker Git, ChangeSets, `repoUrl` & AES-256-GCM GitHub Vault (`apps/api/src/routes/git.ts`, `changesets.ts`, `auth.ts`, `services/githubTokenService.ts`, `projectService.ts`, `agentHistoryService.ts`, `008_github_oauth_tokens.sql`):** Replaced stub Git/ChangeSet routes with workspace/project RBAC, Zod validation, RPC forwarding, `active_branch` persistence, and `409` conflict propagation; persisted safe `repoUrl` into `public.repositories`; encrypted GitHub OAuth tokens via Web Crypto AES-256-GCM (`AUTH-03`) without exposing raw tokens in API payloads.
 3. **Worktree Isolation, Hunk Filtering & Frontend (`pairingServer.ts`, `diffParser.ts`, `changeset.ts`, `ProjectsPage.tsx`, `DiffViewer.tsx`, `DiffReviewModal.tsx`):** Isolated Git-backed agent runs in `GitWorktreeManager` worktrees, wired `TestRunner` for JS test suites, added unified diff hunk extraction/filtering (`filterPatchByHunks`) + `ChangeSetManager.applyChangeSet` (`git apply --3way`), forwarded `repoUrl` from `ProjectsPage`, and rendered real parsed hunks + `409` conflict banners in `DiffViewer`.
@@ -894,15 +902,17 @@ Added disk `realpathSync` validation when the workspace root exists in `packages
 
 **Status:** **FIXED** (2026-11-26 — Resolved in `TASK-056`)  
 **Severity:** S1 (High)  
-**Component:** `apps/api/src/middleware/auth.ts`, `routes/runtimeWs.ts`, `routes/workspaceWs.ts`, `routes/agentHistory.ts`, `services/projectService.ts`, `services/agentHistoryService.ts`, `services/auditService.ts`, `middleware/audit.ts`  
+**Component:** `apps/api/src/middleware/auth.ts`, `routes/runtimeWs.ts`, `routes/workspaceWs.ts`, `routes/agentHistory.ts`, `services/projectService.ts`, `services/agentHistoryService.ts`, `services/auditService.ts`, `middleware/audit.ts`
 
 ### Description
+
 - `auth.ts` and `runtimeWs.ts` fell back to `'dev-secret-key-change-in-prod'` when JWT secrets were unset in non-dev environments.
 - `workspaceWs.ts` validated JWT identity only when Supabase introspection env vars were configured and did not verify workspace/project membership before forwarding upgrades to `WorkspaceRoom`.
 - `agentHistory.ts` did not check workspace/project membership for `wsId` or `taskId` across its routes.
 - `auditService.ts` stored events in an in-memory array rather than persisting to PostgreSQL `public.audit_logs`.
 
 ### Fix & Regression Test
+
 1. **Fail-Closed JWT Secret Resolution (`auth.ts`, `runtimeWs.ts`, `workspaceWs.ts`):** Added `RUNTIME_JWT_SECRET`/`NODE_ENV` bindings and shared `isDevOrTestEnvironment()` + `resolveJwtSecret()` + `verifyAuthToken()` helpers that allow the dev fallback secret only in explicit `development`/`dev`/`test` environments and return `500` otherwise.
 2. **Workspace/Project Membership RBAC (`projectService.ts`, `agentHistoryService.ts`, `workspaceWs.ts`, `agentHistory.ts`):** Added `checkWorkspaceMembership()` to `IProjectService` and `getTaskWorkspaceId()` to `IAgentHistoryService`; enforced identity verification and workspace membership in `workspaceWs.ts` (`401`/`400`/`404`/`403`) prior to WebSocket upgrade/DO forwarding, and enforced membership + non-viewer write checks across all 9 `agentHistory.ts` routes.
 3. **PostgreSQL Audit Persistence (`auditService.ts`, `middleware/audit.ts`):** Implemented `IAuditService` with `SupabaseAuditService` (resolving `users.auth_user_id -> users.id`, UUID-guarding `project_id`/`workspace_id`, and falling back to `InMemoryAuditService` on `PGRST205`) and updated `auditMiddleware` to await `getAuditService(c.env).logEvent(...)` with non-fatal structured error logging.
@@ -912,9 +922,16 @@ Added disk `realpathSync` validation when the workspace root exists in `packages
 
 ## BUG-021 — Placeholder Playwright E2E Spec (`TASK-040`)
 
-**Status:** **CONFIRMED** (Open — Tracked in `TASK-059`)  
+**Status:** **FIXED** (2026-11-30 — Implemented in `TASK-059`; live execution requires running staging/dev services)  
 **Severity:** S2 (Medium)  
-**Component:** `tests/e2e/workspace.spec.ts`  
+**Component:** `tests/e2e/workspace.spec.ts`, `tests/e2e/playwright.config.ts`
 
 ### Description
-All 8 `test.step` blocks in `tests/e2e/workspace.spec.ts` have commented-out assertions ending in `expect(true).toBe(true);`, while `docs/task.md` previously marked `TASK-040` as `DONE`.
+
+All 8 `test.step` blocks in `tests/e2e/workspace.spec.ts` had commented-out assertions ending in `expect(true).toBe(true);`, while `docs/task.md` previously marked `TASK-040` as `DONE`.
+
+### Fix & Verification
+
+1. **Dynamic Target URL (`tests/e2e/playwright.config.ts`):** Updated `use.baseURL` to `process.env.E2E_BASE_URL || 'http://localhost:5173'` so Playwright targets either local dev or staging cleanly.
+2. **Real E2E Assertions (`tests/e2e/workspace.spec.ts`, `tests/e2e/tsconfig.json`):** Replaced all placeholder `expect(true).toBe(true)` steps with executable Playwright assertions matching `apps/web/src/` UI components and test IDs: authentication (`E2E_USER_EMAIL`/`E2E_USER_PASSWORD` or active session), project creation in `ProjectsPage`/`CreateProjectModal`, `TopBar` runtime health/pairing status, `FileTree` file creation + `.monaco-editor` mount, two-context (`browser.newContext()`) concurrent Yjs convergence, and `AgentPanel` timeline + `DiffReviewModal` accept/reject flow.
+3. **Verification:** Verified static typechecking via `pnpm exec tsc -p tests/e2e/tsconfig.json --noEmit` and spec discovery via `pnpm exec playwright test -c tests/e2e/playwright.config.ts --list` (live execution against staging/local services remains gated on provisioned `E2E_BASE_URL` / Supabase / Worker / Runtime services).

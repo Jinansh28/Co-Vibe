@@ -16,7 +16,7 @@ vi.mock('./useEditorStore.js', () => ({
 }));
 
 vi.mock('../../features/auth/useAuth.js', () => ({
-  useAuth: () => ({ user: { email: 'test@example.com' } })
+  useAuth: () => ({ user: { email: 'test@example.com' } }),
 }));
 
 describe('Monaco Editor Configuration (editorConfig)', () => {
@@ -49,12 +49,7 @@ describe('Monaco Editor Configuration (editorConfig)', () => {
 
 describe('MonacoEditor Component Integration', () => {
   it('renders editor container element with default vs-dark styling and loading placeholder', () => {
-    const { container } = render(
-      <MonacoEditor
-        filePath="src/App.tsx"
-        value="const x = 1;"
-      />
-    );
+    const { container } = render(<MonacoEditor filePath="src/App.tsx" value="const x = 1;" />);
 
     const editorContainer = screen.getByTestId('monaco-editor-container');
     expect(editorContainer).toBeDefined();

@@ -4,7 +4,11 @@ import { useNotification } from '../../context/NotificationContext.js';
 interface CreateProjectModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreateProject: (data: { name: string; description?: string; repoUrl?: string }) => Promise<void>;
+  onCreateProject: (data: {
+    name: string;
+    description?: string;
+    repoUrl?: string;
+  }) => Promise<void>;
 }
 
 export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
@@ -216,7 +220,8 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                 marginBottom: '6px',
               }}
             >
-              Import GitHub Repository <span style={{ color: '#64748b', fontWeight: 400 }}>(optional)</span>
+              Import GitHub Repository{' '}
+              <span style={{ color: '#64748b', fontWeight: 400 }}>(optional)</span>
             </label>
             <input
               id="repoUrl"

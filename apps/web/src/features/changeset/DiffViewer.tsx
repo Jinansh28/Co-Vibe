@@ -148,7 +148,9 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
         setErrorMsg(
           errData?.message ||
             errData?.error ||
-            (res.status === 409 ? 'Merge conflict detected. Refresh and resolve manually.' : 'Failed to accept changeset')
+            (res.status === 409
+              ? 'Merge conflict detected. Refresh and resolve manually.'
+              : 'Failed to accept changeset')
         );
       }
     } catch (err) {
@@ -178,7 +180,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
         height: '100%',
         width: '100%',
         backgroundColor: 'var(--bg-app)',
-        color: 'var(--text-primary)'
+        color: 'var(--text-primary)',
       }}
     >
       <div
@@ -188,7 +190,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
           justifyContent: 'space-between',
           padding: '12px 16px',
           borderBottom: '1px solid var(--border-subtle)',
-          backgroundColor: 'var(--bg-panel-solid)'
+          backgroundColor: 'var(--bg-panel-solid)',
         }}
       >
         <h2 style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>{filePath}</h2>
@@ -204,7 +206,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
               borderRadius: 'var(--radius-sm)',
               fontSize: '12px',
               fontWeight: 500,
-              cursor: 'pointer'
+              cursor: 'pointer',
             }}
           >
             Reject ChangeSet
@@ -220,14 +222,14 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
               borderRadius: 'var(--radius-sm)',
               fontSize: '12px',
               fontWeight: 500,
-              cursor: 'pointer'
+              cursor: 'pointer',
             }}
           >
             Accept ChangeSet
           </button>
         </div>
       </div>
-      
+
       {errorMsg && (
         <div
           role="alert"
@@ -251,16 +253,12 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
             minWidth: '200px',
             borderRight: '1px solid var(--border-subtle)',
             backgroundColor: 'var(--bg-panel)',
-            overflowY: 'auto'
+            overflowY: 'auto',
           }}
         >
-          <HunkSelector
-            hunks={hunks}
-            selectedHunks={selectedHunks}
-            onChange={setSelectedHunks}
-          />
+          <HunkSelector hunks={hunks} selectedHunks={selectedHunks} onChange={setSelectedHunks} />
         </div>
-        
+
         <div style={{ flex: 1, position: 'relative' }}>
           <DiffEditor
             original={originalContent}

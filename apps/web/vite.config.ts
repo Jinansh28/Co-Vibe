@@ -15,8 +15,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      'monaco-editor/esm/vs/editor/editor.api.js': 'monaco-editor'
-    }
+      'monaco-editor/esm/vs/editor/editor.api.js': 'monaco-editor',
+    },
   },
   build: {
     chunkSizeWarningLimit: 5000,
@@ -38,10 +38,8 @@ export default defineConfig({
             }
             return 'vendor';
           }
-        }
-      }
-    }
-  }
+        },
+      },
+    },
+  },
 });
-
-

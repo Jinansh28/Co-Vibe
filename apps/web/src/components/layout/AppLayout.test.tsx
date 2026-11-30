@@ -9,7 +9,7 @@ import { useTerminalStore } from '../../features/terminal/useTerminalStore.js';
 import { useFileTreeStore } from '../../features/editor/useFiles.js';
 
 vi.mock('../../features/auth/useAuth.js', () => ({
-  useAuth: () => ({ user: { email: 'test@example.com' } })
+  useAuth: () => ({ user: { email: 'test@example.com' } }),
 }));
 
 describe('AppLayout IDE Shell Grid', () => {
@@ -307,7 +307,9 @@ describe('AppLayout IDE Shell Grid', () => {
       expect(runCall).toBeDefined();
       if (runCall) {
         const body = JSON.parse(runCall[1]?.body as string);
-        expect(body.prompt).toContain("Fix the following TypeScript compiler error in `src/App.tsx` at line 14:");
+        expect(body.prompt).toContain(
+          'Fix the following TypeScript compiler error in `src/App.tsx` at line 14:'
+        );
         expect(body.prompt).toContain("Cannot find name 'foo'. Did you mean 'for'? (ts:2304)");
         expect(body.snippet).toEqual({
           filePath: 'src/App.tsx',
@@ -325,30 +327,32 @@ describe('AppLayout IDE Shell Grid', () => {
     const encoder = new TextEncoder();
     let secondStreamController: ReadableStreamDefaultController<Uint8Array> | null = null;
 
-    const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation((url: any, init?: RequestInit) => {
-      const urlStr = String(url);
-      if (urlStr.endsWith('/api/v1/exec')) {
-        const body = JSON.parse(String(init?.body || '{}'));
-        if (body.cmd === 'node') {
-          const stream = new ReadableStream<Uint8Array>({
-            start(controller) {
-              secondStreamController = controller;
-              controller.enqueue(
-                encoder.encode(
-                  JSON.stringify({
-                    stream: 'system',
-                    executionId: 'exec-node-2',
-                    chunk: 'started node\n',
-                  }) + '\n'
-                )
-              );
-            },
-          });
-          return Promise.resolve(new Response(stream, { status: 200 }));
+    const fetchSpy = vi
+      .spyOn(global, 'fetch')
+      .mockImplementation((url: any, init?: RequestInit) => {
+        const urlStr = String(url);
+        if (urlStr.endsWith('/api/v1/exec')) {
+          const body = JSON.parse(String(init?.body || '{}'));
+          if (body.cmd === 'node') {
+            const stream = new ReadableStream<Uint8Array>({
+              start(controller) {
+                secondStreamController = controller;
+                controller.enqueue(
+                  encoder.encode(
+                    JSON.stringify({
+                      stream: 'system',
+                      executionId: 'exec-node-2',
+                      chunk: 'started node\n',
+                    }) + '\n'
+                  )
+                );
+              },
+            });
+            return Promise.resolve(new Response(stream, { status: 200 }));
+          }
         }
-      }
-      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    });
+        return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      });
 
     // Simulate Tab 1 running a long-lived dev server
     const abort1 = new AbortController();

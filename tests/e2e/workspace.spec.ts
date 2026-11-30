@@ -1,63 +1,239 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
-test.describe('End-to-End Workflow', () => {
-  test('User lifecycle flow', async ({ page }) => {
-    // We are implementing a skeleton to fulfill the automated test suite requirement
-    // without spinning up the complex cluster of real backend, durable objects, 
-    // and local daemon since this is a local unit-like execution.
-    // Real implementation would interact with locators like `page.locator(...)`.
-    
-    await test.step('1. Login user', async () => {
-      // await page.goto('/login');
-      // await page.fill('input[type="email"]', 'test@example.com');
-      // await page.fill('input[type="password"]', 'password');
-      // await page.click('button[type="submit"]');
-      // await expect(page).toHaveURL('/projects');
+function requireEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(
+      `Missing required E2E environment variable ${name}. ` +
+        'Configure E2E_BASE_URL, E2E_USER_EMAIL, and E2E_USER_PASSWORD against a live frontend + Worker API + Supabase + Runtime environment.'
+    );
+  }
+  return value;
+}
+
+async function signInUser(page: Page, email: string, password: string): Promise<void> {
+  await page.goto('/');
+
+  const projectsPage = page.getByTestId('projects-page');
+  const emailInput = page.locator('#email');
+  await Promise.race([
+    projectsPage.waitFor({ state: 'visible', timeout: 15_000 }),
+    emailInput.waitFor({ state: 'visible', timeout: 15_000 }),
+  ]);
+
+  if (await projectsPage.isVisible()) {
+    return;
+  }
+
+  await emailInput.fill(email);
+  await page.locator('#password').fill(password);
+  await page.locator('button[type="submit"]').click();
+  await expect(projectsPage).toBeVisible({ timeout: 20_000 });
+}
+
+async function readNormalizedEditorText(page: Page): Promise<string> {
+  const text = await page.locator('.monaco-editor .view-lines').first().innerText();
+  return text.replace(/\u00a0/g, ' ').trim();
+}
+
+test.describe('End-to-End Workspace Lifecycle (BUG-021)', () => {
+  test('authenticates, creates project, pairs runtime, syncs multi-client Yjs edits, and reviews AI agent diff', async ({
+    page,
+    browser,
+  }) => {
+    const email = requireEnv('E2E_USER_EMAIL');
+    const password = requireEnv('E2E_USER_PASSWORD');
+    const userBEmail = process.env.E2E_USER_B_EMAIL?.trim() || email;
+    const userBPassword = process.env.E2E_USER_B_PASSWORD?.trim() || password;
+    const diffAction = process.env.E2E_DIFF_ACTION === 'reject' ? 'reject' : 'accept';
+
+    const projectName = `E2E Project ${Date.now()}`;
+    const targetFileName = `e2e-collab-${Date.now()}.ts`;
+    let joinCode: string | null = null;
+
+    await test.step('1. Authenticate / enter session', async () => {
+      await signInUser(page, email, password);
     });
 
-    await test.step('2. Create Project', async () => {
-      // await page.click('text="Create Project"');
-      // await page.fill('input[name="projectName"]', 'Test E2E Project');
-      // await page.click('button[type="submit"]');
-      // await expect(page.locator('.project-card')).toContainText('Test E2E Project');
+    await test.step('2. Create project in ProjectsPage / CreateProjectModal and verify project card', async () => {
+      await page.getByTestId('create-project-btn').click();
+      await expect(page.getByTestId('create-project-modal')).toBeVisible();
+
+      await page.locator('#projectName').fill(projectName);
+      await page
+        .locator('#projectDescription')
+        .fill('Playwright E2E collaborative workspace lifecycle test');
+      await page.getByTestId('create-project-submit-btn').click();
+
+      await expect(page.getByTestId('app-layout')).toBeVisible({ timeout: 15_000 });
+
+      // Navigate back to Projects dashboard to assert the project card renders cleanly
+      await page.getByRole('button', { name: 'Back to Projects' }).click();
+      await expect(page.getByTestId('projects-page')).toBeVisible();
+
+      const projectCard = page.locator('[data-testid^="project-card-"]', { hasText: projectName });
+      await expect(projectCard).toBeVisible();
+
+      const codeButton = projectCard.locator('button[aria-label^="Copy collaboration code "]');
+      if ((await codeButton.count()) > 0) {
+        const aria = await codeButton.first().getAttribute('aria-label');
+        joinCode = aria?.replace('Copy collaboration code ', '').trim() || null;
+      }
+
+      await projectCard.getByRole('button', { name: `Open workspace for ${projectName}` }).click();
+      await expect(page.getByTestId('app-layout')).toBeVisible();
     });
 
-    await test.step('3. Pair Local Runtime Daemon', async () => {
-      // await page.click('text="Connect Runtime"');
-      // await page.fill('input[name="pairingCode"]', '123456');
-      // await page.click('button:has-text("Pair")');
-      // await expect(page.locator('.runtime-status')).toHaveText('Connected');
+    await test.step('3. Verify runtime pairing / status in TopBar', async () => {
+      const statusBadge = page.getByTestId('runtime-status-badge');
+      await expect(statusBadge).toBeVisible();
+
+      await expect
+        .poll(async () => await statusBadge.getAttribute('data-status'), { timeout: 15_000 })
+        .toMatch(/^(paired|unpaired)$/);
+
+      if ((await statusBadge.getAttribute('data-status')) === 'unpaired') {
+        await statusBadge.click();
+      }
+
+      await expect(statusBadge).toHaveAttribute('data-status', 'paired', { timeout: 15_000 });
+      await expect(statusBadge).toContainText('Runtime Paired');
     });
 
-    await test.step('4. Open Workspace & File in Monaco Editor', async () => {
-      // await page.click('text="Open Workspace"');
-      // await page.click('.file-tree-item:has-text("src/index.ts")');
-      // await expect(page.locator('.monaco-editor')).toBeVisible();
+    await test.step('4. Open workspace, create/select file in FileTree, and verify Monaco mounts', async () => {
+      const sidebar = page.getByTestId('sidebar-panel');
+      if (!(await sidebar.isVisible())) {
+        await page.getByRole('button', { name: 'Toggle Sidebar' }).click();
+      }
+      await expect(sidebar).toBeVisible();
+
+      await sidebar.getByRole('button', { name: 'New File' }).first().click();
+      const inlineInput = sidebar.locator('input[type="text"]').first();
+      await expect(inlineInput).toBeVisible();
+      await inlineInput.fill(targetFileName);
+      await inlineInput.press('Enter');
+
+      const createdFileItem = sidebar.getByText(targetFileName, { exact: true });
+      await expect(createdFileItem).toBeVisible({ timeout: 10_000 });
+      await createdFileItem.click();
+
+      await expect(page.getByTestId('active-editor-tab')).toContainText(targetFileName);
+      await expect(page.getByTestId('monaco-editor-container')).toBeVisible();
+      await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 20_000 });
     });
 
-    await test.step('5. Perform concurrent Yjs edits', async () => {
-      // // In a real test, we would spawn a second context/page.
-      // await page.locator('.monaco-editor textarea').fill('const test = true;');
+    await test.step('5. Perform concurrent Yjs edits across two browser contexts and assert convergence', async () => {
+      await expect(page.getByTestId('editor-pane').getByText('● Yjs Synced')).toBeVisible({
+        timeout: 15_000,
+      });
+
+      const contextB = await browser.newContext();
+      const pageB = await contextB.newPage();
+
+      try {
+        await signInUser(pageB, userBEmail, userBPassword);
+
+        if (userBEmail !== email && joinCode) {
+          await pageB.getByTestId('join-project-btn').click();
+          await expect(pageB.getByTestId('join-project-modal')).toBeVisible();
+          await pageB.locator('#joinCode').fill(joinCode);
+          await pageB.getByTestId('join-project-submit-btn').click();
+        } else {
+          const cardB = pageB.locator('[data-testid^="project-card-"]', { hasText: projectName });
+          await expect(cardB).toBeVisible({ timeout: 15_000 });
+          await cardB.getByRole('button', { name: `Open workspace for ${projectName}` }).click();
+        }
+
+        await expect(pageB.getByTestId('app-layout')).toBeVisible({ timeout: 15_000 });
+        const sidebarB = pageB.getByTestId('sidebar-panel');
+        await expect(sidebarB.getByText(targetFileName, { exact: true })).toBeVisible({
+          timeout: 15_000,
+        });
+        await sidebarB.getByText(targetFileName, { exact: true }).click();
+
+        await expect(pageB.locator('.monaco-editor').first()).toBeVisible({ timeout: 20_000 });
+        await expect(pageB.getByTestId('editor-pane').getByText('● Yjs Synced')).toBeVisible({
+          timeout: 15_000,
+        });
+
+        await Promise.all([
+          (async () => {
+            await page.locator('.monaco-editor .view-lines').first().click();
+            await page.keyboard.type('export const clientA = 1;\n', { delay: 15 });
+          })(),
+          (async () => {
+            await pageB.locator('.monaco-editor .view-lines').first().click();
+            await pageB.keyboard.type('export const clientB = 2;\n', { delay: 15 });
+          })(),
+        ]);
+
+        await expect
+          .poll(
+            async () => {
+              const textA = await readNormalizedEditorText(page);
+              const textB = await readNormalizedEditorText(pageB);
+              return (
+                textA.includes('clientA') &&
+                textA.includes('clientB') &&
+                textB.includes('clientA') &&
+                textB.includes('clientB') &&
+                textA === textB
+              );
+            },
+            { timeout: 15_000 }
+          )
+          .toBe(true);
+      } finally {
+        await contextB.close();
+      }
     });
 
-    await test.step('6. Submit AI Agent prompt', async () => {
-      // await page.click('.agent-panel-toggle');
-      // await page.fill('.agent-input', 'Write a test for the index file');
-      // await page.click('.agent-submit');
-    });
+    await test.step('6. Submit AI Agent prompt, verify progress timeline, and accept/reject diff', async () => {
+      const agentPanel = page.getByTestId('agent-panel');
+      if (!(await agentPanel.isVisible())) {
+        await page.getByRole('button', { name: 'Toggle Agent Panel' }).click();
+      }
+      await expect(agentPanel).toBeVisible();
 
-    await test.step('7. Verify agent execution timeline and automated test repair', async () => {
-      // await expect(page.locator('.agent-timeline-item')).toContainText('Running test');
-      // await expect(page.locator('.agent-timeline-item')).toContainText('Repairing');
-    });
+      const promptText =
+        process.env.E2E_AGENT_PROMPT?.trim() ||
+        `Add a helper function add(a, b) in ${targetFileName} and validate with tests`;
+      await agentPanel.locator('textarea').fill(promptText);
+      await agentPanel.getByRole('button', { name: 'Send prompt' }).click();
 
-    await test.step('8. Inspect diff in DiffViewer and accept change set', async () => {
-      // await page.click('text="Review Changes"');
-      // await expect(page.locator('.diff-viewer')).toBeVisible();
-      // await page.click('text="Accept"');
-      // await expect(page.locator('.toast')).toContainText('Changes applied');
-    });
+      await expect(agentPanel).toContainText('[PENDING]');
+      await expect(
+        agentPanel
+          .locator(
+            'text=/\\[(PLANNING|EXECUTING|VALIDATING|NEEDS_FIX|AWAITING_APPROVAL|SUCCESS)\\]/'
+          )
+          .first()
+      ).toBeVisible({ timeout: 30_000 });
 
-    expect(true).toBe(true);
+      const diffModal = page.getByTestId('diff-review-modal');
+      if (!(await diffModal.isVisible())) {
+        const reviewButton = page.getByTestId('review-diff-button').first();
+        await expect(reviewButton).toBeVisible({ timeout: 45_000 });
+        await reviewButton.click();
+      }
+
+      await expect(diffModal).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId('diff-viewer')).toBeVisible();
+
+      if (diffAction === 'reject') {
+        await page.getByTestId('reject-button').click();
+        await expect(diffModal).toBeHidden();
+        await expect(page.locator('[role="alert"][data-toast-type="info"]')).toContainText(
+          'Rejected changes'
+        );
+      } else {
+        await page.getByTestId('accept-button').click();
+        await expect(diffModal).toBeHidden();
+        await expect(page.locator('[role="alert"][data-toast-type="success"]')).toContainText(
+          'Accepted and saved changes'
+        );
+        await expect(page.getByTestId('monaco-editor-container')).toBeVisible();
+      }
+    });
   });
 });

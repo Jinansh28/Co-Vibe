@@ -21,7 +21,7 @@ function stringToColor(str: string) {
   }
   let color = '#';
   for (let i = 0; i < 3; i++) {
-    const value = (hash >> (i * 8)) & 0xFF;
+    const value = (hash >> (i * 8)) & 0xff;
     color += ('00' + value.toString(16)).slice(-2);
   }
   return color;
@@ -66,9 +66,9 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
   const language = activeFilePath ? getLanguageFromPath(activeFilePath) : 'plaintext';
 
   const displayLanguage = activeFilePath
-    ? (activeFilePath.endsWith('.tsx') || activeFilePath.endsWith('.jsx')
-        ? 'TypeScript React'
-        : language.charAt(0).toUpperCase() + language.slice(1))
+    ? activeFilePath.endsWith('.tsx') || activeFilePath.endsWith('.jsx')
+      ? 'TypeScript React'
+      : language.charAt(0).toUpperCase() + language.slice(1)
     : '';
 
   const { user, session } = useAuth();
@@ -168,7 +168,13 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
       registerSaveHandler?.(null);
       registerUpdateActiveContent?.(null);
     };
-  }, [performSave, registerSaveHandler, registerGetActiveContent, registerUpdateActiveContent, editorInstance]);
+  }, [
+    performSave,
+    registerSaveHandler,
+    registerGetActiveContent,
+    registerUpdateActiveContent,
+    editorInstance,
+  ]);
 
   // Trigger inline action bubble from Monaco selection or current line
   const triggerInlineAction = useCallback(
@@ -190,17 +196,25 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
       }
 
       if (!selection || selection.isEmpty()) {
-        notificationContext?.showNotification('Please highlight code to trigger AI Code Action', 'info');
+        notificationContext?.showNotification(
+          'Please highlight code to trigger AI Code Action',
+          'info'
+        );
         return;
       }
 
       const selectedText = model.getValueInRange(selection);
       if (!selectedText.trim()) {
-        notificationContext?.showNotification('Please highlight non-empty code to trigger AI Code Action', 'info');
+        notificationContext?.showNotification(
+          'Please highlight non-empty code to trigger AI Code Action',
+          'info'
+        );
         return;
       }
 
-      const pos = ed.getScrolledVisiblePosition ? ed.getScrolledVisiblePosition(selection.getEndPosition()) : null;
+      const pos = ed.getScrolledVisiblePosition
+        ? ed.getScrolledVisiblePosition(selection.getEndPosition())
+        : null;
       const top = pos ? pos.top + (pos.height ?? 20) + 6 : 80;
       const left = pos ? Math.max(16, Math.min(pos.left, 500)) : 40;
 
@@ -282,18 +296,29 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { status?: { branch?: string; modified?: unknown[]; staged?: unknown[]; untracked?: unknown[] } } | null) => {
-        if (!data?.status) return;
-        if (typeof data.status.branch === 'string' && data.status.branch.trim()) {
-          setFetchedBranch(data.status.branch.trim());
-        }
-        const dirty = Boolean(
-          (Array.isArray(data.status.modified) && data.status.modified.length > 0) ||
+      .then(
+        (
+          data: {
+            status?: {
+              branch?: string;
+              modified?: unknown[];
+              staged?: unknown[];
+              untracked?: unknown[];
+            };
+          } | null
+        ) => {
+          if (!data?.status) return;
+          if (typeof data.status.branch === 'string' && data.status.branch.trim()) {
+            setFetchedBranch(data.status.branch.trim());
+          }
+          const dirty = Boolean(
+            (Array.isArray(data.status.modified) && data.status.modified.length > 0) ||
             (Array.isArray(data.status.staged) && data.status.staged.length > 0) ||
             (Array.isArray(data.status.untracked) && data.status.untracked.length > 0)
-        );
-        setFetchedDirty(dirty);
-      })
+          );
+          setFetchedDirty(dirty);
+        }
+      )
       .catch(() => {
         // Ignore offline/unpaired git status fetch errors
       });
@@ -434,9 +459,21 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <span
             data-testid="editor-git-branch"
-            style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-secondary)' }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              color: 'var(--text-secondary)',
+            }}
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
               <line x1="6" y1="3" x2="6" y2="15" />
               <circle cx="18" cy="6" r="3" />
               <circle cx="6" cy="18" r="3" />
@@ -453,7 +490,9 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <span>UTF-8</span>
           <span>{displayLanguage}</span>
-          <span style={{ color: connected ? 'var(--success)' : 'var(--text-muted)', fontWeight: 600 }}>
+          <span
+            style={{ color: connected ? 'var(--success)' : 'var(--text-muted)', fontWeight: 600 }}
+          >
             {connected ? '● Yjs Synced' : '○ Offline'}
           </span>
         </div>

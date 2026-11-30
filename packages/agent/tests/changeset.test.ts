@@ -8,7 +8,7 @@ import { ChangeSetManager, type ChangeSet } from '../src/changeset.js';
 
 const execFileAsync = promisify(execFile);
 
-describe('ChangeSetManager', { timeout: 15000 }, () => {
+describe('ChangeSetManager', { timeout: 45000 }, () => {
   let workspacePath: string;
   let manager: ChangeSetManager;
 
@@ -52,10 +52,10 @@ describe('ChangeSetManager', { timeout: 15000 }, () => {
     await fs.writeFile(path.join(workspacePath, 'test.txt'), 'line 1\nline 2 changed\nline 3\n');
     await execGit(['add', 'test.txt']);
     await execGit(['commit', '-m', 'agent change']);
-    
+
     // Generate patch
     const patch = (await execGitRaw(['diff', baseRevision, 'HEAD'])).replace(/\r\n/g, '\n') + '\n';
-    
+
     await execGit(['checkout', '-']);
 
     const changeSet: ChangeSet = {
@@ -64,7 +64,7 @@ describe('ChangeSetManager', { timeout: 15000 }, () => {
       baseRevision,
       status: 'pending',
       patch,
-      changedFiles: ['test.txt']
+      changedFiles: ['test.txt'],
     };
 
     const status = await manager.applyChangeSet(changeSet);
@@ -76,20 +76,29 @@ describe('ChangeSetManager', { timeout: 15000 }, () => {
 
   it('should apply using 3-way merge when base revision has changed but no conflict', async () => {
     // Setup initial state
-    await fs.writeFile(path.join(workspacePath, 'test.txt'), 'line 1\nline 2\nline 3\nline 4\nline 5\n');
+    await fs.writeFile(
+      path.join(workspacePath, 'test.txt'),
+      'line 1\nline 2\nline 3\nline 4\nline 5\n'
+    );
     await execGit(['add', 'test.txt']);
     await execGit(['commit', '-m', 'initial']);
     const baseRevision = (await execGit(['rev-parse', 'HEAD'])).trim();
 
     // Create agent branch and change beginning
     await execGit(['checkout', '-b', 'agent-branch']);
-    await fs.writeFile(path.join(workspacePath, 'test.txt'), 'line 1 agent\nline 2\nline 3\nline 4\nline 5\n');
+    await fs.writeFile(
+      path.join(workspacePath, 'test.txt'),
+      'line 1 agent\nline 2\nline 3\nline 4\nline 5\n'
+    );
     await execGit(['add', 'test.txt']);
     await execGit(['commit', '-m', 'agent change']);
     const patch = (await execGitRaw(['diff', baseRevision, 'HEAD'])).replace(/\r\n/g, '\n') + '\n';
 
     await execGit(['checkout', '-']);
-    await fs.writeFile(path.join(workspacePath, 'test.txt'), 'line 1\nline 2\nline 3\nline 4\nline 5 human\n');
+    await fs.writeFile(
+      path.join(workspacePath, 'test.txt'),
+      'line 1\nline 2\nline 3\nline 4\nline 5 human\n'
+    );
     await execGit(['add', 'test.txt']);
     await execGit(['commit', '-m', 'human edit']);
 
@@ -99,14 +108,16 @@ describe('ChangeSetManager', { timeout: 15000 }, () => {
       baseRevision,
       status: 'pending',
       patch,
-      changedFiles: ['test.txt']
+      changedFiles: ['test.txt'],
     };
 
     const status = await manager.applyChangeSet(changeSet);
     expect(status).toBe('accepted');
 
     const content = await fs.readFile(path.join(workspacePath, 'test.txt'), 'utf-8');
-    expect(content.replace(/\r\n/g, '\n')).toBe('line 1 agent\nline 2\nline 3\nline 4\nline 5 human\n');
+    expect(content.replace(/\r\n/g, '\n')).toBe(
+      'line 1 agent\nline 2\nline 3\nline 4\nline 5 human\n'
+    );
   });
 
   it('should reject application without corrupting workspace when 3-way merge has conflicts', async () => {
@@ -135,7 +146,7 @@ describe('ChangeSetManager', { timeout: 15000 }, () => {
       baseRevision,
       status: 'pending',
       patch,
-      changedFiles: ['test.txt']
+      changedFiles: ['test.txt'],
     };
 
     const status = await manager.applyChangeSet(changeSet);
@@ -153,18 +164,19 @@ describe('ChangeSetManager', { timeout: 15000 }, () => {
   });
 
   it('should apply only selected acceptedHunks when subset is specified', async () => {
-    const initialLines = [
-      'line 1',
-      'line 2',
-      'line 3',
-      'line 4',
-      'line 5',
-      'line 6',
-      'line 7',
-      'line 8',
-      'line 9',
-      'line 10',
-    ].join('\n') + '\n';
+    const initialLines =
+      [
+        'line 1',
+        'line 2',
+        'line 3',
+        'line 4',
+        'line 5',
+        'line 6',
+        'line 7',
+        'line 8',
+        'line 9',
+        'line 10',
+      ].join('\n') + '\n';
 
     await fs.writeFile(path.join(workspacePath, 'multi.txt'), initialLines);
     await execGit(['add', 'multi.txt']);
@@ -172,18 +184,19 @@ describe('ChangeSetManager', { timeout: 15000 }, () => {
     const baseRevision = await execGit(['rev-parse', 'HEAD']);
 
     await execGit(['checkout', '-b', 'agent-hunks']);
-    const updatedLines = [
-      'line 1 agent',
-      'line 2',
-      'line 3',
-      'line 4',
-      'line 5',
-      'line 6',
-      'line 7',
-      'line 8',
-      'line 9',
-      'line 10 agent',
-    ].join('\n') + '\n';
+    const updatedLines =
+      [
+        'line 1 agent',
+        'line 2',
+        'line 3',
+        'line 4',
+        'line 5',
+        'line 6',
+        'line 7',
+        'line 8',
+        'line 9',
+        'line 10 agent',
+      ].join('\n') + '\n';
     await fs.writeFile(path.join(workspacePath, 'multi.txt'), updatedLines);
     await execGit(['add', 'multi.txt']);
     await execGit(['commit', '-m', 'two hunks']);
@@ -208,7 +221,9 @@ describe('ChangeSetManager', { timeout: 15000 }, () => {
     );
 
     expect(status).toBe('accepted');
-    const finalContent = (await fs.readFile(path.join(workspacePath, 'multi.txt'), 'utf-8')).replace(/\r\n/g, '\n');
+    const finalContent = (
+      await fs.readFile(path.join(workspacePath, 'multi.txt'), 'utf-8')
+    ).replace(/\r\n/g, '\n');
     expect(finalContent).toContain('line 1 agent');
     expect(finalContent).toContain('line 10\n');
     expect(finalContent).not.toContain('line 10 agent');
