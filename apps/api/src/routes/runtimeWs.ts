@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { verify } from 'hono/jwt';
+import { RuntimeGrantSchema, type RuntimeGrant } from '@co-vibe/protocol';
 import { resolveJwtSecret, type Env } from '../middleware/auth.js';
 import { runtimeBridge } from '../services/runtimeBridge.js';
 
@@ -47,9 +48,9 @@ runtimeWsRoutes.get('/', async (c) => {
     );
   }
 
-  let payload: any;
+  let payload: RuntimeGrant;
   try {
-    payload = await verify(token, secretResolution.secret, 'HS256');
+    payload = RuntimeGrantSchema.parse(await verify(token, secretResolution.secret, 'HS256'));
   } catch (_err) {
     return c.json(
       {
@@ -62,25 +63,30 @@ runtimeWsRoutes.get('/', async (c) => {
 
   const isWsUpgrade = c.req.header('Upgrade') === 'websocket';
 
-  if (isWsUpgrade && typeof (globalThis as any).WebSocketPair !== 'undefined') {
-    const webSocketPair = new (globalThis as any).WebSocketPair();
-    const [client, server] = Object.values(webSocketPair) as [any, any];
+  if (isWsUpgrade && typeof WebSocketPair !== 'undefined') {
+    const [client, server] = Object.values(new WebSocketPair());
 
     server.accept();
 
     const cleanup = runtimeBridge.registerConnection({
-      runtimeId: String(payload.sub || 'runtime'),
-      workspaceId: typeof payload.workspaceId === 'string' ? payload.workspaceId : undefined,
+      runtimeId: payload.sub,
+      workspaceId: payload.workspaceId,
+      expiresAt: payload.exp * 1000,
       socket: server,
     });
 
-    server.addEventListener('message', (event: any) => {
+    server.addEventListener('message', (event) => {
       try {
+        if (Date.now() >= payload.exp * 1000) {
+          cleanup();
+          server.close(1008, 'Runtime pairing expired');
+          return;
+        }
         const rawData =
           typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data);
-        const msg = JSON.parse(rawData);
+        const msg: { type?: unknown; id?: unknown } | null = JSON.parse(rawData);
 
-        if (msg.type === 'ping') {
+        if (msg?.type === 'ping') {
           server.send(
             JSON.stringify({
               type: 'pong',
@@ -91,7 +97,7 @@ runtimeWsRoutes.get('/', async (c) => {
           return;
         }
 
-        runtimeBridge.handleIncomingMessage(msg);
+        runtimeBridge.handleIncomingMessage(server, msg);
       } catch (_err) {
         // Non-JSON or invalid payload
       }
@@ -103,7 +109,7 @@ runtimeWsRoutes.get('/', async (c) => {
     return new Response(null, {
       status: 101,
       webSocket: client,
-    } as any);
+    });
   }
 
   return c.json({

@@ -17,6 +17,7 @@ export interface StagingCheckResult {
 
 export interface StagingVerificationDeps {
   fetchFn?: typeof fetch;
+  displayPairingCode?: (code: string) => void;
   createWebSocket?: (url: string) => {
     addEventListener: (event: string, listener: (ev?: any) => void) => void;
     close: () => void;
@@ -191,38 +192,67 @@ export async function runStagingVerification(
   }
 
   // RT-01: Runtime 6-digit pairing handshake
-  if (config.runtimeUrl) {
+  if (
+    config.runtimeUrl &&
+    config.stagingToken &&
+    config.stagingWorkspaceId &&
+    deps.displayPairingCode
+  ) {
     const rtBase = normalizeBaseUrl(config.runtimeUrl);
     try {
-      const codeRes = await fetchFn(`${rtBase}/api/v1/pairing/code`);
-      const codeBody = (await codeRes.json()) as { ok?: boolean; code?: string };
-      if (!codeRes.ok || !codeBody.ok || !codeBody.code || !/^\d{6}$/.test(codeBody.code)) {
-        results.push({
-          id: 'RT-01',
-          status: 'failed',
-          detail: `Invalid pairing code response (${codeRes.status})`,
-        });
-      } else {
-        const verifyRes = await fetchFn(`${rtBase}/api/v1/pairing/verify`, {
+      const status = await fetchFn(`${rtBase}/api/v1/pairing/status`);
+      if (!status.ok) throw new Error(`Runtime status failed (${status.status})`);
+      const { runtimeId, publicKey } = (await status.json()) as {
+        runtimeId?: string;
+        publicKey?: string;
+      };
+      const workspaceId = config.stagingWorkspaceId;
+      const challenge = await fetchFn(
+        `${apiBase}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/runtime/pairing`,
+        {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: codeBody.code }),
-        });
-        const verifyBody = (await verifyRes.json()) as { ok?: boolean; token?: string };
-        if (verifyRes.ok && verifyBody.ok && verifyBody.token) {
-          results.push({
-            id: 'RT-01',
-            status: 'passed',
-            detail: 'Runtime 6-digit pairing code verified and exchanged for JWT token',
-          });
-        } else {
-          results.push({
-            id: 'RT-01',
-            status: 'failed',
-            detail: `Pairing verification failed (${verifyRes.status})`,
-          });
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${config.stagingToken}`,
+          },
+          body: JSON.stringify({ runtimeId, publicKey }),
         }
+      );
+      if (!challenge.ok) throw new Error(`Pairing challenge failed (${challenge.status})`);
+      const body = (await challenge.json()) as {
+        workspaceId?: string;
+        challengeId?: string;
+        code?: string;
+      };
+      if (
+        body.workspaceId !== workspaceId ||
+        !body.challengeId ||
+        !body.code ||
+        !/^\d{6}$/.test(body.code)
+      ) {
+        throw new Error('Invalid pairing challenge');
       }
+      deps.displayPairingCode(body.code);
+      const verified = await fetchFn(`${rtBase}/api/v1/pairing/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: body.challengeId, workspaceId }),
+        signal: AbortSignal.timeout(5 * 60 * 1000),
+      });
+      if (!verified.ok) throw new Error(`Pairing approval failed (${verified.status})`);
+      const verifiedBody = (await verified.json()) as { ok?: boolean; token?: string };
+      if (!verifiedBody.ok || !verifiedBody.token) throw new Error('Missing local runtime grant');
+      const scopedStatus = await fetchFn(`${rtBase}/api/v1/pairing/status`, {
+        headers: { Authorization: `Bearer ${verifiedBody.token}`, 'X-Workspace-Id': workspaceId },
+      });
+      const scopedBody = (await scopedStatus.json()) as { paired?: boolean };
+      if (!scopedStatus.ok || !scopedBody.paired)
+        throw new Error('Workspace-scoped pairing status failed');
+      results.push({
+        id: 'RT-01',
+        status: 'passed',
+        detail: 'Operator approved a workspace-scoped runtime grant',
+      });
     } catch (err) {
       results.push({
         id: 'RT-01',
@@ -234,7 +264,8 @@ export async function runStagingVerification(
     results.push({
       id: 'RT-01',
       status: 'skipped',
-      detail: 'Requires RUNTIME_URL (e.g. http://127.0.0.1:7890)',
+      detail:
+        'Requires RUNTIME_URL, STAGING_TOKEN, STAGING_WORKSPACE_ID and an interactive terminal',
     });
   }
 
@@ -242,14 +273,22 @@ export async function runStagingVerification(
 }
 
 async function main() {
-  const results = await runStagingVerification({
-    stagingApiUrl: process.env.STAGING_API_URL,
-    stagingToken: process.env.STAGING_TOKEN,
-    stagingNonMemberToken: process.env.STAGING_NON_MEMBER_TOKEN,
-    stagingProjectId: process.env.STAGING_PROJECT_ID,
-    stagingWorkspaceId: process.env.STAGING_WORKSPACE_ID,
-    runtimeUrl: process.env.RUNTIME_URL,
-  });
+  const results = await runStagingVerification(
+    {
+      stagingApiUrl: process.env.STAGING_API_URL,
+      stagingToken: process.env.STAGING_TOKEN,
+      stagingNonMemberToken: process.env.STAGING_NON_MEMBER_TOKEN,
+      stagingProjectId: process.env.STAGING_PROJECT_ID,
+      stagingWorkspaceId: process.env.STAGING_WORKSPACE_ID,
+      runtimeUrl: process.env.RUNTIME_URL,
+    },
+    {
+      displayPairingCode: process.stdout.isTTY
+        ? (code) =>
+            process.stdout.write(`Enter ${code} in the runtime terminal to approve RT-01.\n`)
+        : undefined,
+    }
+  );
 
   for (const r of results) {
     console.log(`[${r.status.toUpperCase()}] ${r.id}: ${r.detail}`);

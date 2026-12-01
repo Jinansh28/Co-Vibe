@@ -40,7 +40,7 @@ export function useCollaboration(
       `${wsUrl}/api/v1/workspaces`,
       `${workspaceId}/room${tokenQuery}`,
       doc,
-      { connect: true }
+      { connect: true, disableBc: true }
     );
     providerRef.current = provider;
 

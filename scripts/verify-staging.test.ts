@@ -7,7 +7,8 @@ describe('Staging Acceptance Verification Script (CF-01, CF-02, AUTH-01, AUTH-02
   });
 
   it('passes CF-01, AUTH-01, AUTH-02, CF-02, and RT-01 against compliant staging endpoints', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const displayPairingCode = vi.fn();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/health')) {
         return new Response(JSON.stringify({ service: 'api-worker', status: 'ok' }), {
@@ -21,11 +22,20 @@ describe('Staging Acceptance Verification Script (CF-01, CF-02, AUTH-01, AUTH-02
       if (url.includes('/api/v1/projects/proj-1')) {
         return new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 });
       }
-      if (url.endsWith('/api/v1/pairing/code')) {
-        return new Response(JSON.stringify({ ok: true, code: '654321' }), { status: 200 });
+      if (url.endsWith('/api/v1/pairing/status')) {
+        return Response.json({
+          runtimeId: 'rt-1',
+          publicKey: 'test-key',
+          paired: new Headers(init?.headers).get('X-Workspace-Id') === 'ws-1',
+        });
+      }
+      if (url.endsWith('/api/v1/workspaces/ws-1/runtime/pairing')) {
+        expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer member-token');
+        return Response.json({ workspaceId: 'ws-1', challengeId: 'challenge', code: '654321' });
       }
       if (url.endsWith('/api/v1/pairing/verify')) {
-        return new Response(JSON.stringify({ ok: true, token: 'rt-jwt-token' }), { status: 200 });
+        expect(init?.body).toBe(JSON.stringify({ challengeId: 'challenge', workspaceId: 'ws-1' }));
+        return Response.json({ ok: true, token: 'local-grant' });
       }
       return new Response('Not Found', { status: 404 });
     });
@@ -56,11 +66,12 @@ describe('Staging Acceptance Verification Script (CF-01, CF-02, AUTH-01, AUTH-02
         stagingWorkspaceId: 'ws-1',
         runtimeUrl: 'http://127.0.0.1:7890',
       },
-      { fetchFn: fetchMock as unknown as typeof fetch, createWebSocket }
+      { fetchFn: fetchMock as unknown as typeof fetch, createWebSocket, displayPairingCode }
     );
 
     expect(results).toHaveLength(5);
     expect(results.every((r) => r.status === 'passed')).toBe(true);
+    expect(displayPairingCode).toHaveBeenCalledWith('654321');
   });
 
   it('reports failed status when CF-01, AUTH-01, AUTH-02, CF-02, or RT-01 fail', async () => {
@@ -75,7 +86,7 @@ describe('Staging Acceptance Verification Script (CF-01, CF-02, AUTH-01, AUTH-02
       if (url.includes('/api/v1/projects/proj-1')) {
         return new Response('OK', { status: 200 });
       }
-      if (url.endsWith('/api/v1/pairing/code')) {
+      if (url.endsWith('/api/v1/pairing/status')) {
         return new Response(JSON.stringify({ ok: false }), { status: 500 });
       }
       return new Response('Not Found', { status: 404 });
@@ -107,7 +118,11 @@ describe('Staging Acceptance Verification Script (CF-01, CF-02, AUTH-01, AUTH-02
         stagingWorkspaceId: 'ws-1',
         runtimeUrl: 'http://127.0.0.1:7890',
       },
-      { fetchFn: fetchMock as unknown as typeof fetch, createWebSocket }
+      {
+        fetchFn: fetchMock as unknown as typeof fetch,
+        createWebSocket,
+        displayPairingCode: vi.fn(),
+      }
     );
 
     expect(results).toHaveLength(5);

@@ -7,7 +7,6 @@ import {
 export interface RuntimeSocketLike {
   send(data: string): void;
   close?: (code?: number, reason?: string) => void;
-  addEventListener?: (event: string, listener: (ev: any) => void) => void;
 }
 
 export class RuntimeOfflineError extends Error {
@@ -44,8 +43,13 @@ export class RuntimeRpcRemoteError extends Error {
 
 interface ConnectionRecord {
   runtimeId: string;
-  workspaceId?: string;
+  workspaceId: string;
+  expiresAt: number;
   socket: RuntimeSocketLike;
+}
+
+interface ActiveConnection extends ConnectionRecord {
+  cleanup: () => void;
 }
 
 interface PendingRpc {
@@ -57,30 +61,13 @@ interface PendingRpc {
 }
 
 class RuntimeBridge {
-  private byWorkspace = new Map<string, ConnectionRecord>();
-  private byRuntimeId = new Map<string, ConnectionRecord>();
+  private byWorkspace = new Map<string, ActiveConnection>();
   private pending = new Map<string, PendingRpc>();
 
   public registerConnection(record: ConnectionRecord): () => void {
-    this.byRuntimeId.set(record.runtimeId, record);
-    if (record.workspaceId) {
-      this.byWorkspace.set(record.workspaceId, record);
-    }
-
-    let cleaned = false;
-    return () => {
-      if (cleaned) return;
-      cleaned = true;
-
-      const activeByRuntime = this.byRuntimeId.get(record.runtimeId);
-      if (activeByRuntime?.socket === record.socket) {
-        this.byRuntimeId.delete(record.runtimeId);
-      }
-      if (record.workspaceId) {
-        const activeByWs = this.byWorkspace.get(record.workspaceId);
-        if (activeByWs?.socket === record.socket) {
-          this.byWorkspace.delete(record.workspaceId);
-        }
+    const cleanup = () => {
+      if (this.byWorkspace.get(record.workspaceId)?.socket === record.socket) {
+        this.byWorkspace.delete(record.workspaceId);
       }
 
       for (const [reqId, entry] of this.pending.entries()) {
@@ -91,21 +78,33 @@ class RuntimeBridge {
         }
       }
     };
+    const previous = this.byWorkspace.get(record.workspaceId);
+    if (previous) {
+      previous.cleanup();
+      try {
+        previous.socket.close?.(1008, 'Runtime connection replaced');
+      } catch {
+        // The old socket may already be closed.
+      }
+    }
+    this.byWorkspace.set(record.workspaceId, { ...record, cleanup });
+    return cleanup;
   }
 
-  public getConnection(workspaceId: string): ConnectionRecord | undefined {
-    return this.byWorkspace.get(workspaceId);
-  }
-
-  public getConnectionByRuntimeId(runtimeId: string): ConnectionRecord | undefined {
-    return this.byRuntimeId.get(runtimeId);
+  private getConnection(workspaceId: string): ActiveConnection | undefined {
+    const connection = this.byWorkspace.get(workspaceId);
+    if (connection && connection.expiresAt <= Date.now()) {
+      connection.cleanup();
+      return undefined;
+    }
+    return connection;
   }
 
   public hasConnection(workspaceId: string): boolean {
-    return this.byWorkspace.has(workspaceId);
+    return Boolean(this.getConnection(workspaceId));
   }
 
-  public handleIncomingMessage(raw: unknown): boolean {
+  public handleIncomingMessage(sender: RuntimeSocketLike, raw: unknown): boolean {
     let msg: unknown = raw;
     if (typeof raw === 'string') {
       try {
@@ -121,8 +120,12 @@ class RuntimeBridge {
     }
 
     const pendingEntry = this.pending.get(parsed.data.requestId);
-    if (!pendingEntry) {
-      return true;
+    if (
+      !pendingEntry ||
+      pendingEntry.socket !== sender ||
+      this.getConnection(pendingEntry.workspaceId)?.socket !== sender
+    ) {
+      return false;
     }
 
     clearTimeout(pendingEntry.timer);
@@ -149,7 +152,7 @@ class RuntimeBridge {
     params: Record<string, unknown> = {},
     timeoutMs = 15000
   ): Promise<TResult> {
-    const conn = this.byWorkspace.get(workspaceId);
+    const conn = this.getConnection(workspaceId);
     if (!conn) {
       return Promise.reject(new RuntimeOfflineError(workspaceId));
     }
@@ -183,11 +186,12 @@ class RuntimeBridge {
 
       try {
         conn.socket.send(JSON.stringify(request));
-      } catch {
-        clearTimeout(timer);
-        this.pending.delete(requestId);
-        this.byWorkspace.delete(workspaceId);
-        reject(new RuntimeOfflineError(workspaceId));
+      } catch (error) {
+        console.error('[runtime] RPC send failed', {
+          workspaceId,
+          error: error instanceof Error ? error.message : 'Unknown WebSocket error',
+        });
+        conn.cleanup();
       }
     });
   }
@@ -199,7 +203,6 @@ class RuntimeBridge {
     }
     this.pending.clear();
     this.byWorkspace.clear();
-    this.byRuntimeId.clear();
   }
 }
 

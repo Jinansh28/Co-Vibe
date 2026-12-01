@@ -63,6 +63,7 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
 
   it('initializes in disconnected state', () => {
     const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
       workerUrl: 'ws://localhost:8787/ws/runtime',
       token: 'test-runtime-token-123',
       webSocketCtor: MockWebSocket as any,
@@ -71,9 +72,47 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
     expect(client.getState()).toBe('disconnected');
   });
 
+  it('checks RPC workspace scope and drops an old response after reconnect', async () => {
+    const client = new WorkerClient({
+      workerUrl: 'ws://localhost:8787/ws/runtime',
+      token: 'runtime-grant',
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
+      webSocketCtor: MockWebSocket as unknown as typeof WebSocket,
+    });
+    let complete!: (value: string) => void;
+    const handler = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          complete = resolve;
+        })
+    );
+    client.registerRpcHandler('git.status', handler);
+    client.connect();
+    await vi.advanceTimersByTimeAsync(20);
+    const originalSocket = MockWebSocket.instances[0];
+    const request = { type: 'rpc.request', requestId: 'req', method: 'git.status', params: {} };
+    originalSocket.simulateMessage({ ...request, workspaceId: 'other-workspace' });
+    expect(handler).not.toHaveBeenCalled();
+    expect(JSON.parse(originalSocket.sentMessages[0])).toMatchObject({
+      ok: false,
+      error: { code: 'WORKSPACE_MISMATCH' },
+    });
+
+    originalSocket.simulateMessage({ ...request, workspaceId: 'ws-123' });
+    expect(handler).toHaveBeenCalledOnce();
+    originalSocket.close();
+    await vi.advanceTimersByTimeAsync(1020);
+    const replacement = MockWebSocket.instances[1];
+    complete('old result');
+    await Promise.resolve();
+    expect(replacement.sentMessages).toHaveLength(0);
+    client.disconnect();
+  });
+
   it('attaches token to URL parameter and transitions through connecting to connected state', async () => {
     const stateChanges: ConnectionState[] = [];
     const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
       workerUrl: 'ws://localhost:8787/ws/runtime',
       token: 'test-runtime-token-123',
       webSocketCtor: MockWebSocket as any,
@@ -99,6 +138,7 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
   it('supports token provider function', async () => {
     const tokenFn = vi.fn().mockReturnValue('dynamic-token-456');
     const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
       workerUrl: 'wss://worker.dev/ws/runtime',
       token: tokenFn,
       webSocketCtor: MockWebSocket as any,
@@ -114,6 +154,7 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
 
   it('sends heartbeat ping message periodically when connected', async () => {
     const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
       workerUrl: 'ws://localhost:8787/ws/runtime',
       token: 'token-abc',
       heartbeatIntervalMs: 1000,
@@ -144,6 +185,7 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
   it('sends and receives custom JSON messages', async () => {
     const receivedMessages: any[] = [];
     const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
       workerUrl: 'ws://localhost:8787/ws/runtime',
       token: 'token-abc',
       webSocketCtor: MockWebSocket as any,
@@ -169,6 +211,7 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
 
   it('calculates backoff delay correctly (1s -> 2s -> 5s)', () => {
     const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
       workerUrl: 'ws://localhost:8787/ws/runtime',
       token: 'token-abc',
       reconnectBackoffMs: [1000, 2000, 5000],
@@ -181,6 +224,7 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
   it('automatically reconnects with backoff on disconnect without duplicate sockets', async () => {
     const stateChanges: ConnectionState[] = [];
     const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
       workerUrl: 'ws://localhost:8787/ws/runtime',
       token: 'token-abc',
       reconnectBackoffMs: [1000, 2000, 5000],
@@ -217,6 +261,7 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
 
   it('stops reconnection timers when manually disconnected', async () => {
     const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
       workerUrl: 'ws://localhost:8787/ws/runtime',
       token: 'token-abc',
       reconnectBackoffMs: [1000, 2000, 5000],
@@ -241,6 +286,7 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
 
   it('throws error when trying to send on disconnected socket', () => {
     const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
       workerUrl: 'ws://localhost:8787/ws/runtime',
       token: 'token-abc',
       webSocketCtor: MockWebSocket as any,
@@ -253,6 +299,7 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
 
   it('dispatches rpc.request messages to registered handlers, emits correlated rpc.response, and redacts secrets on error', async () => {
     const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
       workerUrl: 'ws://localhost:8787/ws/runtime',
       token: 'token-abc',
       webSocketCtor: MockWebSocket as any,
@@ -355,6 +402,7 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
       const processManager = new ProcessManager(dockerManager);
 
       const client = new WorkerClient({
+        grant: { workspaceId: 'ws-real', exp: Math.floor(Date.now() / 1000) + 3600 },
         workerUrl: 'ws://localhost:8787/ws/runtime',
         token: 'token-abc',
         webSocketCtor: MockWebSocket as any,

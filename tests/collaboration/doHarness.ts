@@ -3,11 +3,14 @@ import * as syncProtocol from 'y-protocols/sync.js';
 import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
 import { WorkspaceRoom } from '../../apps/api/src/durable-objects/WorkspaceRoom.js';
+import { WORKSPACE_ROLE_HEADER } from '../../apps/api/src/routes/workspaceWs.js';
 
 export interface HarnessSocket {
   readyState: number;
   send: (data: ArrayBuffer | Uint8Array | string) => void;
   close: (code?: number, reason?: string) => void;
+  serializeAttachment?: (value: unknown) => void;
+  deserializeAttachment?: () => unknown;
 }
 
 export interface RoomHarnessOptions {
@@ -108,6 +111,7 @@ export class WorkspaceRoomHarness {
     let serverWs!: HarnessSocket;
     let clientWs!: HarnessSocket;
     let disconnected = false;
+    let attachment: unknown;
 
     const deliverToClient = (payload: ArrayBuffer | Uint8Array | string) => {
       if (disconnected || typeof payload === 'string') return;
@@ -152,6 +156,10 @@ export class WorkspaceRoomHarness {
           close: () => {
             serverWs.readyState = 3;
           },
+          serializeAttachment: (value) => {
+            attachment = value;
+          },
+          deserializeAttachment: () => attachment,
         };
         this[0] = clientWs;
         this[1] = serverWs;
@@ -175,7 +183,7 @@ export class WorkspaceRoomHarness {
     try {
       const res = await this.room.fetch(
         new Request('https://api.test/api/v1/workspaces/ws-harness/room', {
-          headers: { Upgrade: 'websocket' },
+          headers: { Upgrade: 'websocket', [WORKSPACE_ROLE_HEADER]: 'editor' },
         })
       );
       if (res.status !== 101) {

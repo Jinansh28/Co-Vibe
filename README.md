@@ -114,13 +114,17 @@ _(Ensure you have configured `DATABASE_URL` in `.env` or your environment first)
 
 ### Development
 
-To run all applications concurrently (Web UI, API Worker, Local Runtime):
+Start each service in a separate terminal so the runtime can read pairing approval:
 
 ```bash
-pnpm dev:all
+pnpm dev:api
+pnpm --filter @co-vibe/web dev
+pnpm --filter @co-vibe/runtime exec tsx src/index.ts
 ```
 
-_Note: You can run `pnpm dev` to run everything except the API, and run the API separately using `pnpm dev:api`._
+Set `RUNTIME_SERVER_URL` to the same Worker used by the web app. It defaults to `http://localhost:8787` for local development. Configure `RUNTIME_JWT_SECRET` on the Worker only, with a value distinct from `SUPABASE_JWT_SECRET`.
+
+Open a workspace as an owner or editor, select **Runtime Unpaired**, and enter the six-digit code from the browser in the runtime terminal. The code expires after five minutes and can be redeemed once. Existing users must pair again. Grants are kept in browser page memory and expire within 24 hours. Pair again after a browser reload, account change, runtime restart, or grant expiry.
 
 ### Testing & Validation
 
@@ -134,9 +138,10 @@ pnpm test:coverage
 **End-to-End Tests:**
 
 ```bash
-pnpm test:e2e
+pnpm test:e2e --headed
 ```
 
+Approve each browser context's runtime pairing in the local terminal during the workspace E2E.
 **Code Quality:**
 
 ```bash

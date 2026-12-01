@@ -788,3 +788,13 @@ The MVP release candidate is approved for public deployment ONLY when all of the
 3. **E2E Scenario Passing:** Playwright automated end-to-end test completes full user lifecycle without failure.
 4. **CRDT Convergence SLA Verified:** Automated benchmark confirms sub-300ms CRDT state vector convergence across 5 concurrent simulated browser sessions.
 5. **No Memory Leaks:** 24-hour continuous collaboration stability test confirms memory usage in `WorkspaceRoom` Durable Object remains stable.
+
+---
+
+## 19. Change-set acceptance and test evidence
+
+- `apps/api/tests/changesets.test.ts` requires 503 for an offline runtime and 502 for an unconfirmed RPC response. Both assert that the saved record remains pending.
+- `apps/runtime/tests/pairing.test.ts` distinguishes a missing local proposal (404) from one that actually writes a staged file. `runtimeRpcHandlers.test.ts` distinguishes missing apply material from successful and conflicted Git operations.
+- Vitest includes all ten workspace packages plus the script and local integration projects. `pnpm test:coverage` applies the 80% global thresholds. Use one reports directory per running command.
+- Three cases in the runtime Docker and process suites return early when the daemon is unreachable. Confirm daemon and sandbox-image availability and inspect test output before crediting these cases as live coverage.
+- Playwright discovery and typechecking verify the spec and its configuration. The actual scenario requires Chromium, a running app, Worker, Supabase, Docker, provider and E2E credentials. Supply distinct second-user credentials to demonstrate project membership and authorization. See [audit results](audit.md#173-test-results) for the release verification record.

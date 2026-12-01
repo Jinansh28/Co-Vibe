@@ -118,7 +118,14 @@ changesetRoutes.post('/:id/accept', async (c) => {
         );
       }
 
-      const nextStatus = rpcResult?.status === 'rejected' ? 'rejected' : 'accepted';
+      if (rpcResult?.status !== 'accepted' && rpcResult?.status !== 'rejected') {
+        return c.json(
+          { error: 'Bad Gateway', message: 'Runtime did not confirm the changeset outcome' },
+          502
+        );
+      }
+
+      const nextStatus = rpcResult.status;
       await historyService.updateChangeSetStatus(id, nextStatus);
       return c.json({
         ok: true,
@@ -156,13 +163,7 @@ changesetRoutes.post('/:id/accept', async (c) => {
     }
   }
 
-  await historyService.updateChangeSetStatus(id, 'accepted');
-  return c.json({
-    ok: true,
-    success: true,
-    status: 'accepted',
-    message: 'Changeset accepted',
-  });
+  return c.json({ error: 'Service Unavailable', message: 'Workspace runtime is offline' }, 503);
 });
 
 changesetRoutes.post('/:id/reject', async (c) => {

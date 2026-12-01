@@ -36,11 +36,30 @@ async function readNormalizedEditorText(page: Page): Promise<string> {
   return text.replace(/\u00a0/g, ' ').trim();
 }
 
+async function pairRuntimeInBrowser(page: Page): Promise<void> {
+  const statusBadge = page.getByTestId('runtime-status-badge');
+  await expect(statusBadge).toBeVisible();
+  await expect
+    .poll(() => statusBadge.getAttribute('data-status'), { timeout: 15_000 })
+    .toMatch(/^(paired|unpaired)$/);
+  if ((await statusBadge.getAttribute('data-status')) === 'unpaired') {
+    await statusBadge.click();
+  }
+  await expect(
+    statusBadge,
+    'Enter the code shown in the browser into the local runtime terminal'
+  ).toHaveAttribute('data-status', 'paired', { timeout: 60_000 });
+  await expect(statusBadge).toContainText('Runtime Paired');
+}
+
+test.use({ trace: 'off' });
+
 test.describe('End-to-End Workspace Lifecycle (BUG-021)', () => {
   test('authenticates, creates project, pairs runtime, syncs multi-client Yjs edits, and reviews AI agent diff', async ({
     page,
     browser,
   }) => {
+    test.setTimeout(240_000);
     const email = requireEnv('E2E_USER_EMAIL');
     const password = requireEnv('E2E_USER_PASSWORD');
     const userBEmail = process.env.E2E_USER_B_EMAIL?.trim() || email;
@@ -85,19 +104,7 @@ test.describe('End-to-End Workspace Lifecycle (BUG-021)', () => {
     });
 
     await test.step('3. Verify runtime pairing / status in TopBar', async () => {
-      const statusBadge = page.getByTestId('runtime-status-badge');
-      await expect(statusBadge).toBeVisible();
-
-      await expect
-        .poll(async () => await statusBadge.getAttribute('data-status'), { timeout: 15_000 })
-        .toMatch(/^(paired|unpaired)$/);
-
-      if ((await statusBadge.getAttribute('data-status')) === 'unpaired') {
-        await statusBadge.click();
-      }
-
-      await expect(statusBadge).toHaveAttribute('data-status', 'paired', { timeout: 15_000 });
-      await expect(statusBadge).toContainText('Runtime Paired');
+      await pairRuntimeInBrowser(page);
     });
 
     await test.step('4. Open workspace, create/select file in FileTree, and verify Monaco mounts', async () => {
@@ -145,6 +152,7 @@ test.describe('End-to-End Workspace Lifecycle (BUG-021)', () => {
         }
 
         await expect(pageB.getByTestId('app-layout')).toBeVisible({ timeout: 15_000 });
+        await pairRuntimeInBrowser(pageB);
         const sidebarB = pageB.getByTestId('sidebar-panel');
         await expect(sidebarB.getByText(targetFileName, { exact: true })).toBeVisible({
           timeout: 15_000,

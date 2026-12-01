@@ -935,3 +935,24 @@ All 8 `test.step` blocks in `tests/e2e/workspace.spec.ts` had commented-out asse
 1. **Dynamic Target URL (`tests/e2e/playwright.config.ts`):** Updated `use.baseURL` to `process.env.E2E_BASE_URL || 'http://localhost:5173'` so Playwright targets either local dev or staging cleanly.
 2. **Real E2E Assertions (`tests/e2e/workspace.spec.ts`, `tests/e2e/tsconfig.json`):** Replaced all placeholder `expect(true).toBe(true)` steps with executable Playwright assertions matching `apps/web/src/` UI components and test IDs: authentication (`E2E_USER_EMAIL`/`E2E_USER_PASSWORD` or active session), project creation in `ProjectsPage`/`CreateProjectModal`, `TopBar` runtime health/pairing status, `FileTree` file creation + `.monaco-editor` mount, two-context (`browser.newContext()`) concurrent Yjs convergence, and `AgentPanel` timeline + `DiffReviewModal` accept/reject flow.
 3. **Verification:** Verified static typechecking via `pnpm exec tsc -p tests/e2e/tsconfig.json --noEmit` and spec discovery via `pnpm exec playwright test -c tests/e2e/playwright.config.ts --list` (live execution against staging/local services remains gated on provisioned `E2E_BASE_URL` / Supabase / Worker / Runtime services).
+
+---
+
+## BUG-022 — Change-set acceptance reported success without an applied patch
+
+- **Status:** Fixed in Worker and runtime acceptance paths (2026-12-01)
+- **Severity:** S1 (High correctness impact)
+- **Component:** Worker change-set route, runtime HTTP and change-set RPC
+
+A connected project member could see a change set reported as accepted while the workspace runtime was offline. An unconfirmed runtime reply also became a Worker acceptance. The daemon returned success for an unknown local proposal or absent RPC apply material. The result was an incorrect review outcome even though no file was changed.
+
+The Worker now returns 503 when the runtime is offline and 502 when it cannot confirm an outcome. The record stays pending in both cases. Runtime HTTP returns 404 for an unknown proposal. RPC returns a structured unavailable result when it has no applicable change set. Regression assertions cover these outcomes in the API, pairing, and runtime RPC suites. Serialization, durable retries and local-to-Worker status reconciliation remain listed in the audit roadmap.
+
+### Open findings from the same audit
+
+| Finding                                   | Severity | Observed behavior                                                                                                                         | Tracking                                                                         |
+| ----------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Runtime and room scope                    | High     | Runtime scope can depend on a request header, RPC responses omit sender checks, and room writes lack an enforced viewer restriction.      | TASK-061 and SEC-01 to SEC-03 and SEC-05 in [audit](audit.md#176-security-audit) |
+| Agent approval and timeout                | High     | The main agent proceeds to the tool registry without an approval input. A registry timeout can settle the response before the tool exits. | TASK-062 and SEC-04 in [audit](audit.md#176-security-audit)                      |
+| Change-set outcome after restart or retry | High     | The local pending map is ephemeral. The runtime apply and Worker status write occur as separate operations.                               | TASK-062 and §17.11 in [audit](audit.md#1711-remaining-bugs-and-limitations)     |
+| Monaco download on login                  | Medium   | Headless Chromium requested the Monaco vendor script and stylesheet while rendering the public login page.                                | P2 browser profiling in [audit](audit.md#1712-prioritized-roadmap)               |

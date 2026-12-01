@@ -14,6 +14,7 @@ export interface DiffViewerProps {
   patch?: string;
   hunks?: string[];
   runtimeUrl?: string;
+  workspaceId?: string | null;
   onAccept: (changeSetId: string, acceptedHunks?: string[]) => void;
   onReject: (changeSetId: string) => void;
 }
@@ -81,6 +82,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   patch,
   hunks: propHunks,
   runtimeUrl,
+  workspaceId,
   onAccept,
   onReject,
 }) => {
@@ -128,7 +130,11 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 
   const postChangeSetAction = async (action: 'accept' | 'reject', init: RequestInit) => {
     if (runtimeUrl) {
-      return fetchRuntime(`${runtimeUrl}/api/v1/changesets/${changeSetId}/${action}`, init);
+      return fetchRuntime(
+        `${runtimeUrl}/api/v1/changesets/${changeSetId}/${action}`,
+        init,
+        workspaceId || undefined
+      );
     }
     return fetch(apiUrl(`/api/v1/changesets/${changeSetId}/${action}`), init);
   };

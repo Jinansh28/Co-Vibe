@@ -5,6 +5,7 @@ import { TokenManager } from './auth/tokenManager.js';
 import { createPairingServer, applyChangeSetInWorkspace } from './server/pairingServer.js';
 import { WorkerClient } from './server/workerClient.js';
 import { registerRuntimeRpcHandlers } from './server/runtimeRpcHandlers.js';
+import { createRuntimePairing } from './server/runtimePairing.js';
 import { DockerManager } from './docker/DockerManager.js';
 import { ProcessManager } from './process/ProcessManager.js';
 
@@ -63,35 +64,51 @@ export { TestRunner, type TestResult, type FailedSpec } from './process/TestRunn
 
 export function createRuntimeServer(tokenManager?: TokenManager): Server {
   const manager = tokenManager || new TokenManager();
-  return createPairingServer(manager);
+  const dockerManager = new DockerManager();
+  const processManager = new ProcessManager(dockerManager);
+  const workerUrl = new URL(
+    process.env.RUNTIME_SERVER_URL || process.env.WORKER_WS_URL || 'http://localhost:8787'
+  );
+  if (workerUrl.protocol === 'ws:') workerUrl.protocol = 'http:';
+  if (workerUrl.protocol === 'wss:') workerUrl.protocol = 'https:';
+  if (
+    workerUrl.protocol !== 'https:' &&
+    !(
+      workerUrl.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(workerUrl.hostname)
+    )
+  ) {
+    throw new Error('Runtime Worker URL must use HTTPS or a local HTTP address');
+  }
+  const wsUrl = new URL('/ws/runtime', workerUrl);
+  wsUrl.protocol = workerUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+  const workerClients = new Map<string, WorkerClient>();
+  const approvePairing = createRuntimePairing(manager, workerUrl, (grant, token) => {
+    workerClients.get(grant.workspaceId)?.disconnect();
+    const client = new WorkerClient({ workerUrl: wsUrl.toString(), token, grant });
+    registerRuntimeRpcHandlers(client, { dockerManager, processManager });
+    client.onStateChange((state) => {
+      if (state === 'closed' && workerClients.get(grant.workspaceId) === client) {
+        workerClients.delete(grant.workspaceId);
+      }
+    });
+    workerClients.set(grant.workspaceId, client);
+    client.connect();
+  });
+  const server = createPairingServer(manager, { dockerManager, processManager, approvePairing });
+  server.once('close', () => {
+    for (const client of workerClients.values()) client.disconnect();
+  });
+  return server;
 }
 
 if (process.env.NODE_ENV !== 'test') {
-  if (!process.env.RUNTIME_JWT_SECRET && !process.env.SUPABASE_JWT_SECRET) {
-    console.warn(
-      '[Runtime Daemon] Security Warning: RUNTIME_JWT_SECRET/SUPABASE_JWT_SECRET not set; using development fallback secret.'
-    );
-  }
   const tokenManager = new TokenManager();
-  const dockerManager = new DockerManager();
-  const processManager = new ProcessManager(dockerManager);
-  const server = createPairingServer(tokenManager, { dockerManager, processManager });
-
-  if (process.env.WORKER_WS_URL && typeof globalThis.WebSocket !== 'undefined') {
-    const workerClient = new WorkerClient({
-      workerUrl: process.env.WORKER_WS_URL,
-      token: () =>
-        tokenManager.getActiveToken() ??
-        tokenManager.generateRuntimeToken(process.env.WORKSPACE_ID).token,
-    });
-    registerRuntimeRpcHandlers(workerClient, { dockerManager, processManager });
-    workerClient.connect();
-  }
+  const server = createRuntimeServer(tokenManager);
 
   server.listen(PORT, '127.0.0.1', () => {
-    const pairingInfo = tokenManager.getPairingCode();
     console.log(`[Runtime Daemon] Listening on http://127.0.0.1:${PORT}`);
-    console.log(`[Runtime Daemon] Runtime ID: ${tokenManager.getRuntimeId()}`);
-    console.log(`[Runtime Daemon] Pairing Code: ${pairingInfo.code}`);
+    console.log(`[Runtime Daemon] Runtime ID: ${tokenManager.getIdentity().runtimeId}`);
+    console.log('[Runtime Daemon] Start pairing from your browser workspace.');
   });
 }

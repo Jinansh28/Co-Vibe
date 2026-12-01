@@ -1,5 +1,6 @@
 import {
   RuntimeRpcRequestSchema,
+  type RuntimeGrant,
   type RuntimeRpcMethod,
   type RuntimeRpcRequest,
   type RuntimeRpcResponse,
@@ -12,6 +13,7 @@ export type ConnectionState =
 export interface WorkerClientOptions {
   workerUrl: string;
   token: string | (() => string | null);
+  grant: Pick<RuntimeGrant, 'workspaceId' | 'exp'>;
   heartbeatIntervalMs?: number;
   reconnectBackoffMs?: number[];
   webSocketCtor?: typeof WebSocket;
@@ -39,6 +41,7 @@ export class RpcHandlerError extends Error {
 export class WorkerClient {
   private workerUrl: string;
   private tokenProvider: string | (() => string | null);
+  private grant: WorkerClientOptions['grant'];
   private heartbeatIntervalMs: number;
   private reconnectBackoffMs: number[];
   private WebSocketCtor: typeof WebSocket;
@@ -57,6 +60,7 @@ export class WorkerClient {
   constructor(options: WorkerClientOptions) {
     this.workerUrl = options.workerUrl;
     this.tokenProvider = options.token;
+    this.grant = options.grant;
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15000;
     this.reconnectBackoffMs = options.reconnectBackoffMs ?? [1000, 2000, 5000];
     this.WebSocketCtor = options.webSocketCtor || (globalThis as any).WebSocket;
@@ -94,6 +98,10 @@ export class WorkerClient {
   }
 
   public connect(): void {
+    if (this.grant.exp * 1000 <= Date.now()) {
+      this.disconnect();
+      return;
+    }
     if (
       this.state === 'connected' ||
       this.state === 'connecting' ||
@@ -108,33 +116,33 @@ export class WorkerClient {
     }
 
     const token = this.getToken();
-    let targetUrl = this.workerUrl;
-
-    if (token) {
-      const urlObj = new URL(this.workerUrl);
-      if (!urlObj.searchParams.has('token')) {
-        urlObj.searchParams.set('token', token);
-      }
-      targetUrl = urlObj.toString();
-    }
+    const targetUrl = new URL(this.workerUrl);
+    if (token) targetUrl.searchParams.set('token', token);
+    else targetUrl.searchParams.delete('token');
 
     const newState: ConnectionState = this.reconnectAttempts > 0 ? 'reconnecting' : 'connecting';
     this.setState(newState);
 
     try {
-      this.socket = new this.WebSocketCtor(targetUrl);
+      this.socket = new this.WebSocketCtor(targetUrl.toString());
     } catch (err) {
       this.handleDisconnect();
       return;
     }
 
-    this.socket.onopen = () => {
+    const socket = this.socket;
+    socket.onopen = () => {
       this.reconnectAttempts = 0;
       this.setState('connected');
       this.startHeartbeat();
     };
 
-    this.socket.onmessage = (event: MessageEvent) => {
+    socket.onmessage = (event: MessageEvent) => {
+      if (this.socket !== socket) return;
+      if (this.grant.exp * 1000 <= Date.now()) {
+        this.disconnect();
+        return;
+      }
       let data: unknown = event.data;
       if (typeof event.data === 'string') {
         try {
@@ -149,7 +157,7 @@ export class WorkerClient {
         typeof data === 'object' &&
         (data as Record<string, unknown>).type === 'rpc.request'
       ) {
-        void this.handleRpcRequest(data);
+        void this.handleRpcRequest(socket, data);
         return;
       }
 
@@ -162,12 +170,14 @@ export class WorkerClient {
       });
     };
 
-    this.socket.onerror = () => {
+    socket.onerror = () => {
       // socket.onclose will trigger reconnection logic
     };
 
-    this.socket.onclose = () => {
-      this.handleDisconnect();
+    socket.onclose = (event) => {
+      if (this.socket !== socket) return;
+      if (event?.code === 1008) this.disconnect();
+      else this.handleDisconnect();
     };
   }
 
@@ -209,7 +219,7 @@ export class WorkerClient {
     return this.reconnectBackoffMs[idx] ?? 5000;
   }
 
-  private async handleRpcRequest(raw: unknown): Promise<void> {
+  private async handleRpcRequest(socket: WebSocket, raw: unknown): Promise<void> {
     const rawId =
       raw &&
       typeof raw === 'object' &&
@@ -219,7 +229,7 @@ export class WorkerClient {
 
     const parsed = RuntimeRpcRequestSchema.safeParse(raw);
     if (!parsed.success) {
-      this.sendRpcResponse({
+      this.sendRpcResponse(socket, {
         type: 'rpc.response',
         requestId: rawId,
         ok: false,
@@ -233,9 +243,22 @@ export class WorkerClient {
     }
 
     const req = parsed.data;
+    if (req.workspaceId !== this.grant.workspaceId) {
+      this.sendRpcResponse(socket, {
+        type: 'rpc.response',
+        requestId: req.requestId,
+        ok: false,
+        error: {
+          code: 'WORKSPACE_MISMATCH',
+          message: 'Runtime grant does not authorize this workspace',
+          status: 403,
+        },
+      });
+      return;
+    }
     const handler = this.rpcHandlers.get(req.method);
     if (!handler) {
-      this.sendRpcResponse({
+      this.sendRpcResponse(socket, {
         type: 'rpc.response',
         requestId: req.requestId,
         ok: false,
@@ -250,7 +273,7 @@ export class WorkerClient {
 
     try {
       const result = await handler(req.params, req);
-      this.sendRpcResponse({
+      this.sendRpcResponse(socket, {
         type: 'rpc.response',
         requestId: req.requestId,
         ok: true,
@@ -260,7 +283,7 @@ export class WorkerClient {
       const code = err instanceof RpcHandlerError ? err.code : 'RPC_EXECUTION_ERROR';
       const status = err instanceof RpcHandlerError ? err.status : 502;
       const rawMessage = err instanceof Error ? err.message : String(err);
-      this.sendRpcResponse({
+      this.sendRpcResponse(socket, {
         type: 'rpc.response',
         requestId: req.requestId,
         ok: false,
@@ -273,10 +296,14 @@ export class WorkerClient {
     }
   }
 
-  private sendRpcResponse(response: RuntimeRpcResponse): void {
-    if (this.state === 'connected' && this.socket) {
+  private sendRpcResponse(socket: WebSocket, response: RuntimeRpcResponse): void {
+    if (
+      this.state === 'connected' &&
+      this.socket === socket &&
+      Date.now() < this.grant.exp * 1000
+    ) {
       try {
-        this.socket.send(JSON.stringify(response));
+        socket.send(JSON.stringify(response));
       } catch {
         // Ignore send errors if socket closed mid-execution
       }
@@ -310,6 +337,10 @@ export class WorkerClient {
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.heartbeatTimer = setInterval(() => {
+      if (this.grant.exp * 1000 <= Date.now()) {
+        this.disconnect();
+        return;
+      }
       if (this.state === 'connected' && this.socket) {
         try {
           this.send({

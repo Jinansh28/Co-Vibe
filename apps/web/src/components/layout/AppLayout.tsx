@@ -157,11 +157,11 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       });
 
     return () => controller.abort();
-  }, [workspaceId, session?.access_token]);
+  }, [workspaceId, session?.access_token, runtimeStatus]);
 
   useEffect(() => {
     fetchTree();
-  }, [fetchTree]);
+  }, [fetchTree, runtimeStatus]);
   const notificationContext = useOptionalNotification();
   const [activeDiff, setActiveDiff] = useState<DiffData | null>(null);
   const [isQuickOpen, setIsQuickOpen] = useState(false);
@@ -211,7 +211,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
       // Open terminal drawer and mark session as running
       setIsTerminalOpen(true);
-      store.setSessionRunning(targetSessionId, true, null, abortController);
+      store.setSessionRunning(targetSessionId, true, null, abortController, workspaceId);
       store.appendLine(targetSessionId, {
         stream: 'system',
         chunk: `$ ${[cmd, ...args].join(' ')}\n`,
@@ -622,6 +622,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         onTogglePreview={handleTogglePreview}
         activeFilePath={activeFilePath}
         workspaceName={workspaceName}
+        workspaceId={workspaceId}
+        accessToken={session?.access_token}
         branchName={liveBranchName}
         onRuntimeStatusChange={setRuntimeStatus}
         onBackToDashboard={onBackToDashboard}
@@ -712,6 +714,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         <DiffReviewModal
           diffData={activeDiff}
           runtimeUrl={RUNTIME_URL}
+          workspaceId={workspaceId}
           onClose={() => setActiveDiff(null)}
           onAccept={async () => {
             try {

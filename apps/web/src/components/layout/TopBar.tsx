@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { RUNTIME_URL, pairWithRuntime } from '../../lib/runtimeConfig.js';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { RUNTIME_URL, fetchRuntime, pairWithRuntime } from '../../lib/runtimeConfig.js';
 
 export type RuntimeConnectionStatus = 'paired' | 'unpaired' | 'offline';
 
@@ -14,6 +14,8 @@ interface TopBarProps {
   onTogglePreview?: () => void;
   activeFilePath?: string | null;
   workspaceName?: string | null;
+  workspaceId?: string | null;
+  accessToken?: string;
   branchName?: string | null;
   pollIntervalMs?: number;
   onRuntimeStatusChange?: (status: RuntimeConnectionStatus) => void;
@@ -34,6 +36,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onTogglePreview,
   activeFilePath,
   workspaceName,
+  workspaceId,
+  accessToken,
   branchName,
   pollIntervalMs = 15000,
   onRuntimeStatusChange,
@@ -44,6 +48,19 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeConnectionStatus>('offline');
   const [isPairing, setIsPairing] = useState(false);
+  const [pairingCode, setPairingCode] = useState<string | null>(null);
+  const [pairingError, setPairingError] = useState<string | null>(null);
+  const pairingRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setIsPairing(false);
+    setPairingCode(null);
+    setPairingError(null);
+    return () => {
+      pairingRequest.current?.abort();
+      pairingRequest.current = null;
+    };
+  }, [workspaceId, accessToken]);
 
   const updateRuntimeStatus = useCallback(
     (next: RuntimeConnectionStatus) => {
@@ -64,9 +81,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           return;
         }
         try {
-          const pairingRes = await fetch(`${RUNTIME_URL}/api/v1/pairing/status`, {
-            signal: controller.signal,
-          });
+          const pairingRes = await fetchRuntime(
+            '/api/v1/pairing/status',
+            {
+              signal: controller.signal,
+            },
+            workspaceId || undefined
+          );
           if (pairingRes?.ok) {
             const data = (await pairingRes.json()) as { paired?: boolean };
             if (!isCancelled?.()) {
@@ -84,7 +105,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         clearTimeout(timeoutId);
       }
     },
-    [updateRuntimeStatus]
+    [updateRuntimeStatus, workspaceId]
   );
 
   useEffect(() => {
@@ -100,17 +121,25 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, [checkRuntimeStatus, pollIntervalMs]);
 
   const handlePairClick = async () => {
-    if (runtimeStatus !== 'unpaired' || isPairing) return;
+    if (runtimeStatus !== 'unpaired' || pairingRequest.current || !workspaceId || !accessToken)
+      return;
+    const controller = new AbortController();
+    pairingRequest.current = controller;
     setIsPairing(true);
+    setPairingError(null);
     try {
-      const token = await pairWithRuntime();
-      if (token) {
-        updateRuntimeStatus('paired');
-      } else {
-        await checkRuntimeStatus();
+      await pairWithRuntime(workspaceId, accessToken, setPairingCode, controller.signal);
+      updateRuntimeStatus('paired');
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setPairingError(error instanceof Error ? error.message : 'Runtime pairing failed');
       }
     } finally {
-      setIsPairing(false);
+      if (pairingRequest.current === controller) {
+        pairingRequest.current = null;
+        setIsPairing(false);
+        setPairingCode(null);
+      }
     }
   };
 
@@ -402,7 +431,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           data-testid="runtime-status-badge"
           data-status={runtimeStatus}
           onClick={handlePairClick}
-          disabled={runtimeStatus !== 'unpaired' || isPairing}
+          disabled={runtimeStatus !== 'unpaired' || isPairing || !workspaceId || !accessToken}
           title={
             runtimeStatus === 'paired'
               ? 'Local runtime daemon is healthy and paired'
@@ -451,6 +480,20 @@ export const TopBar: React.FC<TopBarProps> = ({
                 : 'Runtime Offline'}
           </span>
         </button>
+        {(pairingCode || pairingError) && (
+          <span role="status" style={{ fontSize: '12px', color: 'var(--text-primary)' }}>
+            {pairingCode ? (
+              <>
+                Enter <strong>{pairingCode}</strong> in the runtime terminal.
+                <button type="button" onClick={() => pairingRequest.current?.abort()}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              pairingError
+            )}
+          </span>
+        )}
 
         {/* Terminal Toggle Button */}
         <button

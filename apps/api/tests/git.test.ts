@@ -50,21 +50,22 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
   function connectFakeRuntime(wsId: string, handler: (req: any) => any): () => void {
     return runtimeBridge.registerConnection({
       runtimeId: 'rt-git-test',
+      expiresAt: Date.now() + 60_000,
       workspaceId: wsId,
       socket: {
-        send: (raw: string) => {
+        send(raw: string) {
           const req = JSON.parse(raw);
           queueMicrotask(() => {
             try {
               const result = handler(req);
-              runtimeBridge.handleIncomingMessage({
+              runtimeBridge.handleIncomingMessage(this, {
                 type: 'rpc.response',
                 requestId: req.requestId,
                 ok: true,
                 result,
               });
             } catch (err: any) {
-              runtimeBridge.handleIncomingMessage({
+              runtimeBridge.handleIncomingMessage(this, {
                 type: 'rpc.response',
                 requestId: req.requestId,
                 ok: false,
