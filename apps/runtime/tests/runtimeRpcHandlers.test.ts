@@ -151,6 +151,11 @@ describe('registerRuntimeRpcHandlers', { timeout: 30000 }, () => {
       status: 400,
     });
 
+    await expect(invoke('changeset.accept', { changeSetId: 'missing' })).rejects.toMatchObject({
+      code: 'CHANGESET_UNAVAILABLE',
+      status: 404,
+    });
+
     const csId = `cs-rpc-${Date.now()}`;
     pendingChangeSets.set(csId, {
       id: csId,

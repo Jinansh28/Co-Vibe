@@ -35,6 +35,7 @@ export interface ProcessExecResult {
 
 export interface ManagedProcess {
   processId: string;
+  workspaceId?: string;
   containerId: string;
   command: string[];
   startTime: number;
@@ -173,6 +174,7 @@ export class ProcessManager implements IProcessManager {
 
     const internalRecord: InternalProcessRecord = {
       processId,
+      workspaceId: opts?.workspaceId,
       containerId,
       command,
       startTime: Date.now(),

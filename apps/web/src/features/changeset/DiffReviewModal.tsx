@@ -15,6 +15,7 @@ export interface DiffData {
 export interface DiffReviewModalProps {
   diffData: DiffData;
   runtimeUrl?: string;
+  workspaceId?: string | null;
   onClose: () => void;
   onAccept?: (changeSetId: string, acceptedHunks?: string[]) => void | Promise<void>;
   onReject?: (changeSetId: string) => void | Promise<void>;
@@ -23,6 +24,7 @@ export interface DiffReviewModalProps {
 export const DiffReviewModal: React.FC<DiffReviewModalProps> = ({
   diffData,
   runtimeUrl,
+  workspaceId,
   onClose,
   onAccept,
   onReject,
@@ -176,6 +178,7 @@ export const DiffReviewModal: React.FC<DiffReviewModalProps> = ({
             patch={diffData.patch}
             hunks={diffData.hunks}
             runtimeUrl={runtimeUrl}
+            workspaceId={workspaceId}
             onAccept={handleAccept}
             onReject={handleReject}
           />

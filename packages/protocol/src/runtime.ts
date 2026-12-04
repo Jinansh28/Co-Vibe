@@ -47,19 +47,68 @@ export const PathValidationSchema = z.object({
 
 export type PathValidationRequest = z.infer<typeof PathValidationSchema>;
 
-export const PairingCodeResponseSchema = z.object({
-  code: z.string().length(6),
+const PairingCodeSchema = z.string().regex(/^\d{6}$/);
+const RuntimePublicKeySchema = z.string().regex(/^[A-Za-z0-9_-]{87}$/);
+const RuntimeIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+export const RuntimeWorkspaceIdSchema = z
+  .string()
+  .regex(/^[a-zA-Z0-9._-]{1,128}$/)
+  .refine((id) => id !== '.' && !id.includes('..'));
+
+export const RuntimeIdentitySchema = z.object({
+  runtimeId: RuntimeIdSchema,
+  publicKey: RuntimePublicKeySchema,
+});
+
+export const PairingVerifySchema = z.object({
+  challengeId: z.string().uuid(),
+  workspaceId: RuntimeWorkspaceIdSchema,
+});
+
+export const PairingCodeResponseSchema = PairingVerifySchema.extend({
+  code: PairingCodeSchema,
   expiresAt: z.number().int().positive(),
 });
 
 export type PairingCodeResponse = z.infer<typeof PairingCodeResponseSchema>;
 
-export const PairingVerifySchema = z.object({
-  code: z.string().length(6),
-  workspaceId: z.string().optional(),
+export const PairingRedeemSchema = PairingVerifySchema.extend({
+  code: PairingCodeSchema,
+  proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
 });
 
 export type PairingVerifyRequest = z.infer<typeof PairingVerifySchema>;
+
+export function pairingProofPayload({
+  challengeId,
+  workspaceId,
+  code,
+}: Omit<z.infer<typeof PairingRedeemSchema>, 'proof'>) {
+  return new TextEncoder().encode(JSON.stringify([challengeId, workspaceId, code]));
+}
+
+export const RUNTIME_GRANT_TTL_SECONDS = 24 * 60 * 60;
+export const RuntimeGrantSchema = z
+  .object({
+    iss: z.literal('co-vibe-worker'),
+    aud: z.literal('co-vibe-runtime-bridge'),
+    sub: RuntimeIdSchema,
+    role: z.literal('runtime'),
+    workspaceId: RuntimeWorkspaceIdSchema,
+    iat: z.number().int().positive(),
+    exp: z.number().int().positive(),
+  })
+  .refine(({ iat, exp }) => {
+    const now = Math.floor(Date.now() / 1000);
+    return iat <= now && exp > now && exp > iat && exp - iat <= RUNTIME_GRANT_TTL_SECONDS;
+  });
+
+export type RuntimeGrant = z.infer<typeof RuntimeGrantSchema>;
+
+export const RuntimeGrantResponseSchema = z.object({
+  token: z.string().min(1),
+  grant: RuntimeGrantSchema,
+});
 
 export const PairingTokenResponseSchema = z.object({
   ok: z.boolean(),

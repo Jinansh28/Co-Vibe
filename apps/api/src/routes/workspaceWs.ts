@@ -3,6 +3,7 @@ import { resolveJwtSecret, verifyAuthToken, type Env } from '../middleware/auth.
 import { getProjectService } from '../services/projectService.js';
 
 export const workspaceWsRoutes = new Hono<Env>();
+export const WORKSPACE_ROLE_HEADER = 'X-Co-Vibe-Workspace-Role';
 
 // GET /api/v1/workspaces/:id/room
 // This route is intentionally mounted OUTSIDE the authMiddleware chain because
@@ -97,5 +98,9 @@ workspaceWsRoutes.get('/:id/room', async (c) => {
   const doId = DO.idFromName(id);
   const stub = DO.get(doId);
 
-  return stub.fetch(c.req.raw);
+  const headers = new Headers(c.req.raw.headers);
+  headers.set(WORKSPACE_ROLE_HEADER, membership.role);
+  const roomUrl = new URL(c.req.url);
+  roomUrl.search = '';
+  return stub.fetch(new Request(roomUrl, { headers }));
 });

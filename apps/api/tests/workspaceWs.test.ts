@@ -2,12 +2,14 @@ import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { sign } from 'hono/jwt';
 import app from '../src/index.js';
 import { inMemoryProjectService } from '../src/services/projectService.js';
+import { WORKSPACE_ROLE_HEADER } from '../src/routes/workspaceWs.js';
 
 const SECRET = 'dev-secret-key-change-in-prod';
 
 describe('Workspace WebSocket Route Auth & RBAC (/api/v1/workspaces/:id/room)', () => {
   let workspaceId: string;
   let memberToken: string;
+  let viewerToken: string;
   let outsiderToken: string;
 
   const memberSub = 'auth-member-001';
@@ -26,9 +28,11 @@ describe('Workspace WebSocket Route Auth & RBAC (/api/v1/workspaces/:id/room)', 
     });
     if (wsRes.status !== 'ok') throw new Error('Failed to create test workspace');
     workspaceId = wsRes.workspace.id;
+    await inMemoryProjectService.addMember(project.id, 'viewer', 'viewer@co-vibe.dev', 'viewer');
 
     const exp = Math.floor(Date.now() / 1000) + 3600;
     memberToken = await sign({ sub: memberSub, exp }, SECRET, 'HS256');
+    viewerToken = await sign({ sub: 'viewer', exp }, SECRET, 'HS256');
     outsiderToken = await sign({ sub: outsiderSub, exp }, SECRET, 'HS256');
   });
 
@@ -88,7 +92,9 @@ describe('Workspace WebSocket Route Auth & RBAC (/api/v1/workspaces/:id/room)', 
   });
 
   it('forwards to WORKSPACE_ROOM DO stub when authenticated member connects', async () => {
-    const stubFetch = vi.fn().mockResolvedValue(new Response('ws-upgraded', { status: 200 }));
+    const stubFetch = vi.fn(
+      async (_request: Request) => new Response('ws-upgraded', { status: 200 })
+    );
     const mockDo = {
       idFromName: vi.fn().mockReturnValue('do-id-123'),
       get: vi.fn().mockReturnValue({ fetch: stubFetch }),
@@ -104,6 +110,18 @@ describe('Workspace WebSocket Route Auth & RBAC (/api/v1/workspaces/:id/room)', 
     expect(await res.text()).toBe('ws-upgraded');
     expect(mockDo.idFromName).toHaveBeenCalledWith(workspaceId);
     expect(stubFetch).toHaveBeenCalledTimes(1);
+    const ownerRequest = stubFetch.mock.calls[0][0];
+    expect(ownerRequest.headers.get(WORKSPACE_ROLE_HEADER)).toBe('owner');
+    expect(new URL(ownerRequest.url).search).toBe('');
+
+    const viewer = await app.request(
+      `/api/v1/workspaces/${workspaceId}/room?token=${viewerToken}`,
+      { headers: { Upgrade: 'websocket', [WORKSPACE_ROLE_HEADER]: 'owner' } },
+      { WORKSPACE_ROOM: mockDo } as any
+    );
+    expect(viewer.status).toBe(200);
+    const viewerRequest = stubFetch.mock.calls[1][0];
+    expect(viewerRequest.headers.get(WORKSPACE_ROLE_HEADER)).toBe('viewer');
   });
 
   it('verifies user identity via Supabase /auth/v1/user introspection and enforces membership', async () => {

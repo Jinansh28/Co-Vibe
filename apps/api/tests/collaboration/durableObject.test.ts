@@ -7,6 +7,7 @@ import * as decoding from 'lib0/decoding.js';
 import app from '../../src/index.js';
 import { WorkspaceRoom } from '../../src/durable-objects/WorkspaceRoom.js';
 import { inMemoryProjectService } from '../../src/services/projectService.js';
+import { WORKSPACE_ROLE_HEADER } from '../../src/routes/workspaceWs.js';
 
 const SECRET = 'dev-secret-key-change-in-prod';
 
@@ -15,9 +16,12 @@ interface MockWebSocket {
   sent: ArrayBuffer[];
   send: (msg: ArrayBuffer | Uint8Array | string) => void;
   close: (code?: number, reason?: string) => void;
+  serializeAttachment: (value: unknown) => void;
+  deserializeAttachment: () => unknown;
 }
 
-function createMockWebSocket(readyState = 1): MockWebSocket {
+function createMockWebSocket(readyState = 1, role?: string): MockWebSocket {
+  let attachment: unknown = role;
   const socket: MockWebSocket = {
     readyState,
     sent: [],
@@ -29,6 +33,10 @@ function createMockWebSocket(readyState = 1): MockWebSocket {
     close() {
       socket.readyState = 3;
     },
+    serializeAttachment(value) {
+      attachment = value;
+    },
+    deserializeAttachment: () => attachment,
   };
   return socket;
 }
@@ -173,7 +181,7 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
 
   it('broadcasts updates across hibernated WebSockets after DO wake without in-memory session state', async () => {
     const storageMap = new Map<string, unknown>();
-    const ws1 = createMockWebSocket(1);
+    const ws1 = createMockWebSocket(1, 'editor');
     const ws2 = createMockWebSocket(1);
     const closedWs = createMockWebSocket(3);
     const sockets = new Set<MockWebSocket>([ws1, ws2, closedWs]);
@@ -233,7 +241,9 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
     // Instance 1: client connects, sends edits, disconnects
     const room1 = new WorkspaceRoom(ctx as unknown as DurableObjectState, {});
     const res1 = await room1.fetch(
-      new Request('https://api.test/room', { headers: { Upgrade: 'websocket' } })
+      new Request('https://api.test/room', {
+        headers: { Upgrade: 'websocket', [WORKSPACE_ROLE_HEADER]: 'editor' },
+      })
     );
     expect(res1.status).toBe(101);
     const serverWs1 = currentPair[1];
@@ -259,7 +269,11 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
     // Allow blockConcurrencyWhile hydration microtasks to settle
     await Promise.resolve();
 
-    await room2.fetch(new Request('https://api.test/room', { headers: { Upgrade: 'websocket' } }));
+    await room2.fetch(
+      new Request('https://api.test/room', {
+        headers: { Upgrade: 'websocket', [WORKSPACE_ROLE_HEADER]: 'viewer' },
+      })
+    );
     const serverWs2 = currentPair[1];
 
     // Server sends SyncStep1 to newly connected client; client responds with SyncStep2/SyncStep1
@@ -288,6 +302,68 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
     );
   });
 
+  it('allows viewer sync and awareness while keeping viewer writes out of peers and persisted state after wake and reconnect', async () => {
+    const { ctx, storageMap } = createHibernatableMockCtx();
+    let socket!: MockWebSocket;
+    installWorkersWebSocketGlobals((pair) => {
+      socket = pair[1];
+    });
+    const connect = (room: WorkspaceRoom, role?: string) =>
+      room.fetch(
+        new Request('https://api.test/room', {
+          headers: role
+            ? { Upgrade: 'websocket', [WORKSPACE_ROLE_HEADER]: role }
+            : { Upgrade: 'websocket' },
+        })
+      );
+    const initialRoom = new WorkspaceRoom(ctx as unknown as DurableObjectState, {});
+    expect((await connect(initialRoom)).status).toBe(403);
+    await connect(initialRoom, 'editor');
+    const editor = socket;
+    await connect(initialRoom, 'viewer');
+    const viewer = socket;
+
+    const wokenRoom = new WorkspaceRoom(ctx as unknown as DurableObjectState, {});
+    const send = (client: MockWebSocket, frame: ArrayBuffer) =>
+      wokenRoom.webSocketMessage(client as unknown as WebSocket, frame);
+    const editorDoc = new Y.Doc();
+    editorDoc.getText('shared.ts').insert(0, 'authorized editor');
+    await send(editor, encodeYjsUpdate(editorDoc, Y.encodeStateAsUpdate(editorDoc)));
+    const editorState = storageMap.get('docState');
+    expect(editorState).toBeInstanceOf(Uint8Array);
+    const viewerDoc = new Y.Doc();
+    applySyncPayloadToDoc(viewerDoc, viewer.sent[1]);
+    expect(viewerDoc.getText('shared.ts').toString()).toBe('authorized editor');
+
+    const proposedDoc = new Y.Doc();
+    proposedDoc.getText('shared.ts').insert(0, 'viewer edit');
+    const syncStep2 = encoding.createEncoder();
+    encoding.writeVarUint(syncStep2, 0);
+    syncProtocol.writeSyncStep2(syncStep2, proposedDoc);
+    const proposedUpdate = encodeYjsUpdate(proposedDoc, Y.encodeStateAsUpdate(proposedDoc));
+    expect(editor.sent).toHaveLength(1);
+    await send(viewer, encoding.toUint8Array(syncStep2).slice().buffer);
+    await send(viewer, proposedUpdate);
+    await send(createMockWebSocket(), proposedUpdate);
+    expect(editor.sent).toHaveLength(1);
+    expect(storageMap.get('docState')).toBe(editorState);
+    await send(viewer, new Uint8Array([1, 0]).buffer);
+    expect(editor.sent).toHaveLength(2);
+
+    wokenRoom.webSocketClose(viewer as unknown as WebSocket, 1000, 'reconnect', true);
+    await connect(wokenRoom, 'viewer');
+    await send(socket, proposedUpdate);
+    expect(editor.sent).toHaveLength(2);
+    const step1 = encoding.createEncoder();
+    encoding.writeVarUint(step1, 0);
+    syncProtocol.writeSyncStep1(step1, new Y.Doc());
+    await send(socket, encoding.toUint8Array(step1).slice().buffer);
+    const reconnectedDoc = new Y.Doc();
+    applySyncPayloadToDoc(reconnectedDoc, socket.sent[1]);
+    expect(reconnectedDoc.getText('shared.ts').toString()).toBe('authorized editor');
+    expect(storageMap.get('docState')).toBe(editorState);
+  });
+
   it('handles storage persistence errors, string messages, and webSocketError cleanly', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const failingSocket = {
@@ -298,7 +374,7 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
       close: vi.fn(),
     } as unknown as WebSocket;
 
-    const senderSocket = createMockWebSocket(1);
+    const senderSocket = createMockWebSocket(1, 'owner');
     const ctx = {
       blockConcurrencyWhile: async (cb: () => Promise<void>) => {
         await cb();

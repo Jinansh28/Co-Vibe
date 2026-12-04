@@ -7,6 +7,7 @@ import { authRoutes } from './routes/auth.js';
 import { projectRoutes } from './routes/projects.js';
 import { workspaceRoutes } from './routes/workspaces.js';
 import { runtimeWsRoutes } from './routes/runtimeWs.js';
+import { runtimePairingRoutes, runtimePairingExchangeRoutes } from './routes/runtimePairing.js';
 import { workspaceWsRoutes } from './routes/workspaceWs.js';
 import { gitRoutes } from './routes/git.js';
 import { changesetRoutes } from './routes/changesets.js';
@@ -77,6 +78,7 @@ app.get('/', (c) => {
 
 // Runtime WebSocket — unauthenticated at app level (uses its own token auth)
 app.route('/ws/runtime', runtimeWsRoutes);
+app.route('/api/v1/runtime/pairing', runtimePairingExchangeRoutes);
 
 // Workspace WebSocket — mounted at app level to bypass authMiddleware.
 // The route handler performs its own token introspection via Supabase.
@@ -92,6 +94,7 @@ apiV1.use('*', auditMiddleware);
 apiV1.route('/auth', authRoutes);
 apiV1.route('/projects', projectRoutes);
 apiV1.route('/projects', workspaceRoutes);
+apiV1.route('/workspaces', runtimePairingRoutes);
 apiV1.route('/workspaces', gitRoutes);
 apiV1.route('/changesets', changesetRoutes);
 apiV1.route('/', agentHistoryRoutes);

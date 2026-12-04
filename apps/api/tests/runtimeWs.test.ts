@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { sign } from 'hono/jwt';
 import app from '../src/index.js';
 import {
@@ -8,12 +8,28 @@ import {
   sendRuntimeRpc,
 } from '../src/services/runtimeBridge.js';
 
-const SECRET = 'dev-secret-key-change-in-prod';
+import { DEV_RUNTIME_JWT_SECRET as SECRET } from '../src/middleware/auth.js';
+
+function runtimeClaims(overrides: Record<string, unknown> = {}) {
+  const iat = Math.floor(Date.now() / 1000);
+  return {
+    iss: 'co-vibe-worker',
+    aud: 'co-vibe-runtime-bridge',
+    sub: 'rt-test',
+    role: 'runtime',
+    workspaceId: 'ws-test',
+    iat,
+    exp: iat + 3600,
+    ...overrides,
+  };
+}
 
 describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
   beforeEach(() => {
     runtimeBridge.reset();
   });
+  afterEach(() => runtimeBridge.reset());
+
   it('returns 401 Unauthorized when no token is provided', async () => {
     const res = await app.request('/ws/runtime');
     expect(res.status).toBe(401);
@@ -33,12 +49,11 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
   });
 
   it('accepts valid runtime token passed as query parameter', async () => {
-    const payload = {
+    const payload = runtimeClaims({
       sub: 'runtime-node-01',
       role: 'runtime',
       workspaceId: 'ws-789',
-      exp: Math.floor(Date.now() / 1000) + 3600,
-    };
+    });
     const token = await sign(payload, SECRET, 'HS256');
 
     const res = await app.request(`/ws/runtime?token=${token}`);
@@ -51,12 +66,11 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
   });
 
   it('accepts valid runtime token passed via Authorization Bearer header', async () => {
-    const payload = {
+    const payload = runtimeClaims({
       sub: 'runtime-node-02',
       role: 'runtime',
       workspaceId: 'ws-101',
-      exp: Math.floor(Date.now() / 1000) + 3600,
-    };
+    });
     const token = await sign(payload, SECRET, 'HS256');
 
     const res = await app.request('/ws/runtime', {
@@ -72,11 +86,10 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
   });
 
   it('accepts valid runtime token passed via Sec-WebSocket-Protocol header', async () => {
-    const payload = {
+    const payload = runtimeClaims({
       sub: 'runtime-node-03',
       role: 'runtime',
-      exp: Math.floor(Date.now() / 1000) + 3600,
-    };
+    });
     const token = await sign(payload, SECRET, 'HS256');
 
     const res = await app.request('/ws/runtime', {
@@ -121,7 +134,7 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
   it('accepts valid token signed with RUNTIME_JWT_SECRET in production', async () => {
     const runtimeSecret = 'prod-runtime-secret-xyz';
     const token = await sign(
-      { sub: 'runtime-prod-01', workspaceId: 'ws-prod', exp: Math.floor(Date.now() / 1000) + 3600 },
+      runtimeClaims({ sub: 'runtime-prod-01', workspaceId: 'ws-prod' }),
       runtimeSecret,
       'HS256'
     );
@@ -132,6 +145,113 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, any>;
     expect(body.runtimeId).toBe('runtime-prod-01');
+  });
+
+  it('does not accept a user JWT or a signed grant with incomplete runtime claims', async () => {
+    const iat = Math.floor(Date.now() / 1000);
+    const invalidClaims = [
+      { workspaceId: undefined },
+      { workspaceId: '../outside' },
+      { role: 'authenticated' },
+      { iss: 'supabase' },
+      { aud: 'co-vibe-loopback' },
+      { sub: '' },
+      { iat: undefined },
+      { iat: iat + 60 },
+      { exp: undefined },
+      { exp: iat },
+      { exp: iat + 172_800 },
+    ];
+    for (const overrides of invalidClaims) {
+      const token = await sign(runtimeClaims(overrides), SECRET, 'HS256');
+      expect((await app.request(`/ws/runtime?token=${token}`)).status).toBe(401);
+    }
+    const userSecret = 'test-user-signing-secret';
+    const userToken = await sign(runtimeClaims(), userSecret, 'HS256');
+    expect(
+      (
+        await app.request(
+          `/ws/runtime?token=${userToken}`,
+          {},
+          {
+            SUPABASE_JWT_SECRET: userSecret,
+          }
+        )
+      ).status
+    ).toBe(401);
+    expect(
+      (
+        await app.request(
+          `/ws/runtime?token=${userToken}`,
+          {},
+          {
+            ENVIRONMENT: 'production',
+            SUPABASE_JWT_SECRET: userSecret,
+          }
+        )
+      ).status
+    ).toBe(500);
+  });
+
+  it('binds replies to the request socket across multiple workspaces, replacement, close and expiry', async () => {
+    const expiresAt = Date.now() + 60_000;
+    const first = { send: vi.fn(), close: vi.fn() };
+    const other = { send: vi.fn() };
+    const replacement = { send: vi.fn() };
+    const closeFirst = runtimeBridge.registerConnection({
+      runtimeId: 'rt-1',
+      workspaceId: 'ws-1',
+      expiresAt,
+      socket: first,
+    });
+    runtimeBridge.registerConnection({
+      runtimeId: 'rt-1',
+      workspaceId: 'ws-2',
+      expiresAt,
+      socket: other,
+    });
+    const original = sendRuntimeRpc('ws-1', 'git.status');
+    const { requestId } = JSON.parse(first.send.mock.calls[0][0]);
+    expect(
+      runtimeBridge.handleIncomingMessage(other, { type: 'rpc.response', requestId, ok: true })
+    ).toBe(false);
+    const rejected = expect(original).rejects.toBeInstanceOf(RuntimeOfflineError);
+    const closeReplacement = runtimeBridge.registerConnection({
+      runtimeId: 'rt-2',
+      workspaceId: 'ws-1',
+      expiresAt,
+      socket: replacement,
+    });
+    await rejected;
+    expect(first.close).toHaveBeenCalledOnce();
+    closeFirst();
+
+    const current = sendRuntimeRpc('ws-1', 'git.status');
+    const reply = {
+      type: 'rpc.response',
+      requestId: JSON.parse(replacement.send.mock.calls[0][0]).requestId,
+      ok: true,
+      result: 'ready',
+    };
+    expect(runtimeBridge.handleIncomingMessage(first, reply)).toBe(false);
+    expect(runtimeBridge.handleIncomingMessage(replacement, reply)).toBe(true);
+    await expect(current).resolves.toBe('ready');
+    expect(runtimeBridge.handleIncomingMessage(replacement, reply)).toBe(false);
+    closeReplacement();
+    expect(runtimeBridge.hasConnection('ws-1')).toBe(false);
+    expect(runtimeBridge.hasConnection('ws-2')).toBe(true);
+
+    const expired = { send: vi.fn() };
+    runtimeBridge.registerConnection({
+      runtimeId: 'rt-3',
+      workspaceId: 'ws-expired',
+      expiresAt: Date.now(),
+      socket: expired,
+    });
+    await expect(sendRuntimeRpc('ws-expired', 'git.status')).rejects.toBeInstanceOf(
+      RuntimeOfflineError
+    );
+    expect(expired.send).not.toHaveBeenCalled();
   });
 
   it('routes RPC request/response correlation, handles timeouts, offline errors, and close cleanup', async () => {
@@ -148,6 +268,7 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
 
     const cleanup = runtimeBridge.registerConnection({
       runtimeId: 'rt-rpc-1',
+      expiresAt: Date.now() + 60_000,
       workspaceId: 'ws-rpc-1',
       socket: fakeSocket,
     });
@@ -162,7 +283,7 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
     expect(reqPayload.method).toBe('git.status');
     expect(reqPayload.workspaceId).toBe('ws-rpc-1');
 
-    runtimeBridge.handleIncomingMessage({
+    runtimeBridge.handleIncomingMessage(fakeSocket, {
       type: 'rpc.response',
       requestId: reqPayload.requestId,
       ok: true,
@@ -220,11 +341,7 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
 
     try {
       const token = await sign(
-        {
-          sub: 'rt-ws-upgrade',
-          workspaceId: 'ws-upgrade-1',
-          exp: Math.floor(Date.now() / 1000) + 3600,
-        },
+        runtimeClaims({ sub: 'rt-ws-upgrade', workspaceId: 'ws-upgrade-1' }),
         SECRET,
         'HS256'
       );
@@ -275,6 +392,7 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
     // socket.send throwing marks runtime offline immediately
     runtimeBridge.registerConnection({
       runtimeId: 'rt-throw',
+      expiresAt: Date.now() + 60_000,
       workspaceId: 'ws-throw',
       socket: {
         send: () => {
@@ -290,6 +408,7 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
     // reset() cancels pending RPCs cleanly
     runtimeBridge.registerConnection({
       runtimeId: 'rt-reset',
+      expiresAt: Date.now() + 60_000,
       workspaceId: 'ws-reset',
       socket: { send: () => {} },
     });

@@ -21,8 +21,8 @@
 
 ```text
 Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-059 (Live Docker RT-02..RT-04, AI-02, AI-04, 60s DO Soak & Simulated-Network CRDT Verified; Staging/DB/E2E Blocked on Env)
-Completed Tasks:    TASK-001 through TASK-041 (all tasks complete)
+Current Task:       TASK-061 (Authorization implemented and locally verified; live Worker RPC coordination blocked)
+Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verification)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
                     TASK-043 — Supabase PostgreSQL Persistence Wiring & Edge Adapter (COMPLETE)
@@ -42,9 +42,11 @@ Completed Tasks:    TASK-001 through TASK-041 (all tasks complete)
                     TASK-057 — Worker-to-Runtime RPC Bridge, Git/GitHub Flow & Worktree ChangeSet Execution (COMPLETE)
                     TASK-058 — Frontend Status Fidelity, Collaboration Lifecycle & Gemini Header Hardening (COMPLETE)
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
+                    TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          Provision Postgres DATABASE_URL, authenticated Wrangler + Worker secrets, staging tokens/RUNTIME_URL, and E2E credentials; then run db:migrate (001..008), deploy:api/web, verify:staging (CF-01, CF-02, AUTH-01, AUTH-02, RT-01), 24h DO soak (SOAK_DURATION_MS=86400000), and live Playwright E2E (pnpm test:e2e)
+Next Task:          Resolve the TASK-061 live Worker RPC blocker, then TASK-062 agent approval and durable outcomes, then the remaining TASK-059 staged release checks. Staging prerequisites and targeted dependency remediation can proceed in parallel.
 Blocked Tasks:      - `pnpm db:migrate` (`DATABASE_URL`/`POSTGRES_URL` unset), Cloudflare Worker/Pages deploy (`wrangler whoami` unauthenticated), `pnpm verify:staging` (`STAGING_API_URL`/`STAGING_*`/`RUNTIME_URL` unset), and live Playwright E2E (`E2E_BASE_URL`/`E2E_USER_EMAIL`/`E2E_USER_PASSWORD` unset).
+                    - TASK-061 live RPC for Git and change sets uses a WebSocket opened by a separate Worker request. Local Wrangler reproduced the cross-request I/O restriction and a 503.
 Known Risks:        - Long-lived 24h DO memory soak (`SOAK_DURATION_MS=86400000`) remains to be executed on staging Worker environment (local 60s soak `60159ms`/`894` cycles/`45849` persistedBytes/`70.88MB` peakHeapDelta and simulated-network CRDT bench `CRDT_NETWORK_DELAY_MS=50 CRDT_JITTER_MS=20` `p95=195.3ms` pass).
                     - Live Playwright E2E browser run (`COL-01`–`COL-03`, `CS-01`, `BUG-021`) and `AUTH-03` live verification require target staging/dev services and user credentials before production release.
 ```
@@ -1698,7 +1700,7 @@ Cloudflare Worker control plane live on public deployment URL.
 
 ## TASK-040 — Playwright Full E2E Test Suite (`e2e.test.ts`)
 
-Status: INCOMPLETE (STUB)  
+Status: BLOCKED (executable spec delivered in TASK-059, live verification pending)
 Priority: P0  
 Component: Testing  
 Depends on: All previous tasks  
@@ -1740,11 +1742,11 @@ E2E suite automated and passing.
 
 ### Completion Notes
 
-- **Completed Work**: Installed `@playwright/test` to the root workspace and scaffolded `playwright.config.ts` and `workspace.spec.ts` inside `tests/e2e` with `test.step` structure mapping all 8 phases.
-- **Audit Correction (2026-11-26)**: Verified `tests/e2e/workspace.spec.ts` contains commented-out test steps with placeholder `expect(true).toBe(true);` assertions. Reclassified to `INCOMPLETE (STUB)` and tracked completion under `TASK-059`.
+- **Completed Work**: Installed `@playwright/test` and configured the lifecycle scenario under `tests/e2e`. TASK-059 replaced the original placeholders with executable assertions.
+- **Audit History**: The 2026-11-26 audit identified the original scaffold and moved its implementation follow-up to TASK-059.
 - **Files Changed**: `package.json`, `tests/e2e/playwright.config.ts`, `tests/e2e/workspace.spec.ts`
-- **Tests & Validation**: Scaffold only; real end-to-end assertions require live Cloudflare + Supabase + runtime staging environment.
-- **Known Issues**: Real E2E browser assertions commented out.
+- **Tests & Validation**: The spec typechecks, is discovered by Playwright, and launched Chromium in the 2026-12-01 audit. It stopped before authentication because `E2E_USER_EMAIL` was missing.
+- **Known Issues**: The full browser journey still needs live services and E2E credentials.
 - **Next Task**: TASK-041 — Comprehensive System Documentation (`README.md`)
 
 ---
@@ -2658,3 +2660,33 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
   - **CRDT Convergence & DO Soak Harness (`tests/vitest.config.ts`, `tests/collaboration/doHarness.ts`, `crdtConvergence.test.ts`, `workspaceRoomSoak.test.ts`):** Added 5-client Yjs convergence p95 latency benchmark (`< 300ms` SLA) and configurable `WorkspaceRoom` soak/memory-stability test (`SOAK_DURATION_MS`, supporting `86400000` for 24h staging soak).
   - **Coverage Gate, Runtime Checks & CI (`vitest.config.ts`, `.github/workflows/ci.yml`, `.prettierignore`, `apps/runtime/tests/{dockerManager,processManager,runtimeRpcHandlers,testRunner,workerClient}.test.ts`, `apps/api/tests/*`, `apps/web/src/**/*`, `packages/*`):** Expanded `vitest.config.ts` `coverage.include` across all 10 `apps/*` and `packages/*` workspaces (`>= 80%` statements/branches/functions/lines), added explicit `RT-02`/`RT-03`/`RT-04` assertions in runtime tests, and upgraded CI with `pnpm run format:check`, `tsc -p tests/e2e/tsconfig.json --noEmit`, `pnpm run test:coverage`, and a gated `staging-e2e` job.
 - **Verification & Blockers:** `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `tsc -p tests/e2e/tsconfig.json --noEmit`, and `pnpm test:coverage` (`76` files, `469` tests, `83.37%` stmts/lines, `80.67%` branches, `83.96%` funcs) passed on 2026-11-30. Live verification also passed: `pnpm docker:build-sandbox` (`co-vibe-sandbox:latest` on Docker `29.7.2`) + `pnpm --filter @co-vibe/runtime test -- dockerManager.test.ts processManager.test.ts` (`17/17` passed with zero skips, verifying `RT-02`–`RT-04`); `CRDT_NETWORK_DELAY_MS=50 CRDT_JITTER_MS=20 pnpm bench:crdt` (`p50=174.7ms`, `p95=195.3ms < 300ms`, `max=200.4ms`); `SOAK_DURATION_MS=60000 pnpm soak:do` (`60159ms`, `894` cycles, `45849` persistedBytes, `70.88MB` peakHeapDelta); `ContextRetriever` SLA test (`AI-02`: `32.60ms` standalone / `174.65ms` under coverage `< 500ms`, under `40%` token budget); live Ollama (`qwen3.5:4b`) `AI-01` streaming; and live unmocked `AgentOrchestrator` + `GeminiProvider` + `node --test` `needs_fix` repair loop (`AI-04`). Remaining blockers: `pnpm db:migrate` (`DATABASE_URL`/`POSTGRES_URL` unset), Cloudflare deploy (`wrangler whoami` unauthenticated), `pnpm verify:staging` (`STAGING_*`/`RUNTIME_URL` unset), 24h DO soak (`SOAK_DURATION_MS=86400000` unexecuted), and live `pnpm test:e2e` (`E2E_*` unset, keeping `BUG-021` at `FIXED` pending live browser pass).
+
+### TASK-060 — Require runtime confirmation for change-set acceptance (Priority P0)
+
+- **Status:** DONE (2026-12-01)
+- **Depends on:** TASK-057
+
+- Closed BUG-022. Worker acceptance now stays pending on offline or unconfirmed results. Runtime HTTP returns 404 for a missing local proposal, and runtime RPC fails when it has no apply material.
+- Covered the affected branches in the Worker change-set, runtime pairing and runtime RPC suites. See the [audit validation record](audit.md#173-test-results).
+- Durable retry and status reconciliation remain covered by TASK-062.
+
+### TASK-061 — Bind runtime credentials and enforce workspace and realtime roles (Priority P0)
+
+- **Status:** IMPLEMENTED — LIVE WORKER RPC AND STAGING VERIFICATION BLOCKED (2026-12-01)
+- **Depends on:** TASK-055, TASK-056, TASK-057
+
+- The web workspace requests a short-lived, single-use code from the authenticated Worker. An owner or editor enters it in the runtime terminal. The Worker checks workspace membership and the daemon's instance key before issuing dedicated runtime claims. The daemon issues a separate scope-bound local grant and uses authenticated scope for files, processes, agent runs, and change sets. Existing users must pair again. Browser grants are held in page memory. Pair again after a reload, account change, daemon restart, or 24-hour expiry. [Runtime setup](../README.md#development)
+- `runtimeWs.ts`, `runtimeBridge.ts` and `workerClient.ts` bind requests and responses to a scoped, unexpired connection. `workspaceWs.ts` forwards the current membership role to `WorkspaceRoom.ts`. The room preserves the role on the socket across hibernation and prevents viewer document updates while allowing sync reads and awareness.
+- Regression tests cover authorized editor and daemon paths, denied pairing for viewers and non-members, missing/mismatched/expired grants, cross-workspace resources, reply sender and replacement, and viewer writes after wake and reconnect. Local Wrangler and the real daemon verified terminal approval, Worker WebSocket registration, authorized loopback file access, denied missing or mismatched scope, and two room sync handshakes.
+- `pnpm test` and `pnpm test:coverage` passed 468 tests in 77 files. Coverage met the 80% gate with 83.46% statements and lines, 80.71% branches, and 83.86% functions. `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm build`, Playwright typechecking, and `pnpm test:e2e --list --reporter=list` passed. Three live Docker cases returned early because the daemon was unreachable during the suites.
+- Live Worker Git RPC returned 503 in local Wrangler after successful runtime registration. A native WebSocket from the upgrade request could not perform I/O from the later Git HTTP request. Sender binding is verified in the regression tests. Live bridged Git and change-set operations require an architectural decision for connection coordination. This tracks the remaining RPC portion of [SEC-03](audit.md#176-security-audit).
+- `pnpm verify:staging` stopped because `STAGING_API_URL` is unset. Live Playwright requires the staging sign-ins, target services, and interactive runtime approval for both browser contexts. The existing staging CI job needs an approved way to exercise that approval.
+
+### TASK-062 — Enforce agent approval and reconcile durable change-set outcomes (Priority P0)
+
+- **Status:** OPEN
+- **Depends on:** TASK-060, TASK-061
+
+- Carry authorized scope and approval to sensitive tool execution. Propagate cancellation through provider, tool, and process boundaries.
+- Preserve or recover the actual Git apply outcome across a conflicting, repeated, or interrupted acceptance. Align loopback and bridged review with durable history.
+- Verify approved writes, denied actions, timeout cleanup and repeat or interrupted apply before the remaining TASK-059 staging gate.

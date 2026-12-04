@@ -108,61 +108,36 @@ function createMockDockerDeps() {
   };
 }
 
-describe('TokenManager', () => {
-  it('generates a valid 6-digit pairing code with expiration', () => {
-    const tm = new TokenManager('test-secret-key');
-    const info = tm.generatePairingCode(60000);
-
-    expect(info.code).toMatch(/^\d{6}$/);
-    expect(info.expiresAt).toBeGreaterThan(Date.now());
-  });
-
-  it('verifies correct pairing code and invalidates it afterwards', () => {
-    const tm = new TokenManager('test-secret-key');
-    const info = tm.generatePairingCode(60000);
-
-    expect(tm.verifyPairingCode('000000')).toBe(false);
-    expect(tm.verifyPairingCode(info.code)).toBe(true);
-    expect(tm.verifyPairingCode(info.code)).toBe(false);
-  });
-
-  it('rejects expired pairing code', () => {
-    const tm = new TokenManager('test-secret-key');
-    const info = tm.generatePairingCode(-1000);
-
-    expect(tm.verifyPairingCode(info.code)).toBe(false);
-  });
-
-  it('generates and verifies signed HS256 runtime JWT token', () => {
-    const secret = 'custom-test-secret';
-    const tm = new TokenManager(secret, 'test-runtime-123');
-    const tokenInfo = tm.generateRuntimeToken('ws-project-abc');
-
-    expect(tokenInfo.runtimeId).toBe('test-runtime-123');
-    expect(tokenInfo.token.split('.').length).toBe(3);
-
-    const payload = tm.verifyRuntimeToken(tokenInfo.token);
-    expect(payload.sub).toBe('test-runtime-123');
-    expect(payload.role).toBe('runtime');
-    expect(payload.workspaceId).toBe('ws-project-abc');
-  });
-});
-
 describe('Pairing Server HTTP Endpoints', () => {
   let server: Server;
   let tokenManager: TokenManager;
+  const defaultWorkspace = 'ws-route-tests';
   let authToken: string;
   let sandboxMocks: ReturnType<typeof createMockDockerDeps>;
+  const approvedChallenge = '018d82aa-a302-7040-93ab-85393eff5e5c';
   const testPort = 7898;
   const baseUrl = `http://127.0.0.1:${testPort}`;
 
   beforeAll(async () => {
-    tokenManager = new TokenManager('test-secret-key', 'runtime-test-id');
-    authToken = tokenManager.generateRuntimeToken().token;
+    tokenManager = new TokenManager();
+    authToken = tokenManager.createLocalGrant(defaultWorkspace, Date.now() + 60_000).token;
     sandboxMocks = createMockDockerDeps();
     server = createPairingServer(tokenManager, {
       dockerManager: sandboxMocks.dockerManager,
       processManager: sandboxMocks.processManager,
+      approvePairing: async ({ workspaceId, challengeId }) => {
+        if (challengeId !== approvedChallenge) return null;
+        const iat = Math.floor(Date.now() / 1000);
+        return {
+          workspaceId,
+          sub: tokenManager.getIdentity().runtimeId,
+          iat,
+          exp: iat + 60,
+          role: 'runtime',
+          iss: 'co-vibe-worker',
+          aud: 'co-vibe-runtime-bridge',
+        };
+      },
     });
     await new Promise<void>((resolve) => {
       server.listen(testPort, '127.0.0.1', resolve);
@@ -176,11 +151,15 @@ describe('Pairing Server HTTP Endpoints', () => {
     vi.restoreAllMocks();
   });
 
-  function authHeaders(extra: Record<string, string> = {}, token: string = authToken) {
-    return {
-      Authorization: `Bearer ${token}`,
-      ...extra,
-    };
+  function authHeaders(extra: Record<string, string> = {}) {
+    const workspaceId = extra['X-Workspace-Id'] ?? defaultWorkspace;
+    const validId =
+      /^[a-zA-Z0-9._-]+$/.test(workspaceId) && !workspaceId.includes('..') && workspaceId !== '.';
+    const token =
+      workspaceId === defaultWorkspace || !validId
+        ? authToken
+        : tokenManager.createLocalGrant(workspaceId, Date.now() + 60_000).token;
+    return { Authorization: `Bearer ${token}`, 'X-Workspace-Id': workspaceId, ...extra };
   }
 
   it('GET /health, GET /, and GET /api/v1/agent/info are accessible without token', async () => {
@@ -197,49 +176,35 @@ describe('Pairing Server HTTP Endpoints', () => {
     expect(infoRes.status).toBe(200);
   });
 
-  it('GET /api/v1/pairing/code returns active pairing code without token', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/pairing/code`);
+  it('never returns a pairing code and requires a locally approved workspace challenge', async () => {
+    expect((await fetch(`${baseUrl}/api/v1/pairing/code`)).status).toBe(404);
+    const submit = (body: object) =>
+      fetch(`${baseUrl}/api/v1/pairing/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    expect((await submit({ code: '123456' })).status).toBe(400);
+    expect((await submit({ challengeId: approvedChallenge })).status).toBe(400);
+    expect(
+      (await submit({ challengeId: '018d82aa-a302-7040-93ab-85393eff5e5d', workspaceId: 'ws-456' }))
+        .status
+    ).toBe(401);
+
+    const res = await submit({ challengeId: approvedChallenge, workspaceId: 'ws-456' });
     expect(res.status).toBe(200);
-
-    const data = (await res.json()) as Record<string, any>;
-    expect(data.ok).toBe(true);
-    expect(data.code).toMatch(/^\d{6}$/);
-    expect(typeof data.expiresAt).toBe('number');
-  });
-
-  it('POST /api/v1/pairing/verify rejects incorrect code', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/pairing/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: '000000' }),
-    });
-
-    expect(res.status).toBe(401);
-    const data = (await res.json()) as Record<string, any>;
-    expect(data.ok).toBe(false);
-    expect(data.error).toBe('Invalid or expired pairing code');
-  });
-
-  it('POST /api/v1/pairing/verify accepts valid code and exchanges for token', async () => {
-    const codeInfo = tokenManager.getPairingCode();
-
-    const res = await fetch(`${baseUrl}/api/v1/pairing/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: codeInfo.code, workspaceId: 'ws-456' }),
-    });
-
-    expect(res.status).toBe(200);
-    const data = (await res.json()) as Record<string, any>;
-    expect(data.ok).toBe(true);
-    expect(typeof data.token).toBe('string');
-    expect(data.runtimeId).toBe('runtime-test-id');
-    expect(typeof data.expiresAt).toBe('number');
-
-    const statusRes = await fetch(`${baseUrl}/api/v1/pairing/status`);
-    const statusData = (await statusRes.json()) as Record<string, any>;
-    expect(statusData.paired).toBe(true);
-    expect(statusData.runtimeId).toBe('runtime-test-id');
+    const grant = (await res.json()) as { token: string };
+    const checkStatus = async (workspaceId?: string) => {
+      const status = await fetch(`${baseUrl}/api/v1/pairing/status`, {
+        headers: workspaceId
+          ? { Authorization: `Bearer ${grant.token}`, 'X-Workspace-Id': workspaceId }
+          : undefined,
+      });
+      return status.json();
+    };
+    expect(await checkStatus()).toMatchObject({ paired: false });
+    expect(await checkStatus('ws-other')).toMatchObject({ paired: false });
+    expect(await checkStatus('ws-456')).toMatchObject({ paired: true });
   });
 
   it('enforces strict CORS allowlist and omits Access-Control-Allow-Origin for disallowed origins', async () => {
@@ -294,9 +259,9 @@ describe('Pairing Server HTTP Endpoints', () => {
   });
 
   it('rejects unauthenticated, malformed, invalid, and expired bearer tokens with 401 across protected endpoints', async () => {
-    const expiredToken = tokenManager.generateRuntimeToken('ws-1', -60).token;
-    const otherTm = new TokenManager('different-secret', 'other-runtime');
-    const wrongSigToken = otherTm.generateRuntimeToken('ws-1').token;
+    const expiredToken = tokenManager.createLocalGrant('ws-1', Date.now() - 60_000).token;
+    const otherTm = new TokenManager();
+    const wrongSigToken = otherTm.createLocalGrant('ws-1', Date.now() + 60_000).token;
 
     const endpoints: Array<{ url: string; method: string; body?: string }> = [
       { url: `${baseUrl}/api/v1/files`, method: 'GET' },
@@ -354,8 +319,8 @@ describe('Pairing Server HTTP Endpoints', () => {
     expect(expRes.status).toBe(401);
   });
 
-  it('returns 403 Forbidden when JWT workspaceId claim does not match X-Workspace-Id header', async () => {
-    const scopedToken = tokenManager.generateRuntimeToken('ws-alpha').token;
+  it('returns 403 Forbidden for a missing or mismatched workspace header', async () => {
+    const scopedToken = tokenManager.createLocalGrant('ws-alpha', Date.now() + 60_000).token;
 
     const mismatchRes = await fetch(`${baseUrl}/api/v1/files`, {
       headers: {
@@ -366,7 +331,11 @@ describe('Pairing Server HTTP Endpoints', () => {
     expect(mismatchRes.status).toBe(403);
     const data = (await mismatchRes.json()) as Record<string, any>;
     expect(data.ok).toBe(false);
-    expect(data.error).toContain('Workspace ID mismatch');
+    expect(data.error).toContain('Workspace ID missing or mismatched');
+    const missingScope = await fetch(`${baseUrl}/api/v1/files`, {
+      headers: { Authorization: `Bearer ${scopedToken}` },
+    });
+    expect(missingScope.status).toBe(403);
   });
 
   it('GET /api/v1/files initializes workspace directory and seeds files once', async () => {
@@ -582,13 +551,19 @@ describe('Pairing Server HTTP Endpoints', () => {
       .catch(() => {});
   });
 
-  it('handles changeset endpoints: accept saves staged file and reject discards it', async () => {
+  it('handles changeset endpoints: missing changesets fail, accept saves, and reject discards', async () => {
     const { pendingChangeSets } = await import('../src/server/pairingServer.js');
     const testWsId = `test-ws-cs-${Date.now()}`;
     const wsRoot = path.join(process.cwd(), '.workspaces', testWsId);
     await fs.mkdir(wsRoot, { recursive: true });
 
     const changeSetId = `cs-test-${Date.now()}`;
+    const missingRes = await fetch(`${baseUrl}/api/v1/changesets/${changeSetId}/accept`, {
+      method: 'POST',
+      headers: authHeaders({ 'X-Workspace-Id': testWsId }),
+    });
+    expect(missingRes.status).toBe(404);
+
     pendingChangeSets.set(changeSetId, {
       id: changeSetId,
       filePath: 'src/staged.ts',
@@ -598,8 +573,21 @@ describe('Pairing Server HTTP Endpoints', () => {
       createdAt: Date.now(),
     });
 
+    for (const [method, suffix] of [
+      ['GET', ''],
+      ['POST', '/accept'],
+      ['POST', '/reject'],
+    ]) {
+      const crossWorkspace = await fetch(`${baseUrl}/api/v1/changesets/${changeSetId}${suffix}`, {
+        method,
+        headers: authHeaders({ 'X-Workspace-Id': 'ws-other' }),
+      });
+      expect(crossWorkspace.status).toBe(404);
+    }
+    expect(pendingChangeSets.has(changeSetId)).toBe(true);
+
     const getRes = await fetch(`${baseUrl}/api/v1/changesets/${changeSetId}`, {
-      headers: authHeaders(),
+      headers: authHeaders({ 'X-Workspace-Id': testWsId }),
     });
     expect(getRes.status).toBe(200);
     const getData = (await getRes.json()) as Record<string, any>;
@@ -608,7 +596,7 @@ describe('Pairing Server HTTP Endpoints', () => {
 
     const acceptRes = await fetch(`${baseUrl}/api/v1/changesets/${changeSetId}/accept`, {
       method: 'POST',
-      headers: authHeaders(),
+      headers: authHeaders({ 'X-Workspace-Id': testWsId }),
     });
     expect(acceptRes.status).toBe(200);
     const acceptData = (await acceptRes.json()) as Record<string, any>;
@@ -630,7 +618,7 @@ describe('Pairing Server HTTP Endpoints', () => {
 
     const rejectRes = await fetch(`${baseUrl}/api/v1/changesets/${rejectId}/reject`, {
       method: 'POST',
-      headers: authHeaders(),
+      headers: authHeaders({ 'X-Workspace-Id': testWsId }),
     });
     expect(rejectRes.status).toBe(200);
     expect(pendingChangeSets.has(rejectId)).toBe(false);
@@ -723,10 +711,19 @@ describe('Pairing Server HTTP Endpoints', () => {
 
     expect(executionId).toBeTruthy();
 
+    for (const action of ['stdin', 'kill']) {
+      const crossWorkspace = await fetch(`${baseUrl}/api/v1/exec/${executionId}/${action}`, {
+        method: 'POST',
+        headers: authHeaders({ 'X-Workspace-Id': 'ws-other', 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ input: 'different workspace' }),
+      });
+      expect(crossWorkspace.status).toBe(404);
+    }
+
     // Write stdin through container exec stream
     const stdinRes = await fetch(`${baseUrl}/api/v1/exec/${executionId}/stdin`, {
       method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      headers: authHeaders({ 'Content-Type': 'application/json', 'X-Workspace-Id': testWsId }),
       body: JSON.stringify({ input: 'hello sandbox' }),
     });
     expect(stdinRes.status).toBe(200);
@@ -735,7 +732,7 @@ describe('Pairing Server HTTP Endpoints', () => {
     // Terminate the running sandbox process via kill endpoint
     const killRes = await fetch(`${baseUrl}/api/v1/exec/${executionId}/kill`, {
       method: 'POST',
-      headers: authHeaders(),
+      headers: authHeaders({ 'X-Workspace-Id': testWsId }),
     });
     expect(killRes.status).toBe(200);
     const killData = (await killRes.json()) as Record<string, any>;
@@ -749,7 +746,7 @@ describe('Pairing Server HTTP Endpoints', () => {
 
     const killAgainRes = await fetch(`${baseUrl}/api/v1/exec/${executionId}/kill`, {
       method: 'POST',
-      headers: authHeaders(),
+      headers: authHeaders({ 'X-Workspace-Id': testWsId }),
     });
     expect(killAgainRes.status).toBe(404);
 
@@ -806,7 +803,7 @@ describe('Pairing Server HTTP Endpoints', () => {
 
     const killRes = await fetch(`${baseUrl}/api/v1/exec/${executionId}/kill`, {
       method: 'POST',
-      headers: authHeaders(),
+      headers: authHeaders({ 'X-Workspace-Id': testWsId }),
     });
     expect(killRes.status).toBe(404);
 
@@ -895,7 +892,7 @@ describe('Pairing Server HTTP Endpoints', () => {
 
       const partialRes = await fetch(`${baseUrl}/api/v1/changesets/${partialId}/accept`, {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: authHeaders({ 'Content-Type': 'application/json', 'X-Workspace-Id': testWsId }),
         body: JSON.stringify({ acceptedHunks: [hunks[0]] }),
       });
       expect(partialRes.status).toBe(200);
@@ -929,7 +926,7 @@ describe('Pairing Server HTTP Endpoints', () => {
 
       const conflictRes = await fetch(`${baseUrl}/api/v1/changesets/${conflictId}/accept`, {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: authHeaders({ 'Content-Type': 'application/json', 'X-Workspace-Id': testWsId }),
         body: JSON.stringify({ acceptedHunks: hunks }),
       });
       expect(conflictRes.status).toBe(409);

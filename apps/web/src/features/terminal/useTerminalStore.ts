@@ -14,6 +14,7 @@ export interface TerminalSession {
   lines: TerminalLine[];
   isRunning: boolean;
   executionId: string | null;
+  workspaceId?: string | null;
   runType: 'terminal' | 'tests';
   abortController: AbortController | null;
 }
@@ -30,7 +31,8 @@ interface TerminalState {
     sessionId: string,
     isRunning: boolean,
     executionId?: string | null,
-    abortController?: AbortController | null
+    abortController?: AbortController | null,
+    workspaceId?: string | null
   ) => void;
   setSessionTitle: (sessionId: string, title: string) => void;
   setSessionRunType: (sessionId: string, runType: 'terminal' | 'tests') => void;
@@ -101,9 +103,13 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     }
 
     if (target.isRunning && target.executionId && typeof fetch === 'function') {
-      fetchRuntime(`/api/v1/exec/${target.executionId}/kill`, {
-        method: 'POST',
-      }).catch(() => {
+      fetchRuntime(
+        `/api/v1/exec/${target.executionId}/kill`,
+        {
+          method: 'POST',
+        },
+        target.workspaceId || undefined
+      ).catch(() => {
         // Ignore network errors if runtime already exited or is unreachable
       });
     }
@@ -160,7 +166,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
       sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, lines: [] } : s)),
     })),
 
-  setSessionRunning: (sessionId, isRunning, executionId, abortController) =>
+  setSessionRunning: (sessionId, isRunning, executionId, abortController, workspaceId) =>
     set((state) => ({
       sessions: state.sessions.map((s) => {
         if (s.id !== sessionId) return s;
@@ -169,6 +175,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
           isRunning,
           executionId: executionId !== undefined ? executionId : s.executionId,
           abortController: abortController !== undefined ? abortController : s.abortController,
+          workspaceId: workspaceId !== undefined ? workspaceId : s.workspaceId,
         };
       }),
     })),

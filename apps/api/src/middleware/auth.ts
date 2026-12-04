@@ -32,6 +32,7 @@ export type Env = {
 };
 
 export const DEV_JWT_FALLBACK_SECRET = 'dev-secret-key-change-in-prod';
+export const DEV_RUNTIME_JWT_SECRET = 'dev-runtime-only-secret-change-in-prod';
 
 const DEV_OR_TEST_ENVS = new Set(['development', 'dev', 'test']);
 
@@ -66,29 +67,29 @@ export function resolveJwtSecret(
   const processRuntimeSecret =
     typeof process !== 'undefined' ? process.env?.RUNTIME_JWT_SECRET : undefined;
 
+  const supabaseSecret = env?.SUPABASE_JWT_SECRET || processSupabaseSecret;
   const configuredSecret =
-    kind === 'runtime'
-      ? env?.RUNTIME_JWT_SECRET ||
-        env?.SUPABASE_JWT_SECRET ||
-        processRuntimeSecret ||
-        processSupabaseSecret
-      : env?.SUPABASE_JWT_SECRET || processSupabaseSecret;
-
+    kind === 'runtime' ? env?.RUNTIME_JWT_SECRET || processRuntimeSecret : supabaseSecret;
+  const fallbackSecret = kind === 'runtime' ? DEV_RUNTIME_JWT_SECRET : DEV_JWT_FALLBACK_SECRET;
   const isDevOrTest = isDevOrTestEnvironment(env);
 
   if (!configuredSecret) {
     if (isDevOrTest) {
-      return { ok: true, secret: DEV_JWT_FALLBACK_SECRET };
+      return { ok: true, secret: fallbackSecret };
     }
     const reason =
       kind === 'runtime'
-        ? 'Missing RUNTIME_JWT_SECRET / SUPABASE_JWT_SECRET in non-dev/non-test environment'
+        ? 'Missing RUNTIME_JWT_SECRET in non-dev/non-test environment'
         : 'Missing SUPABASE_JWT_SECRET in non-dev/non-test environment';
     console.error('[auth] Server configuration error:', { kind, reason });
     return { ok: false, reason };
   }
 
-  if (configuredSecret === DEV_JWT_FALLBACK_SECRET && !isDevOrTest) {
+  if (
+    (configuredSecret === fallbackSecret && !isDevOrTest) ||
+    (kind === 'runtime' &&
+      (configuredSecret === supabaseSecret || configuredSecret === DEV_JWT_FALLBACK_SECRET))
+  ) {
     const reason =
       kind === 'runtime'
         ? 'Insecure fallback JWT secret configured for runtime auth in non-dev/non-test environment'

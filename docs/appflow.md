@@ -591,9 +591,9 @@ After clicking:
 Connect your local runtime
 
 1. Start the runtime application
-2. Enter this pairing code:
+2. Enter this pairing code in the local runtime terminal:
 
-   X7K-29P
+   041259
 
 3. Waiting for connection...
 

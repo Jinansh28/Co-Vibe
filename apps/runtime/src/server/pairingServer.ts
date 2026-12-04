@@ -6,8 +6,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { PairingVerifySchema, type AgentTaskProgressPayload } from '@co-vibe/protocol';
-import { TokenManager, type JwtPayload } from '../auth/tokenManager.js';
+import {
+  PairingVerifySchema,
+  RuntimeWorkspaceIdSchema,
+  type AgentTaskProgressPayload,
+} from '@co-vibe/protocol';
+import { TokenManager } from '../auth/tokenManager.js';
+import type { ApproveRuntimePairing } from './runtimePairing.js';
 import { DockerManager } from '../docker/DockerManager.js';
 import { ProcessManager } from '../process/ProcessManager.js';
 import { TestRunner } from '../process/TestRunner.js';
@@ -44,6 +49,7 @@ export function getAllowedOrigins(): string[] {
 export interface PairingServerDependencies {
   dockerManager?: DockerManager;
   processManager?: ProcessManager;
+  approvePairing?: ApproveRuntimePairing;
 }
 
 export interface PendingChangeSet {
@@ -76,10 +82,15 @@ export async function applyChangeSetInWorkspace(
     };
   }
 ): Promise<{
-  status: 'accepted' | 'rejected' | 'conflicted';
+  status: 'accepted' | 'rejected' | 'conflicted' | 'unavailable';
   filePath?: string;
   message?: string;
 }> {
+  const removePending = () => {
+    if (opts.pending && pendingChangeSets.get(opts.changeSetId) === opts.pending) {
+      pendingChangeSets.delete(opts.changeSetId);
+    }
+  };
   const patch = opts.pending?.patch ?? opts.remoteChangeSet?.patch;
   const baseRevision = opts.pending?.baseRevision ?? opts.remoteChangeSet?.baseRevision;
   const changedFiles =
@@ -119,26 +130,26 @@ export async function applyChangeSetInWorkspace(
       };
     }
     if (status === 'rejected') {
-      pendingChangeSets.delete(opts.changeSetId);
+      removePending();
       return { status: 'rejected', filePath };
     }
-    pendingChangeSets.delete(opts.changeSetId);
+    removePending();
     return { status: 'accepted', filePath };
   }
 
   if (opts.pending) {
     if (Array.isArray(opts.acceptedHunks) && opts.acceptedHunks.length === 0) {
-      pendingChangeSets.delete(opts.changeSetId);
+      removePending();
       return { status: 'rejected', filePath: opts.pending.filePath };
     }
     const safePath = assertWorkspacePath(workspaceRoot, opts.pending.filePath);
     await fs.mkdir(path.dirname(safePath), { recursive: true });
     await fs.writeFile(safePath, opts.pending.modifiedContent, 'utf8');
-    pendingChangeSets.delete(opts.changeSetId);
+    removePending();
     return { status: 'accepted', filePath: opts.pending.filePath };
   }
 
-  return { status: 'accepted', filePath };
+  return { status: 'unavailable', message: 'No applicable changeset is available in the runtime' };
 }
 
 function loadEnvConfig() {
@@ -188,59 +199,28 @@ export class InvalidWorkspaceIdError extends Error {
   }
 }
 
-const SAFE_WORKSPACE_ID_REGEX = /^[a-zA-Z0-9._-]+$/;
-
 export function validateWorkspaceId(rawWorkspaceId: string): string {
-  const cleanWsId = rawWorkspaceId.trim();
-  if (
-    !cleanWsId ||
-    cleanWsId === '.' ||
-    cleanWsId === '..' ||
-    cleanWsId.includes('..') ||
-    cleanWsId.includes('/') ||
-    cleanWsId.includes('\\') ||
-    cleanWsId.includes('\0') ||
-    !SAFE_WORKSPACE_ID_REGEX.test(cleanWsId)
-  ) {
+  if (!RuntimeWorkspaceIdSchema.safeParse(rawWorkspaceId).success) {
     throw new InvalidWorkspaceIdError();
   }
-  return cleanWsId;
+  return rawWorkspaceId;
 }
 
-function getWorkspaceRoot(req?: http.IncomingMessage) {
-  const currentRoot =
-    process.env.BASE_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT || process.cwd();
-  if (req) {
-    const workspaceId = req.headers['x-workspace-id'];
-    if (workspaceId !== undefined) {
-      if (typeof workspaceId !== 'string') {
-        throw new InvalidWorkspaceIdError();
-      }
-      if (workspaceId.trim()) {
-        const cleanWsId = validateWorkspaceId(workspaceId);
-        const wsSegment = path.join('.workspaces', cleanWsId);
-        if (currentRoot.includes(wsSegment)) {
-          return currentRoot;
-        }
-        const workspacesIdx = currentRoot.indexOf('.workspaces');
-        const baseDir =
-          workspacesIdx !== -1
-            ? currentRoot.slice(0, workspacesIdx).replace(/[\\/]+$/, '')
-            : currentRoot;
-        const workspacesRoot = path.join(baseDir, '.workspaces');
-        return assertWorkspacePath(workspacesRoot, cleanWsId);
-      }
-    }
-  }
-  return currentRoot;
-}
-
-function getWorkspaceKey(req?: http.IncomingMessage): string {
-  const raw = req?.headers['x-workspace-id'];
-  if (typeof raw === 'string' && raw.trim()) {
-    return validateWorkspaceId(raw);
-  }
-  return 'default';
+export function resolveWorkspaceRoot(workspaceId: string): string {
+  const id = validateWorkspaceId(workspaceId);
+  const currentRoot = path.resolve(
+    process.env.BASE_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT || process.cwd()
+  );
+  const segments = currentRoot.split(path.sep);
+  const workspaceDirectoryIndex = segments.indexOf('.workspaces');
+  const workspacesRoot =
+    workspaceDirectoryIndex === -1
+      ? path.join(currentRoot, '.workspaces')
+      : segments.slice(0, workspaceDirectoryIndex + 1).join(path.sep);
+  const workspaceRoot = assertWorkspacePath(workspacesRoot, id);
+  const entry = syncFs.lstatSync(workspaceRoot, { throwIfNoEntry: false });
+  if (entry?.isSymbolicLink()) throw new InvalidWorkspaceIdError();
+  return workspaceRoot;
 }
 
 function toContainerCwd(workspaceRoot: string, safeCwd: string): string {
@@ -339,36 +319,32 @@ export function createPairingRequestHandler(
     const pathname = url.pathname;
     const method = req.method?.toUpperCase();
 
-    // Enforce runtime bearer auth on protected routes
-    let verifiedClaims: JwtPayload | null = null;
+    let workspaceId = '';
+    let workspaceRoot = '';
     if (isProtectedRoute(pathname)) {
       const token = extractBearerToken(req);
-      if (!token) {
+      const grant = token ? tokenManager.verifyLocalGrant(token) : null;
+      if (!grant) {
         res.writeHead(401);
-        res.end(
-          JSON.stringify({ ok: false, error: 'Missing or malformed Authorization Bearer token' })
-        );
+        res.end(JSON.stringify({ ok: false, error: 'Missing, invalid or expired runtime grant' }));
         return;
       }
 
-      try {
-        verifiedClaims = tokenManager.verifyRuntimeToken(token);
-      } catch (err) {
-        res.writeHead(401);
+      const requestedWorkspace = req.headers['x-workspace-id'];
+      if (requestedWorkspace !== grant.workspaceId) {
+        res.writeHead(403);
         res.end(
           JSON.stringify({
             ok: false,
-            error: err instanceof Error ? err.message : 'Invalid or expired runtime token',
+            error: 'Workspace ID missing or mismatched for runtime grant',
           })
         );
         return;
       }
-    }
 
-    // Reject path-traversal or malformed X-Workspace-Id headers up front
-    if (req.headers['x-workspace-id'] !== undefined) {
+      workspaceId = grant.workspaceId;
       try {
-        getWorkspaceRoot(req);
+        workspaceRoot = resolveWorkspaceRoot(workspaceId);
       } catch (err) {
         res.writeHead(403);
         res.end(
@@ -378,20 +354,6 @@ export function createPairingRequestHandler(
           })
         );
         return;
-      }
-
-      if (verifiedClaims?.workspaceId) {
-        const headerWsId = getWorkspaceKey(req);
-        if (verifiedClaims.workspaceId !== headerWsId) {
-          res.writeHead(403);
-          res.end(
-            JSON.stringify({
-              ok: false,
-              error: 'Workspace ID mismatch for runtime token',
-            })
-          );
-          return;
-        }
       }
     }
 
@@ -426,20 +388,7 @@ export function createPairingRequestHandler(
         JSON.stringify({
           name: 'Co-Vibe Runtime Daemon',
           status: 'active',
-          runtimeId: tokenManager.getRuntimeId(),
-        })
-      );
-      return;
-    }
-
-    if ((pathname === '/api/v1/pairing/code' || pathname === '/pairing/code') && method === 'GET') {
-      const codeInfo = tokenManager.getPairingCode();
-      res.writeHead(200);
-      res.end(
-        JSON.stringify({
-          ok: true,
-          code: codeInfo.code,
-          expiresAt: codeInfo.expiresAt,
+          ...tokenManager.getIdentity(),
         })
       );
       return;
@@ -451,7 +400,7 @@ export function createPairingRequestHandler(
         pathname === '/pair') &&
       method === 'POST'
     ) {
-      const body = await parseJsonBody<any>(req);
+      const body = await parseJsonBody<unknown>(req);
       const parsed = PairingVerifySchema.safeParse(body);
 
       if (!parsed.success) {
@@ -459,27 +408,34 @@ export function createPairingRequestHandler(
         res.end(
           JSON.stringify({
             ok: false,
-            error: 'Invalid request payload: 6-digit code required',
-            details: parsed.error.issues,
+            error: 'Workspace and Worker pairing challenge required',
           })
         );
         return;
       }
 
-      const isValid = tokenManager.verifyPairingCode(parsed.data.code);
-
-      if (!isValid) {
+      const controller = new AbortController();
+      res.once('close', () => controller.abort());
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5 * 60 * 1000)]);
+      const grant = await deps?.approvePairing?.(parsed.data, signal).catch(() => null);
+      if (controller.signal.aborted) return;
+      if (
+        !grant ||
+        grant.workspaceId !== parsed.data.workspaceId ||
+        grant.exp * 1000 <= Date.now()
+      ) {
         res.writeHead(401);
         res.end(
           JSON.stringify({
             ok: false,
-            error: 'Invalid or expired pairing code',
+            error: 'Pairing declined, invalid or expired',
           })
         );
         return;
       }
 
-      const tokenInfo = tokenManager.generateRuntimeToken(parsed.data.workspaceId);
+      const tokenInfo = tokenManager.createLocalGrant(grant.workspaceId, grant.exp * 1000);
+      res.setHeader('Cache-Control', 'no-store');
       res.writeHead(200);
       res.end(
         JSON.stringify({
@@ -496,12 +452,15 @@ export function createPairingRequestHandler(
       (pathname === '/api/v1/pairing/status' || pathname === '/pairing/status') &&
       method === 'GET'
     ) {
+      const token = extractBearerToken(req);
+      const grant = token ? tokenManager.verifyLocalGrant(token) : null;
+      res.setHeader('Cache-Control', 'no-store');
       res.writeHead(200);
       res.end(
         JSON.stringify({
           ok: true,
-          paired: Boolean(tokenManager.getActiveToken()),
-          runtimeId: tokenManager.getRuntimeId(),
+          paired: Boolean(grant && grant.workspaceId === req.headers['x-workspace-id']),
+          ...tokenManager.getIdentity(),
         })
       );
       return;
@@ -536,9 +495,6 @@ export function createPairingRequestHandler(
         return;
       }
 
-      const workspaceRoot = getWorkspaceRoot(req);
-      const workspaceKey = getWorkspaceKey(req);
-
       // Security: validate cwd is within workspace root
       let safeCwd: string;
       try {
@@ -552,7 +508,7 @@ export function createPairingRequestHandler(
       let containerId: string;
       try {
         await fs.mkdir(workspaceRoot, { recursive: true });
-        containerId = await dockerManager.ensureWorkspaceContainer(workspaceKey, workspaceRoot);
+        containerId = await dockerManager.ensureWorkspaceContainer(workspaceId, workspaceRoot);
       } catch (err) {
         res.writeHead(503);
         res.end(
@@ -604,7 +560,7 @@ export function createPairingRequestHandler(
       try {
         proc = await processManager.spawnProcess(containerId, [cmd, ...args], {
           processId: executionId,
-          workspaceId: workspaceKey,
+          workspaceId,
           cwd: containerCwd,
           timeoutMs: 60000,
           attachStdin: true,
@@ -671,7 +627,7 @@ export function createPairingRequestHandler(
       const parts = pathname.split('/');
       const executionId = parts.length === 6 ? parts[4] : '';
       const proc = executionId ? processManager.getProcess(executionId) : undefined;
-      if (proc) {
+      if (proc?.workspaceId === workspaceId) {
         await processManager.killProcess(executionId, 'SIGKILL');
         res.writeHead(200);
         res.end(JSON.stringify({ ok: true, message: 'Process terminated' }));
@@ -688,7 +644,9 @@ export function createPairingRequestHandler(
       const body = await parseJsonBody<any>(req);
       const input = typeof body?.input === 'string' ? body.input : '';
 
-      const written = executionId ? processManager.writeStdin(executionId, input) : false;
+      const proc = executionId ? processManager.getProcess(executionId) : undefined;
+      const written =
+        proc?.workspaceId === workspaceId && processManager.writeStdin(executionId, input);
       if (!written) {
         res.writeHead(404);
         res.end(JSON.stringify({ ok: false, error: 'Process not found or stdin closed' }));
@@ -732,7 +690,6 @@ export function createPairingRequestHandler(
         }
       }
 
-      const workspaceRoot = getWorkspaceRoot(req);
       await fs.mkdir(workspaceRoot, { recursive: true });
 
       // Stream progress events as NDJSON
@@ -770,7 +727,6 @@ export function createPairingRequestHandler(
       let worktreeManager: GitWorktreeManager | null = null;
       let baseRevision: string | null = null;
       let executionRoot = workspaceRoot;
-      const workspaceKey = getWorkspaceKey(req);
 
       try {
         // Initialize isolated Git worktree only if workspaceRoot itself is a Git repo with a HEAD commit
@@ -783,7 +739,7 @@ export function createPairingRequestHandler(
           if (trimmedSha) {
             baseRevision = trimmedSha;
             worktreeManager = new GitWorktreeManager(workspaceRoot);
-            worktreePath = path.join(os.tmpdir(), 'co-vibe-worktrees', `${workspaceKey}-${runId}`);
+            worktreePath = path.join(os.tmpdir(), 'co-vibe-worktrees', `${workspaceId}-${runId}`);
             await fs.mkdir(path.dirname(worktreePath), { recursive: true });
             await worktreeManager.createWorktree(baseRevision, worktreePath);
             executionRoot = worktreePath;
@@ -830,8 +786,8 @@ export function createPairingRequestHandler(
 
         // Initialize tool registry with worktree-scoped filesystem & sandboxed shell execution tools
         const sandboxContainerKey = worktreePath
-          ? `${workspaceKey}-wt-${runId.slice(0, 8)}`
-          : workspaceKey;
+          ? `${workspaceId}-wt-${runId.slice(0, 8)}`
+          : workspaceId;
         const sandboxExecutor: ShellCommandExecutor = async (command, args, opts) => {
           const containerId = await dockerManager.ensureWorkspaceContainer(
             sandboxContainerKey,
@@ -1009,8 +965,8 @@ export function createPairingRequestHandler(
           ? body.acceptedHunks.filter((h): h is string => typeof h === 'string')
           : undefined;
         const pending = pendingChangeSets.get(id);
-        if (pending) {
-          const result = await applyChangeSetInWorkspace(pending.workspaceRoot, {
+        if (pending?.workspaceRoot === workspaceRoot) {
+          const result = await applyChangeSetInWorkspace(workspaceRoot, {
             changeSetId: id,
             acceptedHunks,
             pending,
@@ -1040,13 +996,18 @@ export function createPairingRequestHandler(
           );
           return;
         }
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, success: true, status: 'accepted' }));
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, success: false, error: 'ChangeSet not found' }));
         return;
       }
 
       if (pathname.endsWith('/reject') && method === 'POST') {
         const id = pathname.slice('/api/v1/changesets/'.length, -'/reject'.length);
+        if (pendingChangeSets.get(id)?.workspaceRoot !== workspaceRoot) {
+          res.writeHead(404);
+          res.end(JSON.stringify({ ok: false, error: 'ChangeSet not found' }));
+          return;
+        }
         pendingChangeSets.delete(id);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, success: true, status: 'rejected' }));
@@ -1056,7 +1017,7 @@ export function createPairingRequestHandler(
       if (method === 'GET') {
         const id = pathname.slice('/api/v1/changesets/'.length);
         const pending = pendingChangeSets.get(id);
-        if (!pending) {
+        if (pending?.workspaceRoot !== workspaceRoot) {
           res.writeHead(404, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: false, error: 'ChangeSet not found' }));
           return;
@@ -1068,14 +1029,11 @@ export function createPairingRequestHandler(
     }
 
     // File System Endpoints
-    if (pathname.startsWith('/api/v1/files')) {
-      // Very basic token validation for files (in MVP, local is trusted if CORS allows)
-      // For production we'd want to check tokenManager.getActiveToken() against req headers
-
+    if (pathname === '/api/v1/files' || pathname.startsWith('/api/v1/files/')) {
       const targetPath = url.searchParams.get('path') || '.';
       let safePath: string;
       try {
-        safePath = assertWorkspacePath(getWorkspaceRoot(req), targetPath);
+        safePath = assertWorkspacePath(workspaceRoot, targetPath);
       } catch (e: any) {
         res.writeHead(403);
         res.end(JSON.stringify({ ok: false, error: e.message || 'Path not allowed' }));
@@ -1087,47 +1045,39 @@ export function createPairingRequestHandler(
           await fs.mkdir(safePath, { recursive: true });
 
           // Seed real starter files if newly initialized workspace directory
-          const workspaceId = req.headers['x-workspace-id'];
-          if (workspaceId && typeof workspaceId === 'string') {
-            const workspaceRoot = getWorkspaceRoot(req);
-            const initMarker = path.join(workspaceRoot, '.initialized');
-            let isInitialized = false;
-            try {
-              await fs.access(initMarker);
-              isInitialized = true;
-            } catch {
-              isInitialized = false;
-            }
+          const initMarker = path.join(workspaceRoot, '.initialized');
+          let isInitialized = false;
+          try {
+            await fs.access(initMarker);
+            isInitialized = true;
+          } catch {
+            isInitialized = false;
+          }
 
-            if (!isInitialized) {
-              try {
-                const existing = await fs.readdir(workspaceRoot);
-                if (existing.length === 0) {
-                  await fs.writeFile(
-                    path.join(workspaceRoot, 'README.md'),
-                    '# Workspace\n\nWelcome to your collaborative workspace.\n',
-                    'utf8'
-                  );
-                  await fs.writeFile(
-                    path.join(workspaceRoot, 'package.json'),
-                    JSON.stringify(
-                      { name: 'workspace', version: '1.0.0', type: 'module' },
-                      null,
-                      2
-                    ),
-                    'utf8'
-                  );
-                  await fs.mkdir(path.join(workspaceRoot, 'src'), { recursive: true });
-                  await fs.writeFile(
-                    path.join(workspaceRoot, 'src', 'index.js'),
-                    "console.log('Hello from Co-Vibe!');\n",
-                    'utf8'
-                  );
-                }
-                await fs.writeFile(initMarker, new Date().toISOString(), 'utf8');
-              } catch {
-                // Ignore seeding errors in constrained environments
+          if (!isInitialized) {
+            try {
+              const existing = await fs.readdir(workspaceRoot);
+              if (existing.length === 0) {
+                await fs.writeFile(
+                  path.join(workspaceRoot, 'README.md'),
+                  '# Workspace\n\nWelcome to your collaborative workspace.\n',
+                  'utf8'
+                );
+                await fs.writeFile(
+                  path.join(workspaceRoot, 'package.json'),
+                  JSON.stringify({ name: 'workspace', version: '1.0.0', type: 'module' }, null, 2),
+                  'utf8'
+                );
+                await fs.mkdir(path.join(workspaceRoot, 'src'), { recursive: true });
+                await fs.writeFile(
+                  path.join(workspaceRoot, 'src', 'index.js'),
+                  "console.log('Hello from Co-Vibe!');\n",
+                  'utf8'
+                );
               }
+              await fs.writeFile(initMarker, new Date().toISOString(), 'utf8');
+            } catch {
+              // Ignore seeding errors in constrained environments
             }
           }
 

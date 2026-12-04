@@ -144,7 +144,6 @@ describe('AgentPanel Component with Code Snippet Context', () => {
         'http://127.0.0.1:7890/api/v1/agent/run',
         expect.objectContaining({
           method: 'POST',
-          headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
           body: expect.stringContaining('[Code Snippet: src/auth/jwt.ts:L12-L45]'),
         })
       );
@@ -154,6 +153,7 @@ describe('AgentPanel Component with Code Snippet Context', () => {
     const fetchCalls = vi.mocked(global.fetch).mock.calls;
     const runCall = fetchCalls.find((c) => String(c[0]).includes('/api/v1/agent/run'));
     expect(runCall).toBeDefined();
+    expect(new Headers(runCall?.[1]?.headers).get('Content-Type')).toBe('application/json');
     const payload = JSON.parse(runCall![1]!.body as string);
     expect(payload.prompt).toContain('Explain error scenarios');
     expect(payload.prompt).toContain(sampleSnippet.code);

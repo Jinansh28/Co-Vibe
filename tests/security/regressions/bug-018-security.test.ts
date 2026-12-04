@@ -24,7 +24,7 @@ describe('BUG-018 S0 Regression: Runtime Auth, Strict CORS, Sandbox Exec & Polic
   });
 
   it('enforces runtime auth (401/403), strict CORS (no wildcard *), and Docker/ProcessManager routing', async () => {
-    const tokenManager = new TokenManager('bug-018-regression-secret', 'rt-bug-018');
+    const tokenManager = new TokenManager();
     const dockerManager = new DockerManager();
     const dockerInst = dockerManager.getDockerInstance() as unknown as {
       createContainer: (opts: any) => Promise<{ id: string }>;
@@ -95,7 +95,7 @@ describe('BUG-018 S0 Regression: Runtime Auth, Strict CORS, Sandbox Exec & Polic
     expect(unauthExec.status).toBe(401);
 
     // 3. Mismatched workspaceId claim vs X-Workspace-Id must return 403
-    const scopedToken = tokenManager.generateRuntimeToken('ws-allowed').token;
+    const scopedToken = tokenManager.createLocalGrant('ws-allowed', Date.now() + 60_000).token;
     const mismatchFiles = await fetch(`${baseUrl}/api/v1/files`, {
       headers: {
         Authorization: `Bearer ${scopedToken}`,
@@ -106,7 +106,7 @@ describe('BUG-018 S0 Regression: Runtime Auth, Strict CORS, Sandbox Exec & Polic
 
     // 4. Valid token executes via DockerManager (--network=none, CapDrop ALL) + ProcessManager
     const wsId = `bug018-ws-${Date.now()}`;
-    const wsToken = tokenManager.generateRuntimeToken(wsId).token;
+    const wsToken = tokenManager.createLocalGrant(wsId, Date.now() + 60_000).token;
     const validExec = await fetch(`${baseUrl}/api/v1/exec`, {
       method: 'POST',
       headers: {

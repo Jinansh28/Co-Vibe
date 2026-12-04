@@ -15,6 +15,9 @@ build
 .env.*.local
 !.env.example
 .dev.vars
+.env.production.local
+.env.production.*.local
+.env.production
 
 # OS & Editor files
 .DS_Store

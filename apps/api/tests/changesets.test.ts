@@ -84,13 +84,14 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
     const receivedParams: any[] = [];
     runtimeBridge.registerConnection({
       runtimeId: 'rt-cs-1',
+      expiresAt: Date.now() + 60_000,
       workspaceId,
       socket: {
-        send: (raw: string) => {
+        send(raw: string) {
           const req = JSON.parse(raw);
           receivedParams.push(req);
           queueMicrotask(() => {
-            runtimeBridge.handleIncomingMessage({
+            runtimeBridge.handleIncomingMessage(this, {
               type: 'rpc.response',
               requestId: req.requestId,
               ok: true,
@@ -123,12 +124,13 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
   it('propagates 409 Conflict from runtime and persists conflicted status', async () => {
     runtimeBridge.registerConnection({
       runtimeId: 'rt-cs-conflict',
+      expiresAt: Date.now() + 60_000,
       workspaceId,
       socket: {
-        send: (raw: string) => {
+        send(raw: string) {
           const req = JSON.parse(raw);
           queueMicrotask(() => {
-            runtimeBridge.handleIncomingMessage({
+            runtimeBridge.handleIncomingMessage(this, {
               type: 'rpc.response',
               requestId: req.requestId,
               ok: false,
@@ -189,22 +191,52 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
     });
     expect(badSchema.status).toBe(400);
 
-    // Offline fallback on accept when no runtime is connected
     const offlineAccept = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${ownerToken}` },
     });
-    expect(offlineAccept.status).toBe(200);
+    expect(offlineAccept.status).toBe(503);
+    expect((await inMemoryAgentHistoryService.getChangeSetById(changeSetId))?.status).toBe(
+      'pending'
+    );
+
+    const replyWithoutStatus = {
+      send(raw: string) {
+        const { requestId } = JSON.parse(raw);
+        queueMicrotask(() => {
+          runtimeBridge.handleIncomingMessage(this, { type: 'rpc.response', requestId, ok: true });
+        });
+      },
+    };
+    const cleanupMissingStatus = runtimeBridge.registerConnection({
+      runtimeId: 'rt-cs-no-status',
+      expiresAt: Date.now() + 60_000,
+      workspaceId,
+      socket: replyWithoutStatus,
+    });
+    try {
+      const unconfirmedAccept = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+      });
+      expect(unconfirmedAccept.status).toBe(502);
+      expect((await inMemoryAgentHistoryService.getChangeSetById(changeSetId))?.status).toBe(
+        'pending'
+      );
+    } finally {
+      cleanupMissingStatus();
+    }
 
     // Connected runtime returning conflicted payload object (409)
     const cleanupConflictPayload = runtimeBridge.registerConnection({
       runtimeId: 'rt-cs-conflict-res',
+      expiresAt: Date.now() + 60_000,
       workspaceId,
       socket: {
-        send: (raw: string) => {
+        send(raw: string) {
           const req = JSON.parse(raw);
           queueMicrotask(() => {
-            runtimeBridge.handleIncomingMessage({
+            runtimeBridge.handleIncomingMessage(this, {
               type: 'rpc.response',
               requestId: req.requestId,
               ok: true,
@@ -225,22 +257,23 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
     let callNum = 0;
     const cleanupMixed = runtimeBridge.registerConnection({
       runtimeId: 'rt-cs-mixed',
+      expiresAt: Date.now() + 60_000,
       workspaceId,
       socket: {
-        send: (raw: string) => {
+        send(raw: string) {
           const req = JSON.parse(raw);
           callNum += 1;
           const idx = callNum;
           queueMicrotask(() => {
             if (idx === 1) {
-              runtimeBridge.handleIncomingMessage({
+              runtimeBridge.handleIncomingMessage(this, {
                 type: 'rpc.response',
                 requestId: req.requestId,
                 ok: true,
                 result: { status: 'rejected' },
               });
             } else {
-              runtimeBridge.handleIncomingMessage({
+              runtimeBridge.handleIncomingMessage(this, {
                 type: 'rpc.response',
                 requestId: req.requestId,
                 ok: false,

@@ -16,6 +16,7 @@ import {
   applyChangeSetInWorkspace,
   pendingChangeSets,
   validateWorkspaceId,
+  resolveWorkspaceRoot,
 } from './pairingServer.js';
 import { RpcHandlerError, type WorkerClient } from './workerClient.js';
 
@@ -26,17 +27,7 @@ export interface RuntimeRpcDependencies {
 }
 
 export function defaultResolveWorkspaceRoot(workspaceId: string): string {
-  const cleanWsId = validateWorkspaceId(workspaceId);
-  const currentRoot =
-    process.env.BASE_WORKSPACE_ROOT || process.env.WORKSPACE_ROOT || process.cwd();
-  const wsSegment = path.join('.workspaces', cleanWsId);
-  if (currentRoot.includes(wsSegment)) {
-    return currentRoot;
-  }
-  const workspacesIdx = currentRoot.indexOf('.workspaces');
-  const baseDir =
-    workspacesIdx !== -1 ? currentRoot.slice(0, workspacesIdx).replace(/[\\/]+$/, '') : currentRoot;
-  return assertWorkspacePath(path.join(baseDir, '.workspaces'), cleanWsId);
+  return resolveWorkspaceRoot(workspaceId);
 }
 
 export function registerRuntimeRpcHandlers(
@@ -192,7 +183,8 @@ export function registerRuntimeRpcHandlers(
       );
     }
 
-    const pending = pendingChangeSets.get(changeSetId);
+    const localProposal = pendingChangeSets.get(changeSetId);
+    const pending = localProposal?.workspaceRoot === wsRoot ? localProposal : undefined;
     const remoteCs =
       params.changeSet && typeof params.changeSet === 'object'
         ? (params.changeSet as Record<string, any>)
@@ -216,16 +208,25 @@ export function registerRuntimeRpcHandlers(
     if (result.status === 'conflicted') {
       throw new RpcHandlerError('CHANGESET_CONFLICT', result.message || 'Merge conflict', 409);
     }
+    if (result.status === 'unavailable') {
+      throw new RpcHandlerError(
+        'CHANGESET_UNAVAILABLE',
+        result.message || 'ChangeSet unavailable',
+        404
+      );
+    }
 
     return result;
   });
 
-  client.registerRpcHandler('changeset.reject', async (params) => {
+  client.registerRpcHandler('changeset.reject', async (params, req) => {
     const changeSetId = typeof params.changeSetId === 'string' ? params.changeSetId : '';
     if (!changeSetId) {
       throw new RpcHandlerError('INVALID_PARAMS', 'changeSetId is required', 400);
     }
-    pendingChangeSets.delete(changeSetId);
+    if (pendingChangeSets.get(changeSetId)?.workspaceRoot === getSafeWsRoot(req.workspaceId)) {
+      pendingChangeSets.delete(changeSetId);
+    }
     return { status: 'rejected' };
   });
 
