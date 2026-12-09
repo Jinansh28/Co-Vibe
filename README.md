@@ -89,6 +89,8 @@ VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
 ```
 
+For password recovery, add each frontend origin's exact `/reset-password` URL to the Supabase Auth redirect allowlist. For local Vite development this is usually `http://localhost:5173/reset-password`. The recovery email template must direct the user through Supabase's confirmation link. [Supabase redirect settings](https://supabase.com/docs/guides/auth/redirect-urls)
+
 ### API Worker Secrets
 
 For local development with Wrangler, or to deploy, you need to set these secrets via `wrangler secret put <NAME>` or in a `.dev.vars` file in `apps/api/`:

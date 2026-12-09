@@ -17,7 +17,7 @@ describe('ProjectCard Component', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders owner role badge, singular workspace count, and copies join code with temporary feedback', () => {
+  it('renders owner role badge, singular workspace count, and copies join code with temporary feedback', async () => {
     const onOpenWorkspace = vi.fn();
     render(
       <ProjectCard
@@ -40,7 +40,7 @@ describe('ProjectCard Component', () => {
     expect(screen.getByText(/1 workspace$/)).toBeDefined();
 
     const copyBtn = screen.getByRole('button', { name: 'Copy collaboration code JOIN99' });
-    fireEvent.click(copyBtn);
+    await act(async () => fireEvent.click(copyBtn));
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('JOIN99');
     expect(screen.getByText('Copied!')).toBeDefined();
 

@@ -1,204 +1,126 @@
-import React, { useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
+import { JoinProjectSchema } from '@co-vibe/protocol';
+import { Dialog } from '../../components/ui/Dialog.js';
 import { useNotification } from '../../context/NotificationContext.js';
+import { ProjectIcon } from './ProjectIcon.js';
+
+export class InvalidJoinCodeError extends Error {}
 
 interface JoinProjectModalProps {
-  isOpen: boolean;
   onClose: () => void;
-  onJoin: (joinCode: string) => Promise<void>;
+  onJoin: (code: string) => Promise<() => Promise<void>>;
 }
 
-export const JoinProjectModal: React.FC<JoinProjectModalProps> = ({ isOpen, onClose, onJoin }) => {
+export function JoinProjectModal({ onClose, onJoin }: JoinProjectModalProps) {
   const { showNotification } = useNotification();
-  const [joinCode, setJoinCode] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const formId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const pending = useRef(false);
+  const [openWorkspace, setOpenWorkspace] = useState<() => Promise<void>>();
+  const [phase, setPhase] = useState<'joining' | 'opening' | null>(null);
+  const [error, setError] = useState<{ message: string; field: boolean }>();
+  const busy = phase !== null;
 
-  if (!isOpen) return null;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-
-    const trimmedCode = joinCode.trim();
-    if (!trimmedCode) {
-      const msg = 'Collaboration code is required.';
-      setErrorMsg(msg);
-      showNotification(msg, 'warning');
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending.current) return;
+    const code = JoinProjectSchema.safeParse({ joinCode: input.current?.value });
+    if (!code.success) {
+      setError({ message: 'Collaboration code is required.', field: true });
+      input.current?.focus();
       return;
     }
 
-    setIsSubmitting(true);
+    pending.current = true;
+    setError(undefined);
     try {
-      await onJoin(trimmedCode);
+      let open = openWorkspace;
+      if (!open) {
+        setPhase('joining');
+        open = await onJoin(code.data.joinCode);
+        // Keep the confirmed membership when only workspace setup needs another attempt.
+        const confirmedOpen = open;
+        setOpenWorkspace(() => confirmedOpen);
+      }
+      setPhase('opening');
+      await open();
       showNotification('Successfully joined project!', 'success');
-      setJoinCode('');
       onClose();
-    } catch (err: any) {
-      const msg = err.message || 'Failed to join project';
-      setErrorMsg(msg);
-      showNotification(msg, 'error');
+    } catch (cause) {
+      const field = cause instanceof InvalidJoinCodeError;
+      setError({
+        message:
+          cause instanceof Error ? cause.message : 'Could not join the project. Please try again.',
+        field,
+      });
+      if (field) input.current?.focus();
     } finally {
-      setIsSubmitting(false);
+      pending.current = false;
+      setPhase(null);
     }
-  };
+  }
 
   return (
-    <div
-      data-testid="join-project-modal-backdrop"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1000,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'rgba(15, 23, 42, 0.75)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
-        padding: '20px',
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        data-testid="join-project-modal"
-        style={{
-          width: '100%',
-          maxWidth: '480px',
-          padding: '28px',
-          borderRadius: '16px',
-          backgroundColor: '#1e293b',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.5), 0 0 30px rgba(99, 102, 241, 0.15)',
-          color: '#f8fafc',
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: '20px',
-          }}
-        >
-          <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: '#f8fafc' }}>
-            Join Project
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#94a3b8',
-              fontSize: '20px',
-              cursor: 'pointer',
-              padding: '4px',
-              lineHeight: 1,
-            }}
-          >
-            ✕
+    <Dialog
+      title="Join Project"
+      description="Enter the collaboration code to join your team’s project."
+      icon={<ProjectIcon name="people" />}
+      testId="join-project-modal"
+      initialFocus={input}
+      busy={busy}
+      onDismiss={onClose}
+      footer={
+        <>
+          <button className="cv-dialog-secondary" type="button" disabled={busy} onClick={onClose}>
+            {openWorkspace ? 'Close' : 'Cancel'}
           </button>
-        </div>
-
-        {errorMsg && (
-          <div
-            role="alert"
-            style={{
-              padding: '10px 14px',
-              borderRadius: '8px',
-              backgroundColor: 'rgba(239, 68, 68, 0.15)',
-              border: '1px solid rgba(239, 68, 68, 0.3)',
-              color: '#fca5a5',
-              fontSize: '13px',
-              marginBottom: '16px',
-            }}
+          <button
+            className="cv-dialog-primary"
+            type="submit"
+            form={formId}
+            data-testid="join-project-submit-btn"
+            disabled={busy}
           >
-            {errorMsg}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: '24px' }}>
-            <label
-              htmlFor="joinCode"
-              style={{
-                display: 'block',
-                fontSize: '13px',
-                fontWeight: 600,
-                color: '#cbd5e1',
-                marginBottom: '6px',
-              }}
-            >
-              Collaboration Code <span style={{ color: '#f472b6' }}>*</span>
-            </label>
-            <input
-              id="joinCode"
-              type="text"
-              value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value)}
-              placeholder="e.g. ABC123"
-              required
-              autoFocus
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(15, 23, 42, 0.8)',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                color: '#ffffff',
-                fontSize: '14px',
-                boxSizing: 'border-box',
-                outline: 'none',
-              }}
-            />
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              style={{
-                padding: '10px 18px',
-                borderRadius: '8px',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                backgroundColor: 'transparent',
-                color: '#cbd5e1',
-                fontSize: '14px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              data-testid="join-project-submit-btn"
-              disabled={isSubmitting}
-              style={{
-                padding: '10px 20px',
-                borderRadius: '8px',
-                border: 'none',
-                backgroundColor: '#6366f1',
-                color: '#ffffff',
-                fontSize: '14px',
-                fontWeight: 700,
-                cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                opacity: isSubmitting ? 0.7 : 1,
-                boxShadow: '0 4px 12px rgba(99, 102, 241, 0.4)',
-              }}
-            >
-              {isSubmitting ? 'Joining...' : 'Join'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+            {phase === 'joining'
+              ? 'Joining…'
+              : phase === 'opening'
+                ? 'Opening workspace…'
+                : openWorkspace
+                  ? 'Retry opening workspace'
+                  : 'Join Project'}
+          </button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={submit} noValidate aria-busy={busy}>
+        <div className="cv-field">
+          <label htmlFor="joinCode">
+            Collaboration Code <span aria-hidden="true">*</span>
+          </label>
+          <input
+            id="joinCode"
+            ref={input}
+            name="joinCode"
+            type="text"
+            required
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="Enter collaboration code"
+            readOnly={busy || Boolean(openWorkspace)}
+            aria-invalid={Boolean(error?.field)}
+            aria-describedby={error ? formId + '-error' : undefined}
+            onChange={() => setError(undefined)}
+          />
+          {error && (
+            <small id={formId + '-error'} role="alert">
+              {error.message}
+            </small>
+          )}
+        </div>
+      </form>
+    </Dialog>
   );
-};
+}
 
 export default JoinProjectModal;

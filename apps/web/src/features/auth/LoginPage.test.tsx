@@ -1,147 +1,194 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
-import { AuthProvider } from './AuthProvider.js';
-import { LoginPage } from './LoginPage.js';
-import { ProtectedRoute } from './ProtectedRoute.js';
-import { NotificationProvider } from '../../context/NotificationContext.js';
-import { supabase } from '../../lib/supabaseClient.js';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../../App.js';
 
-// Mock Supabase client
-vi.mock('../../lib/supabaseClient.js', () => {
-  const mockAuth = {
-    getSession: vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
-    onAuthStateChange: vi.fn().mockReturnValue({
-      data: { subscription: { unsubscribe: vi.fn() } },
-    }),
-    signInWithPassword: vi.fn(),
-    signUp: vi.fn(),
-    signOut: vi.fn().mockResolvedValue({ error: null }),
-  };
-  return {
-    supabase: {
-      auth: mockAuth,
-    },
-  };
+const auth = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  onAuthStateChange: vi.fn(),
+  signInWithPassword: vi.fn(),
+  signUp: vi.fn(),
+  signOut: vi.fn(),
+  resetPasswordForEmail: vi.fn(),
+  updateUser: vi.fn(),
+}));
+vi.mock('../../lib/supabaseClient.js', () => ({ supabase: { auth } }));
+const email = 'dev@example.com';
+const credentials = { email, password: 'secret123' };
+const user = { id: 'test-user', email };
+const session = { user, access_token: 'test-token' };
+const signedIn = { data: { user, session }, error: null };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+  auth.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } });
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ projects: [] }));
 });
+afterEach(() => vi.restoreAllMocks());
 
-describe('LoginPage & AuthProvider Component', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+async function open() {
+  await act(async () => {
+    render(<App />);
   });
+}
+function fill(address = email, password = credentials.password) {
+  fireEvent.change(screen.getByLabelText('Email Address'), { target: { value: address } });
+  fireEvent.change(screen.getByLabelText('Password', { exact: true }), {
+    target: { value: password },
+  });
+}
+function click(name: string) {
+  fireEvent.click(screen.getByRole('button', { name }));
+}
+function signUp() {
+  fireEvent.click(screen.getByRole('tab', { name: 'Sign Up' }));
+}
 
-  const renderWithProviders = (ui: React.ReactNode, initialSession = null) => {
-    return render(
-      <NotificationProvider>
-        <AuthProvider initialSession={initialSession}>{ui}</AuthProvider>
-      </NotificationProvider>
+describe('Co-Vibe authentication', () => {
+  it('switches modes with the keyboard, keeps typed values and masks the password again', async () => {
+    await open();
+    fill();
+    const password = screen.getByLabelText<HTMLInputElement>('Password', { exact: true });
+    click('Show password');
+    expect(password.type).toBe('text');
+    click('Hide password');
+    expect(password.type).toBe('password');
+    click('Show password');
+    const first = screen.getByRole('tab', { name: 'Sign In' }),
+      second = screen.getByRole('tab', { name: 'Sign Up' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(second);
+    expect(second.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('heading', { name: 'Create an account' })).toBeDefined();
+    expect(password.autocomplete).toBe('new-password');
+    expect(password.value).toBe(credentials.password);
+    expect(password.type).toBe('password');
+    fireEvent.keyDown(second, { key: 'Home' });
+    expect(document.activeElement).toBe(first);
+    expect(screen.getByLabelText<HTMLInputElement>('Email Address').value).toBe(email);
+    expect(password.autocomplete).toBe('current-password');
+  });
+  it.each([
+    ['Sign In', '', 'password', 'Enter your email address.', 'email'],
+    ['Sign In', 'broken', 'password', 'Enter a valid email address.', 'email'],
+    ['Create Account', email, '', 'Enter your password.', 'password'],
+    ['Create Account', email, 'short', 'Use at least 6 characters for your password.', 'password'],
+  ])(
+    'validates %s with %s and directs focus to the invalid field',
+    async (action, address, password, message, field) => {
+      await open();
+      if (action === 'Create Account') signUp();
+      fill(address, password);
+      click(action);
+      expect(screen.getByRole('alert').textContent).toBe(message);
+      expect(document.activeElement?.id).toBe(field);
+      expect(document.activeElement?.getAttribute('aria-invalid')).toBe('true');
+      expect(auth.signInWithPassword).not.toHaveBeenCalled();
+      expect(auth.signUp).not.toHaveBeenCalled();
+    }
+  );
+  it.each(['Sign In', 'Create Account'])(
+    'opens the actual projects dashboard for %s with a session',
+    async (action) => {
+      await open();
+      const api = action === 'Sign In' ? auth.signInWithPassword : auth.signUp;
+      api.mockResolvedValueOnce(signedIn);
+      if (action === 'Create Account') signUp();
+      fill();
+      click(action);
+      await screen.findByTestId('projects-page');
+      expect(api).toHaveBeenCalledWith(credentials);
+      expect(auth.signOut).not.toHaveBeenCalled();
+    }
+  );
+  it('leaves registration awaiting email confirmation when Supabase returns no session', async () => {
+    auth.signUp.mockResolvedValue({ data: { user, session: null }, error: null });
+    await open();
+    signUp();
+    fill();
+    click('Create Account');
+    await screen.findByRole('heading', { name: 'Check your email' });
+    expect(screen.getByRole('status').textContent).toContain(email);
+    expect(screen.queryByTestId('projects-page')).toBeNull();
+    click('Back to sign in');
+    expect(screen.getByLabelText<HTMLInputElement>('Email Address').value).toBe(email);
+  });
+  it.each(['Sign In', 'Create Account'])(
+    'announces service errors and allows retry for %s',
+    async (action) => {
+      await open();
+      const api = action === 'Sign In' ? auth.signInWithPassword : auth.signUp;
+      if (action === 'Create Account') signUp();
+      fill();
+      const message =
+        action === 'Sign In' ? 'Invalid login credentials' : 'Email rate limit exceeded';
+      api.mockResolvedValueOnce({ data: { user: null, session: null }, error: new Error(message) });
+      click(action);
+      expect((await screen.findByRole('alert')).textContent).toBe(message);
+      api.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      click(action);
+      await screen.findByText(/Check your connection/);
+      expect(screen.getByLabelText<HTMLInputElement>('Password', { exact: true }).value).toBe(
+        credentials.password
+      );
+      expect(screen.queryByTestId('projects-page')).toBeNull();
+    }
+  );
+  it('blocks duplicate submissions and mode switches during a pending request', async () => {
+    let finish!: (result: typeof signedIn) => void;
+    auth.signInWithPassword.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
     );
-  };
-
-  it('renders login form with email and password inputs', async () => {
-    renderWithProviders(<LoginPage />);
-
-    expect(screen.getByText('Co-Vibe')).toBeDefined();
-    expect(screen.getByLabelText('Email Address')).toBeDefined();
-    expect(screen.getByLabelText('Password')).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Sign In' })).toBeDefined();
+    await open();
+    fill();
+    click('Sign In');
+    const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Signing in…' });
+    expect(submit.disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('tab', { name: 'Sign Up' }).disabled).toBe(true);
+    fireEvent.submit(submit.form!);
+    expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+    await act(async () => finish(signedIn));
+    await screen.findByTestId('projects-page');
   });
-
-  it('switches between Sign In and Sign Up modes when tab buttons are clicked', async () => {
-    renderWithProviders(<LoginPage />);
-
-    const signUpTab = screen.getByRole('tab', { name: 'Sign Up' });
-    fireEvent.click(signUpTab);
-
-    expect(screen.getByRole('button', { name: 'Create Account' })).toBeDefined();
-
-    const signInTab = screen.getByRole('tab', { name: 'Sign In' });
-    fireEvent.click(signInTab);
-
-    expect(screen.getByRole('button', { name: 'Sign In' })).toBeDefined();
+  it('restores a previously signed-in session directly to projects', async () => {
+    auth.getSession.mockResolvedValue({ data: { session }, error: null });
+    await open();
+    expect(screen.getByTestId('projects-page')).toBeDefined();
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
   });
-
-  it('invokes signInWithPassword when submitting sign in form', async () => {
-    const mockSignIn = vi.spyOn(supabase.auth, 'signInWithPassword').mockResolvedValueOnce({
-      data: {
-        user: { id: 'user-123', email: 'test@example.com' } as any,
-        session: { access_token: 'fake-token' } as any,
-      },
-      error: null,
+  it('requests a Supabase recovery email after validation and supports retry', async () => {
+    await open();
+    fill();
+    click('Forgot password?');
+    expect(screen.queryByLabelText('Password', { exact: true })).toBeNull();
+    auth.resetPasswordForEmail.mockRejectedValueOnce(new Error('Failed to fetch'));
+    click('Send reset link');
+    await screen.findByRole('alert');
+    auth.resetPasswordForEmail.mockResolvedValueOnce({ data: {}, error: null });
+    click('Send reset link');
+    await screen.findByRole('heading', { name: 'Check your email' });
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith(email, {
+      redirectTo: window.location.origin + '/reset-password',
     });
-
-    renderWithProviders(<LoginPage />);
-
-    fireEvent.change(screen.getByLabelText('Email Address'), {
-      target: { value: 'test@example.com' },
-    });
-    fireEvent.change(screen.getByLabelText('Password'), {
-      target: { value: 'secret123' },
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
-
-    await waitFor(() => {
-      expect(mockSignIn).toHaveBeenCalledWith({
-        email: 'test@example.com',
-        password: 'secret123',
-      });
-    });
+    expect(screen.getByRole('status').textContent).toContain('If an account exists');
+    expect(auth.updateUser).not.toHaveBeenCalled();
   });
-
-  it('displays alert message on failed authentication', async () => {
-    vi.spyOn(supabase.auth, 'signInWithPassword').mockResolvedValueOnce({
-      data: { user: null, session: null },
-      error: new Error('Invalid login credentials') as any,
-    });
-
-    renderWithProviders(<LoginPage />);
-
-    fireEvent.change(screen.getByLabelText('Email Address'), {
-      target: { value: 'test@example.com' },
-    });
-    fireEvent.change(screen.getByLabelText('Password'), {
-      target: { value: 'wrongpass' },
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
-
-    await waitFor(() => {
-      expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
-      expect(screen.getAllByText('Invalid login credentials').length).toBeGreaterThan(0);
-    });
-  });
-
-  it('ProtectedRoute renders LoginPage when unauthenticated', async () => {
-    renderWithProviders(
-      <ProtectedRoute>
-        <div data-testid="protected-content">Protected Dashboard</div>
-      </ProtectedRoute>
-    );
-
-    await waitFor(() => {
-      expect(screen.queryByTestId('protected-content')).toBeNull();
-      expect(screen.getByText('Co-Vibe')).toBeDefined();
-    });
-  });
-
-  it('ProtectedRoute renders protected children when session exists', async () => {
-    const mockSession = {
-      user: { id: 'user-123', email: 'test@example.com' },
-      access_token: 'valid-token',
-    } as any;
-
-    renderWithProviders(
-      <ProtectedRoute>
-        <div data-testid="protected-content">Protected Dashboard</div>
-      </ProtectedRoute>,
-      mockSession
-    );
-
-    await waitFor(() => {
-      expect(screen.getByTestId('protected-content')).toBeDefined();
-      expect(screen.getByText('Protected Dashboard')).toBeDefined();
-    });
+  it('offers a fresh link when the recovery URL has no confirmed recovery event, even with a session', async () => {
+    history.replaceState(null, '', '/reset-password');
+    try {
+      auth.getSession.mockResolvedValue({ data: { session }, error: null });
+      await open();
+      expect(screen.getByRole('button', { name: 'Send reset link' })).toBeDefined();
+      expect(screen.queryByLabelText('New password')).toBeNull();
+      expect(auth.updateUser).not.toHaveBeenCalled();
+    } finally {
+      history.replaceState(null, '', '/');
+    }
   });
 });

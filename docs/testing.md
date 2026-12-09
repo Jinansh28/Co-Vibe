@@ -798,3 +798,9 @@ The MVP release candidate is approved for public deployment ONLY when all of the
 - Vitest includes all ten workspace packages plus the script and local integration projects. `pnpm test:coverage` applies the 80% global thresholds. Use one reports directory per running command.
 - Three cases in the runtime Docker and process suites return early when the daemon is unreachable. Confirm daemon and sandbox-image availability and inspect test output before crediting these cases as live coverage.
 - Playwright discovery and typechecking verify the spec and its configuration. The actual scenario requires Chromium, a running app, Worker, Supabase, Docker, provider and E2E credentials. Supply distinct second-user credentials to demonstrate project membership and authorization. See [audit results](audit.md#173-test-results) for the release verification record.
+
+## Verification record — 2026-12-16
+
+The full suite and coverage suite passed 473 tests in 77 files, including three live Docker cases, with two workers and one minimum worker. Coverage was 84.07% lines/statements, 80.59% branches and 85.12% functions. Root typecheck, E2E TypeScript compilation, lint and production build passed. Docker and timing-sensitive fixture failures during an earlier loaded run are recorded in the [audit](audit.md#183-test-results).
+
+Use `pnpm test --maxWorkers=2 --minWorkers=1` and `pnpm test:coverage --maxWorkers=2 --minWorkers=1` to repeat that configuration. Check logs for live-test early returns. Run the delayed CRDT benchmark separately from a build for a comparable baseline. With 50 ms delay and 20 ms jitter, the isolated p95 was 188.6 ms. The 60-second local room soak completed 730 cycles. Playwright stopped at missing E2E_USER_EMAIL and the staging verifier stopped at missing STAGING_API_URL. Staged sign-in with two distinct users, terminal pairing, live provider, hosted Git and the deployed long soak remain outstanding.

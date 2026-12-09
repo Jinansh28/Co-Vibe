@@ -16,6 +16,16 @@ vi.mock('@co-vibe/collaboration', () => ({
   },
 }));
 
+// jsdom lacks the native modal lifecycle. Real top-layer behavior is exercised in Chromium.
+if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+}
+
 // Mock ResizeObserver for Monaco Editor
 class ResizeObserverMock {
   observe() {}

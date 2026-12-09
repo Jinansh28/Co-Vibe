@@ -8,7 +8,13 @@ export interface AuthContextType {
   session: Session | null;
   isLoading: boolean;
   signInWithEmail: (email: string, password: string) => Promise<{ error: Error | null }>;
-  signUpWithEmail: (email: string, password: string) => Promise<{ error: Error | null }>;
+  signUpWithEmail: (
+    email: string,
+    password: string
+  ) => Promise<{
+    error: Error | null;
+    needsEmailConfirmation?: boolean;
+  }>;
   signOut: () => Promise<{ error: Error | null }>;
 }
 
@@ -100,7 +106,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
       if (data.session) {
         updateSession(data.session);
       }
-      return { error: null };
+      return { error: null, needsEmailConfirmation: !data.session };
     } catch (err: any) {
       return { error: err instanceof Error ? err : new Error(String(err)) };
     }

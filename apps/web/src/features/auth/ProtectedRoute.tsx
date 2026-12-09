@@ -1,6 +1,7 @@
-import React, { ReactNode } from 'react';
+import React, { ReactNode, useSyncExternalStore } from 'react';
 import { useAuth } from './useAuth.js';
 import { LoginPage } from './LoginPage.js';
+import { getRecoveryUserId, resetPath, subscribeToRecovery } from './passwordRecovery.js';
 
 interface ProtectedRouteProps {
   children: ReactNode;
@@ -8,6 +9,7 @@ interface ProtectedRouteProps {
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   const { user, isLoading } = useAuth();
+  const recoveryUserId = useSyncExternalStore(subscribeToRecovery, getRecoveryUserId);
 
   if (isLoading) {
     return (
@@ -42,6 +44,9 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
     );
   }
 
+  if (window.location.pathname === resetPath) {
+    return <LoginPage recovery={{ userId: user && user.id === recoveryUserId ? user.id : null }} />;
+  }
   if (!user) {
     return <LoginPage />;
   }

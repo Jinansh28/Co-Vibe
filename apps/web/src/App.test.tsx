@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 import App from './App.js';
@@ -29,7 +29,24 @@ vi.mock('./lib/supabaseClient.js', () => {
 });
 
 describe('Web App Shell UI', () => {
+  afterEach(() => vi.restoreAllMocks());
   it('renders Projects Dashboard when authenticated and transitions to IDE shell on workspace open', async () => {
+    vi.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
+      if (url === '/api/v1/projects' && init?.method === 'POST')
+        return Response.json(
+          {
+            project: {
+              id: '94da9608-34a1-4eca-badd-101f20018311',
+              name: 'Test Workspace Project',
+              activeWorkspaceId: '119e69c8-8d99-4073-84ac-49a067ade172',
+            },
+            member: { role: 'owner' },
+          },
+          { status: 201 }
+        );
+      if (url === '/api/v1/projects') return Response.json({ projects: [] });
+      return new Response(null, { status: 503 });
+    });
     await act(async () => {
       render(<App />);
     });
