@@ -4,15 +4,24 @@ import { NotificationProvider } from './context/NotificationContext.js';
 import { AuthProvider } from './features/auth/AuthProvider.js';
 import { ProtectedRoute } from './features/auth/ProtectedRoute.js';
 import { AppLayout } from './components/layout/AppLayout.js';
+import { useEditorStore } from './features/editor/useEditorStore.js';
 import { ProjectsPage, type WorkspaceSelectionMeta } from './features/projects/ProjectsPage.js';
 
 function MainContent() {
   const [activeView, setActiveView] = useState<'dashboard' | 'workspace'>('dashboard');
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [activeWorkspaceName, setActiveWorkspaceName] = useState<string | null>(null);
   const [activeBranchName, setActiveBranchName] = useState<string | null>(null);
 
-  const handleOpenWorkspace = (_projectId: string, workspaceId?: string) => {
+  const handleOpenWorkspace = (projectId: string, workspaceId?: string) => {
+    useEditorStore.setState({
+      openFiles: [],
+      activeFilePath: null,
+      files: {},
+      pendingCursor: null,
+    });
+    setActiveProjectId(projectId);
     setActiveWorkspaceId(workspaceId || null);
     setActiveView('workspace');
   };
@@ -25,6 +34,7 @@ function MainContent() {
   if (activeView === 'workspace') {
     return (
       <AppLayout
+        projectId={activeProjectId}
         workspaceId={activeWorkspaceId}
         workspaceName={activeWorkspaceName}
         branchName={activeBranchName}

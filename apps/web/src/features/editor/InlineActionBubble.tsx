@@ -2,16 +2,18 @@ import React, { useState, useEffect, useRef } from 'react';
 
 export interface InlineActionBubbleProps {
   filePath: string;
+  autofocus?: boolean;
   selectedText: string;
   startLine: number;
   endLine: number;
   position: { top: number; left: number };
   onSubmit: (prompt: string, actionType?: 'explain' | 'refactor' | 'test' | 'custom') => void;
-  onClose: () => void;
+  onClose: (restoreFocus?: boolean) => void;
 }
 
 export const InlineActionBubble: React.FC<InlineActionBubbleProps> = ({
   filePath,
+  autofocus = true,
   selectedText,
   startLine,
   endLine,
@@ -25,13 +27,13 @@ export const InlineActionBubble: React.FC<InlineActionBubbleProps> = ({
 
   // Focus input on mount
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (autofocus) inputRef.current?.focus();
+  }, [autofocus]);
 
   // Dismiss on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         e.preventDefault();
         onClose();
       }
@@ -46,7 +48,7 @@ export const InlineActionBubble: React.FC<InlineActionBubbleProps> = ({
   useEffect(() => {
     const handleMouseDown = (e: MouseEvent) => {
       if (bubbleRef.current && !bubbleRef.current.contains(e.target as Node)) {
-        onClose();
+        onClose(false);
       }
     };
     document.addEventListener('mousedown', handleMouseDown);
@@ -77,137 +79,48 @@ export const InlineActionBubble: React.FC<InlineActionBubbleProps> = ({
       data-testid="inline-action-bubble"
       role="dialog"
       aria-label="AI Code Action"
-      style={{
-        position: 'absolute',
-        top: Math.max(10, position.top),
-        left: Math.max(16, position.left),
-        width: '380px',
-        maxWidth: 'calc(100% - 32px)',
-        backgroundColor: 'var(--bg-panel-solid, #18181b)',
-        backdropFilter: 'blur(16px)',
-        WebkitBackdropFilter: 'blur(16px)',
-        border: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.15))',
-        borderRadius: 'var(--radius-md, 8px)',
-        boxShadow: '0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.05)',
-        padding: '12px',
-        zIndex: 100,
-        boxSizing: 'border-box',
-        userSelect: 'none',
-      }}
+      className="ed-inline"
+      style={
+        {
+          '--ed-inline-top': position.top + 'px',
+          '--ed-inline-left': position.left + 'px',
+        } as React.CSSProperties
+      }
     >
-      {/* Header with target file & line range badge + close button */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '10px',
-        }}
-      >
-        <div
-          data-testid="inline-action-badge"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            backgroundColor: 'var(--bg-panel-raised, rgba(255, 255, 255, 0.06))',
-            padding: '2px 8px',
-            borderRadius: 'var(--radius-xs, 4px)',
-            border: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.1))',
-            fontSize: '11px',
-            fontFamily: 'var(--font-code, monospace)',
-            color: 'var(--accent, #58a6ff)',
-            fontWeight: 600,
-          }}
-        >
-          <span>
-            [File: {filePath} (Lines {startLine}-{endLine})]
-          </span>
-        </div>
-
+      <header>
+        <span data-testid="inline-action-badge" title={filePath}>
+          {filePath} · Lines {startLine}-{endLine}
+        </span>
         <button
-          onClick={onClose}
+          type="button"
+          onClick={() => onClose()}
           aria-label="Close"
           title="Close (Esc)"
           data-testid="inline-action-close-btn"
-          style={{
-            background: 'none',
-            border: 'none',
-            color: 'var(--text-muted, #8b949e)',
-            cursor: 'pointer',
-            padding: '2px 4px',
-            fontSize: '16px',
-            lineHeight: 1,
-            borderRadius: 'var(--radius-xs, 4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
         >
           ×
         </button>
-      </div>
-
-      {/* Input box */}
-      <div style={{ position: 'relative', marginBottom: '10px' }}>
-        <input
-          ref={inputRef}
-          data-testid="inline-action-input"
-          type="text"
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          onKeyDown={handleInputKeyDown}
-          placeholder="Ask AI about this code or choose an action below..."
-          style={{
-            width: '100%',
-            backgroundColor: 'var(--bg-input, rgba(0, 0, 0, 0.35))',
-            border: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.15))',
-            borderRadius: 'var(--radius-sm, 6px)',
-            color: 'var(--text-primary, #ffffff)',
-            padding: '8px 10px',
-            fontSize: '12px',
-            fontFamily: 'inherit',
-            outline: 'none',
-            boxSizing: 'border-box',
-          }}
-        />
-      </div>
-
-      {/* Quick Action Pills */}
-      <div
-        data-testid="inline-action-pills"
-        style={{
-          display: 'flex',
-          gap: '6px',
-          flexWrap: 'wrap',
-          marginBottom: '8px',
-        }}
-      >
+      </header>
+      <input
+        ref={inputRef}
+        data-testid="inline-action-input"
+        aria-label="Ask AI about selection"
+        type="text"
+        value={prompt}
+        onChange={(e) => setPrompt(e.target.value)}
+        onKeyDown={handleInputKeyDown}
+        placeholder="Ask AI about this code or choose an action below..."
+      />
+      <div data-testid="inline-action-pills" className="ed-inline-actions">
         <button
           type="button"
           data-testid="quick-action-explain"
           onClick={() =>
             onSubmit('Explain what this code does and highlight edge cases.', 'explain')
           }
-          title="Explain what this code does and highlight edge cases."
-          style={{
-            backgroundColor: 'var(--bg-panel-raised, rgba(255, 255, 255, 0.08))',
-            border: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.15))',
-            borderRadius: '12px',
-            padding: '4px 10px',
-            fontSize: '11px',
-            fontWeight: 500,
-            color: 'var(--text-primary, #ffffff)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            transition: 'background-color 0.15s ease',
-          }}
         >
-          <span>⚡ Explain</span>
+          Explain
         </button>
-
         <button
           type="button"
           data-testid="quick-action-refactor"
@@ -217,25 +130,9 @@ export const InlineActionBubble: React.FC<InlineActionBubbleProps> = ({
               'refactor'
             )
           }
-          title="Refactor this code to clean, idiomatic TypeScript with strict types and error handling."
-          style={{
-            backgroundColor: 'var(--bg-panel-raised, rgba(255, 255, 255, 0.08))',
-            border: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.15))',
-            borderRadius: '12px',
-            padding: '4px 10px',
-            fontSize: '11px',
-            fontWeight: 500,
-            color: 'var(--text-primary, #ffffff)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            transition: 'background-color 0.15s ease',
-          }}
         >
-          <span>🛠️ Refactor</span>
+          Refactor
         </button>
-
         <button
           type="button"
           data-testid="quick-action-test"
@@ -245,66 +142,27 @@ export const InlineActionBubble: React.FC<InlineActionBubbleProps> = ({
               'test'
             )
           }
-          title="Generate comprehensive unit tests using vitest for this selected code."
-          style={{
-            backgroundColor: 'var(--bg-panel-raised, rgba(255, 255, 255, 0.08))',
-            border: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.15))',
-            borderRadius: '12px',
-            padding: '4px 10px',
-            fontSize: '11px',
-            fontWeight: 500,
-            color: 'var(--text-primary, #ffffff)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            transition: 'background-color 0.15s ease',
-          }}
         >
-          <span>🧪 Unit Tests</span>
+          Unit Tests
+        </button>
+        <button
+          type="button"
+          onClick={() => onSubmit('Identify and fix issues in the selected code.', 'custom')}
+        >
+          Fix
         </button>
       </div>
-
-      {/* Key Hints Footer */}
-      <div
-        data-testid="inline-action-hints"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: '10px',
-          color: 'var(--text-muted, #8b949e)',
-          borderTop: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.08))',
-          paddingTop: '6px',
-        }}
-      >
+      <footer data-testid="inline-action-hints">
         <span>
-          <kbd style={{ fontFamily: 'var(--font-code, monospace)' }}>Esc</kbd> to close ·{' '}
-          <kbd style={{ fontFamily: 'var(--font-code, monospace)' }}>↵</kbd> to submit
+          <kbd>Esc</kbd> to close · <kbd>↵</kbd> to submit
         </span>
-
         {prompt.trim() && (
-          <button
-            type="button"
-            data-testid="inline-action-submit-btn"
-            onClick={handleSubmitCustom}
-            style={{
-              backgroundColor: 'var(--accent, #58a6ff)',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: 'var(--radius-xs, 4px)',
-              padding: '2px 8px',
-              fontSize: '10px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            Submit
+          <button type="button" data-testid="inline-action-submit-btn" onClick={handleSubmitCustom}>
+            Ask AI
           </button>
         )}
-      </div>
+      </footer>
     </div>
   );
 };
-
 export default InlineActionBubble;

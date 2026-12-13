@@ -170,6 +170,14 @@ describe('Co-Vibe authentication', () => {
     auth.resetPasswordForEmail.mockRejectedValueOnce(new Error('Failed to fetch'));
     click('Send reset link');
     await screen.findByRole('alert');
+    auth.resetPasswordForEmail.mockResolvedValueOnce({
+      data: {},
+      error: { status: 504, message: 'Gateway Timeout' },
+    });
+    click('Send reset link');
+    await screen.findByText(/The reset request timed out/);
+    expect(screen.queryByRole('heading', { name: 'Check your email' })).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>('Email Address').value).toBe(email);
     auth.resetPasswordForEmail.mockResolvedValueOnce({ data: {}, error: null });
     click('Send reset link');
     await screen.findByRole('heading', { name: 'Check your email' });

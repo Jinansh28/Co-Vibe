@@ -13,6 +13,7 @@ export interface DiffData {
 }
 
 export interface DiffReviewModalProps {
+  readOnly?: boolean;
   diffData: DiffData;
   runtimeUrl?: string;
   workspaceId?: string | null;
@@ -23,6 +24,7 @@ export interface DiffReviewModalProps {
 
 export const DiffReviewModal: React.FC<DiffReviewModalProps> = ({
   diffData,
+  readOnly = false,
   runtimeUrl,
   workspaceId,
   onClose,
@@ -171,6 +173,7 @@ export const DiffReviewModal: React.FC<DiffReviewModalProps> = ({
         {/* Modal Diff Viewer Body */}
         <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
           <DiffViewer
+            readOnly={readOnly}
             changeSetId={diffData.changeSetId}
             filePath={diffData.filePath}
             originalContent={diffData.originalContent}

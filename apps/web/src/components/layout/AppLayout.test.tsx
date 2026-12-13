@@ -14,6 +14,8 @@ vi.mock('../../features/auth/useAuth.js', () => ({
 
 describe('AppLayout IDE Shell Grid', () => {
   beforeEach(() => {
+    localStorage.clear();
+    window.innerWidth = 1440;
     useTerminalStore.getState().resetSessions();
     useDiagnosticsStore.getState().clearDiagnostics();
     useFileTreeStore.getState().reset();
@@ -32,46 +34,41 @@ describe('AppLayout IDE Shell Grid', () => {
     render(<AppLayout />);
 
     const sidebarToggle = screen.getByRole('button', { name: /Toggle Sidebar/i });
-    expect(screen.queryByText('Explorer')).not.toBeNull();
+    expect(screen.getByTestId('sidebar-panel').hidden).toBe(false);
 
     // Collapse Sidebar
     fireEvent.click(sidebarToggle);
-    expect(screen.queryByText('Explorer')).toBeNull();
+    expect(screen.getByTestId('sidebar-panel').hidden).toBe(true);
 
     // Expand Sidebar
     fireEvent.click(sidebarToggle);
-    expect(screen.queryByText('Explorer')).not.toBeNull();
+    expect(screen.getByTestId('sidebar-panel').hidden).toBe(false);
   });
 
   it('collapses and expands agent panel when agent panel toggle button is clicked', () => {
     render(<AppLayout />);
 
     const agentToggle = screen.getByRole('button', { name: /Toggle Agent Panel/i });
-    // Initially open: both TopBar button and AgentPanel header text exist (2 elements)
-    expect(screen.getAllByText('AI Agent').length).toBe(2);
+    expect(screen.getByTestId('agent-panel').hidden).toBe(false);
 
-    // Collapse Agent Panel -> only 1 element remains (the TopBar toggle button)
     fireEvent.click(agentToggle);
-    expect(screen.getAllByText('AI Agent').length).toBe(1);
+    expect(screen.getByTestId('agent-panel').hidden).toBe(true);
 
-    // Expand Agent Panel -> 2 elements again
     fireEvent.click(agentToggle);
-    expect(screen.getAllByText('AI Agent').length).toBe(2);
+    expect(screen.getByTestId('agent-panel').hidden).toBe(false);
   });
 
   it('collapses and expands terminal drawer when terminal toggle button is clicked', () => {
     render(<AppLayout />);
 
     const terminalToggle = screen.getByRole('button', { name: /Toggle Terminal/i });
-    expect(screen.queryByTestId('terminal-empty-state')).not.toBeNull();
+    expect(screen.getByTestId('terminal-panel').hidden).toBe(true);
 
-    // Collapse Terminal
     fireEvent.click(terminalToggle);
-    expect(screen.queryByTestId('terminal-empty-state')).toBeNull();
+    expect(screen.getByTestId('terminal-panel').hidden).toBe(false);
 
-    // Expand Terminal
     fireEvent.click(terminalToggle);
-    expect(screen.queryByTestId('terminal-empty-state')).not.toBeNull();
+    expect(screen.getByTestId('terminal-panel').hidden).toBe(true);
   });
 
   it('renders Preview button in TopBar and opens HTML preview pane when an HTML file is active', async () => {
@@ -284,7 +281,7 @@ describe('AppLayout IDE Shell Grid', () => {
     render(<AppLayout initialAgentOpen={false} initialTerminalOpen={true} />);
 
     // AgentPanel is initially closed
-    expect(screen.queryByTestId('agent-panel')).toBeNull();
+    expect(screen.getByTestId('agent-panel').hidden).toBe(true);
 
     // Switch to problems tab
     fireEvent.click(screen.getByTestId('terminal-tab-problems'));
@@ -379,6 +376,13 @@ describe('AppLayout IDE Shell Grid', () => {
       expect(active?.executionId).toBe('exec-node-2');
     });
 
+    const panel = screen.getByTestId('terminal-panel');
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal drawer' }));
+    expect(panel.hidden).toBe(true);
+    expect(abort1.signal.aborted).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal drawer' }));
+    expect(screen.getByTestId('terminal-panel')).toBe(panel);
+    expect(screen.getByTestId('session-tab-default')).toBeDefined();
     // Tab 1 is still running untouched
     expect(useTerminalStore.getState().sessions[0].isRunning).toBe(true);
     expect(useTerminalStore.getState().sessions[0].executionId).toBe('exec-dev-1');

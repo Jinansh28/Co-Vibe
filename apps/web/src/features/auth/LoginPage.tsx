@@ -135,6 +135,13 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
     try {
       if (mode === 'request') {
         const { error } = await requestPasswordReset(address);
+        if (error?.status === 504 || error?.code === 'request_timeout') {
+          setError({
+            message:
+              'The reset request timed out. Check your inbox and spam folder before requesting another link.',
+          });
+          return;
+        }
         if (error) throw error;
         setNotice('reset');
       } else if (mode === 'update' && recovery?.userId) {

@@ -48,9 +48,9 @@ describe('InlineActionBubble Component', () => {
     expect(screen.getByTestId('quick-action-explain')).toBeDefined();
     expect(screen.getByTestId('quick-action-refactor')).toBeDefined();
     expect(screen.getByTestId('quick-action-test')).toBeDefined();
-    expect(screen.getByText(/⚡ Explain/i)).toBeDefined();
-    expect(screen.getByText(/🛠️ Refactor/i)).toBeDefined();
-    expect(screen.getByText(/🧪 Unit Tests/i)).toBeDefined();
+    expect(screen.getByText(/^Explain$/i)).toBeDefined();
+    expect(screen.getByText(/^Refactor$/i)).toBeDefined();
+    expect(screen.getByText(/^Unit Tests$/i)).toBeDefined();
   });
 
   it('calls onSubmit with explanation prompt when Explain pill is clicked', () => {

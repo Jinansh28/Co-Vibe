@@ -24,9 +24,9 @@ describe('TerminalPane Component with Problems Drawer & Multi-Tab Sessions', () 
     expect(screen.getByTestId('new-terminal-btn')).toBeDefined();
   });
 
-  it('does not render anything when isOpen is false', () => {
+  it('hides the terminal without unmounting it', () => {
     const { container } = render(<TerminalPane isOpen={false} />);
-    expect(container.firstChild).toBeNull();
+    expect((container.firstElementChild as HTMLElement).hidden).toBe(true);
   });
 
   it('does not show problem count badge on Problems tab when diagnostics store is empty', () => {

@@ -1,9 +1,21 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { RUNTIME_URL, fetchRuntime, pairWithRuntime } from '../../lib/runtimeConfig.js';
-
-export type RuntimeConnectionStatus = 'paired' | 'unpaired' | 'offline';
+import React from 'react';
+import { CollaborationBadge, PresenceAvatars } from '../../features/collaboration/PresencePanel.js';
+import type {
+  CollaborationSnapshot,
+  PresenceProfile,
+} from '../../features/collaboration/presence.js';
+import {
+  connectionLabels,
+  type RuntimeConnection,
+} from '../../features/runtime/useRuntimeConnection.js';
 
 interface TopBarProps {
+  collaboration?: CollaborationSnapshot;
+  identity?: PresenceProfile;
+  onRetryCollaboration?: () => void;
+  readOnly?: boolean;
+  onShowPeople?: () => void;
+  onResetLayout?: () => void;
   isSidebarOpen: boolean;
   onToggleSidebar: () => void;
   isTerminalOpen: boolean;
@@ -14,11 +26,8 @@ interface TopBarProps {
   onTogglePreview?: () => void;
   activeFilePath?: string | null;
   workspaceName?: string | null;
-  workspaceId?: string | null;
-  accessToken?: string;
+  runtime: RuntimeConnection;
   branchName?: string | null;
-  pollIntervalMs?: number;
-  onRuntimeStatusChange?: (status: RuntimeConnectionStatus) => void;
   onRunProject?: () => void;
   onRunTests?: () => void;
   onBackToDashboard?: () => void;
@@ -36,118 +45,24 @@ export const TopBar: React.FC<TopBarProps> = ({
   onTogglePreview,
   activeFilePath,
   workspaceName,
-  workspaceId,
-  accessToken,
+  collaboration,
+  identity,
+  onRetryCollaboration,
+  readOnly = false,
+  onShowPeople,
+  onResetLayout,
+  runtime,
   branchName,
-  pollIntervalMs = 15000,
-  onRuntimeStatusChange,
   onRunProject,
   onRunTests,
   onBackToDashboard,
   onOpenQuickOpen,
 }) => {
-  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeConnectionStatus>('offline');
-  const [isPairing, setIsPairing] = useState(false);
-  const [pairingCode, setPairingCode] = useState<string | null>(null);
-  const [pairingError, setPairingError] = useState<string | null>(null);
-  const pairingRequest = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    setIsPairing(false);
-    setPairingCode(null);
-    setPairingError(null);
-    return () => {
-      pairingRequest.current?.abort();
-      pairingRequest.current = null;
-    };
-  }, [workspaceId, accessToken]);
-
-  const updateRuntimeStatus = useCallback(
-    (next: RuntimeConnectionStatus) => {
-      setRuntimeStatus(next);
-      onRuntimeStatusChange?.(next);
-    },
-    [onRuntimeStatusChange]
-  );
-
-  const checkRuntimeStatus = useCallback(
-    async (isCancelled?: () => boolean) => {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
-      try {
-        const healthRes = await fetch(`${RUNTIME_URL}/health`, { signal: controller.signal });
-        if (!healthRes || !healthRes.ok) {
-          if (!isCancelled?.()) updateRuntimeStatus('offline');
-          return;
-        }
-        try {
-          const pairingRes = await fetchRuntime(
-            '/api/v1/pairing/status',
-            {
-              signal: controller.signal,
-            },
-            workspaceId || undefined
-          );
-          if (pairingRes?.ok) {
-            const data = (await pairingRes.json()) as { paired?: boolean };
-            if (!isCancelled?.()) {
-              updateRuntimeStatus(data?.paired ? 'paired' : 'unpaired');
-            }
-            return;
-          }
-        } catch {
-          // Health succeeded; treat pairing status error as unpaired
-        }
-        if (!isCancelled?.()) updateRuntimeStatus('unpaired');
-      } catch {
-        if (!isCancelled?.()) updateRuntimeStatus('offline');
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    },
-    [updateRuntimeStatus, workspaceId]
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    checkRuntimeStatus(() => cancelled);
-    const intervalId = setInterval(() => {
-      checkRuntimeStatus(() => cancelled);
-    }, pollIntervalMs);
-    return () => {
-      cancelled = true;
-      clearInterval(intervalId);
-    };
-  }, [checkRuntimeStatus, pollIntervalMs]);
-
-  const handlePairClick = async () => {
-    if (runtimeStatus !== 'unpaired' || pairingRequest.current || !workspaceId || !accessToken)
-      return;
-    const controller = new AbortController();
-    pairingRequest.current = controller;
-    setIsPairing(true);
-    setPairingError(null);
-    try {
-      await pairWithRuntime(workspaceId, accessToken, setPairingCode, controller.signal);
-      updateRuntimeStatus('paired');
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        setPairingError(error instanceof Error ? error.message : 'Runtime pairing failed');
-      }
-    } finally {
-      if (pairingRequest.current === controller) {
-        pairingRequest.current = null;
-        setIsPairing(false);
-        setPairingCode(null);
-      }
-    }
-  };
-
   const isHtmlActive = Boolean(
     activeFilePath && (activeFilePath.endsWith('.html') || activeFilePath.endsWith('.htm'))
   );
   const displayWorkspaceName = workspaceName?.trim() || 'Workspace';
-  const displayBranchName = branchName?.trim() || 'main';
+  const displayBranchName = branchName?.trim() || '—';
   return (
     <header
       style={{
@@ -163,7 +78,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       }}
     >
       {/* Left section: Panel toggle + Brand logo */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      <div className="ws-top-left" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
         {onBackToDashboard && (
           <button
             onClick={onBackToDashboard}
@@ -188,7 +103,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           onClick={onToggleSidebar}
-          title={isSidebarOpen ? 'Collapse Sidebar (Ctrl+B)' : 'Expand Sidebar (Ctrl+B)'}
+          title={isSidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
           aria-label="Toggle Sidebar"
           style={{
             padding: '4px 8px',
@@ -216,30 +131,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           Sidebar
         </button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span
-            style={{
-              fontWeight: 700,
-              fontSize: '14px',
-              letterSpacing: '-0.3px',
-              color: 'var(--text-primary)',
-            }}
-          >
-            Co-Vibe
-          </span>
-          <span
-            style={{
-              fontSize: '10px',
-              fontWeight: 600,
-              padding: '2px 6px',
-              borderRadius: 'var(--radius-xs)',
-              backgroundColor: 'var(--accent-subtle)',
-              color: 'var(--accent)',
-              border: '1px solid rgba(91, 141, 239, 0.3)',
-            }}
-          >
-            IDE
-          </span>
+        <div className="ws-top-brand" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 32 32">
+            <path fill="var(--pd-accent)" d="M11 2h11l7 7v9l-6-4-4-5h-7l-6 7-5-3z" />
+            <path fill="var(--pd-logo-light)" d="m2 15 6-2 5 5h7l5-5 5 4-4 8-6 5H9l-7-7z" />
+          </svg>
+          <strong>Co-Vibe</strong>
         </div>
 
         <div
@@ -252,6 +149,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         />
 
         <div
+          className="ws-top-project"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -284,7 +182,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Center section: Execution controls & Quick Open */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <div className="ws-top-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         <button
           onClick={onOpenQuickOpen}
           className="topbar-quick-open-btn"
@@ -337,6 +235,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           onClick={onRunProject}
+          disabled={readOnly}
           title="Run project application"
           aria-label="Run Project"
           style={{
@@ -395,6 +294,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           onClick={onRunTests}
+          disabled={readOnly}
           title="Run test suites"
           aria-label="Run Tests"
           style={{
@@ -424,76 +324,42 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Right section: Presence & Panel toggles */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        {/* Live runtime health & pairing status indicator */}
+      <div className="ws-top-right" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        {collaboration && identity ? (
+          <>
+            <CollaborationBadge state={collaboration.state} onRetry={onRetryCollaboration} />
+            <PresenceAvatars snapshot={collaboration} identity={identity} onShow={onShowPeople} />
+            {readOnly && <span className="cv-read-only">Read-only</span>}
+          </>
+        ) : null}
+        {onResetLayout && (
+          <details className="ws-settings">
+            <summary aria-label="Workspace layout settings" title="Workspace layout settings">
+              ⚙
+            </summary>
+            <button
+              onClick={(e) => {
+                onResetLayout();
+                e.currentTarget.closest('details')?.removeAttribute('open');
+              }}
+            >
+              Restore default layout
+            </button>
+          </details>
+        )}
         <button
           type="button"
+          className={'rt-badge rt-' + runtime.state}
           data-testid="runtime-status-badge"
-          data-status={runtimeStatus}
-          onClick={handlePairClick}
-          disabled={runtimeStatus !== 'unpaired' || isPairing || !workspaceId || !accessToken}
-          title={
-            runtimeStatus === 'paired'
-              ? 'Local runtime daemon is healthy and paired'
-              : runtimeStatus === 'unpaired'
-                ? 'Local runtime reachable — click to pair'
-                : 'Local runtime daemon is offline'
-          }
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '2px 8px',
-            borderRadius: 'var(--radius-sm)',
-            backgroundColor: 'var(--bg-input)',
-            border: '1px solid var(--border-subtle)',
-            fontSize: '11px',
-            color:
-              runtimeStatus === 'paired'
-                ? 'var(--text-secondary)'
-                : runtimeStatus === 'unpaired'
-                  ? 'var(--warning, #d29922)'
-                  : 'var(--text-muted)',
-            cursor: runtimeStatus === 'unpaired' ? 'pointer' : 'default',
-          }}
+          data-status={runtime.status.status}
+          data-connection-state={runtime.state}
+          onClick={runtime.open}
+          aria-label={'Runtime ' + connectionLabels[runtime.state] + '. Open runtime connection'}
+          title="Manage local runtime"
         >
-          <span
-            style={{
-              width: '6px',
-              height: '6px',
-              borderRadius: '50%',
-              backgroundColor:
-                runtimeStatus === 'paired'
-                  ? 'var(--success)'
-                  : runtimeStatus === 'unpaired'
-                    ? 'var(--warning, #d29922)'
-                    : 'var(--error, #f85149)',
-            }}
-          />
-          <span>
-            {runtimeStatus === 'paired'
-              ? 'Runtime Paired'
-              : runtimeStatus === 'unpaired'
-                ? isPairing
-                  ? 'Pairing...'
-                  : 'Runtime Unpaired'
-                : 'Runtime Offline'}
-          </span>
+          <span className="rt-state-dot" />
+          <span>Runtime {connectionLabels[runtime.state]}</span>
         </button>
-        {(pairingCode || pairingError) && (
-          <span role="status" style={{ fontSize: '12px', color: 'var(--text-primary)' }}>
-            {pairingCode ? (
-              <>
-                Enter <strong>{pairingCode}</strong> in the runtime terminal.
-                <button type="button" onClick={() => pairingRequest.current?.abort()}>
-                  Cancel
-                </button>
-              </>
-            ) : (
-              pairingError
-            )}
-          </span>
-        )}
 
         {/* Terminal Toggle Button */}
         <button

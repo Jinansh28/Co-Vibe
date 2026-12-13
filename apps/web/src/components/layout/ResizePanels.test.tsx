@@ -8,7 +8,7 @@ import { useDiagnosticsStore } from '../../features/editor/useDiagnosticsStore.j
 import { useTerminalStore } from '../../features/terminal/useTerminalStore.js';
 
 vi.mock('../../features/auth/useAuth.js', () => ({
-  useAuth: () => ({ user: { email: 'test@example.com' } }),
+  useAuth: () => ({ user: { id: 'layout-tester', email: 'test@example.com' } }),
 }));
 
 function setViewportSize(width: number, height: number) {
@@ -60,6 +60,7 @@ function dragHandle(
 
 describe('Workspace Panel Resizing (Sidebar, Terminal, AI Agent)', () => {
   beforeEach(() => {
+    localStorage.clear();
     setViewportSize(1440, 900);
     useTerminalStore.getState().resetSessions();
     useDiagnosticsStore.getState().clearDiagnostics();
@@ -74,20 +75,20 @@ describe('Workspace Panel Resizing (Sidebar, Terminal, AI Agent)', () => {
   });
 
   it('resizes the File Explorer Sidebar horizontally in both directions and enforces min/max bounds', () => {
-    render(<AppLayout />);
+    render(<AppLayout initialTerminalOpen />);
 
     const sidebar = screen.getByTestId('sidebar-panel');
     const handle = screen.getByTestId('sidebar-resize-handle');
 
-    expect(sidebar.style.width).toBe('260px');
+    expect(sidebar.style.width).toBe('240px');
 
     // Drag right by +80px -> 340px
     dragHandle(handle, { clientX: 260 }, { clientX: 340 });
-    expect(sidebar.style.width).toBe('340px');
+    expect(sidebar.style.width).toBe('320px');
 
     // Drag left by -120px -> 220px
     dragHandle(handle, { clientX: 340 }, { clientX: 220 });
-    expect(sidebar.style.width).toBe('220px');
+    expect(sidebar.style.width).toBe('200px');
 
     // Drag past minimum -> clamped at 180px (never collapses unintentionally)
     dragHandle(handle, { clientX: 220 }, { clientX: 20 });
@@ -99,7 +100,7 @@ describe('Workspace Panel Resizing (Sidebar, Terminal, AI Agent)', () => {
   });
 
   it('resizes the Terminal Panel vertically in both directions and enforces min/max bounds', () => {
-    render(<AppLayout />);
+    render(<AppLayout initialTerminalOpen />);
 
     const terminal = screen.getByTestId('terminal-panel');
     const handle = screen.getByTestId('terminal-resize-handle');
@@ -124,24 +125,24 @@ describe('Workspace Panel Resizing (Sidebar, Terminal, AI Agent)', () => {
   });
 
   it('resizes the AI Agent Panel horizontally in both directions and enforces min/max bounds', () => {
-    render(<AppLayout />);
+    render(<AppLayout initialTerminalOpen />);
 
     const agent = screen.getByTestId('agent-panel');
     const handle = screen.getByTestId('agent-resize-handle');
 
-    expect(agent.style.width).toBe('320px');
+    expect(agent.style.width).toBe('350px');
 
     // Drag left edge left by 100px -> width increases to 420px
     dragHandle(handle, { clientX: 1120 }, { clientX: 1020 });
-    expect(agent.style.width).toBe('420px');
+    expect(agent.style.width).toBe('450px');
 
     // Drag left edge right by 130px -> width decreases to 290px
     dragHandle(handle, { clientX: 1020 }, { clientX: 1150 });
-    expect(agent.style.width).toBe('290px');
+    expect(agent.style.width).toBe('320px');
 
     // Drag past minimum -> clamped at 260px
     dragHandle(handle, { clientX: 1150 }, { clientX: 1420 });
-    expect(agent.style.width).toBe('260px');
+    expect(agent.style.width).toBe('280px');
 
     // Drag past maximum -> clamped at 520px
     dragHandle(handle, { clientX: 1180 }, { clientX: 400 });
@@ -155,7 +156,7 @@ describe('Workspace Panel Resizing (Sidebar, Terminal, AI Agent)', () => {
       getActiveContent: () => '<p>Preview</p>',
     });
 
-    render(<AppLayout />);
+    render(<AppLayout initialTerminalOpen />);
 
     const appLayout = screen.getByTestId('app-layout');
     const mainRow = screen.getByTestId('workspace-main-row');
@@ -176,7 +177,7 @@ describe('Workspace Panel Resizing (Sidebar, Terminal, AI Agent)', () => {
   });
 
   it('prevents text selection, mounts drag shield overlay, and cleans up after pointerup/pointercancel', () => {
-    render(<AppLayout />);
+    render(<AppLayout initialTerminalOpen />);
 
     const handle = screen.getByTestId('sidebar-resize-handle');
 
@@ -198,13 +199,13 @@ describe('Workspace Panel Resizing (Sidebar, Terminal, AI Agent)', () => {
 
     // Repeated drags work without getting stuck
     dragHandle(handle, { clientX: 260 }, { clientX: 310 });
-    expect(screen.getByTestId('sidebar-panel').style.width).toBe('310px');
+    expect(screen.getByTestId('sidebar-panel').style.width).toBe('290px');
     dragHandle(handle, { clientX: 310 }, { clientX: 275 });
-    expect(screen.getByTestId('sidebar-panel').style.width).toBe('275px');
+    expect(screen.getByTestId('sidebar-panel').style.width).toBe('255px');
   });
 
   it('preserves resized dimensions across panel toggle open/close cycles', () => {
-    render(<AppLayout />);
+    render(<AppLayout initialTerminalOpen />);
 
     dragHandle(screen.getByTestId('sidebar-resize-handle'), { clientX: 260 }, { clientX: 330 });
     dragHandle(screen.getByTestId('terminal-resize-handle'), { clientY: 680 }, { clientY: 580 });
@@ -215,32 +216,34 @@ describe('Workspace Panel Resizing (Sidebar, Terminal, AI Agent)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Toggle Terminal/i }));
     fireEvent.click(screen.getByRole('button', { name: /Toggle Agent Panel/i }));
 
-    expect(screen.queryByTestId('sidebar-panel')).toBeNull();
-    expect(screen.queryByTestId('terminal-panel')).toBeNull();
-    expect(screen.queryByTestId('agent-panel')).toBeNull();
+    expect(screen.getByTestId('sidebar-panel').hidden).toBe(true);
+    expect(screen.getByTestId('terminal-panel').hidden).toBe(true);
+    expect(screen.getByTestId('agent-panel').hidden).toBe(true);
 
     // Toggle all three open again -> custom sizes are preserved
     fireEvent.click(screen.getByRole('button', { name: /Toggle Sidebar/i }));
     fireEvent.click(screen.getByRole('button', { name: /Toggle Terminal/i }));
     fireEvent.click(screen.getByRole('button', { name: /Toggle Agent Panel/i }));
 
-    expect(screen.getByTestId('sidebar-panel').style.width).toBe('330px');
+    expect(screen.getByTestId('sidebar-panel').style.width).toBe('310px');
     expect(screen.getByTestId('terminal-panel').style.height).toBe('320px');
-    expect(screen.getByTestId('agent-panel').style.width).toBe('420px');
+    expect(screen.getByTestId('agent-panel').style.width).toBe('450px');
   });
 
   it('adapts panel sizes cleanly at smaller viewports without horizontal or vertical overflow', () => {
     setViewportSize(700, 500);
-    render(<AppLayout />);
+    render(<AppLayout initialTerminalOpen />);
 
-    const sidebarWidth = parseInt(screen.getByTestId('sidebar-panel').style.width, 10);
-    const agentWidth = parseInt(screen.getByTestId('agent-panel').style.width, 10);
-    const terminalHeight = parseInt(screen.getByTestId('terminal-panel').style.height, 10);
-
-    // Side panels must leave room for the editor (>= 220px) within 700px
-    expect(sidebarWidth + agentWidth).toBeLessThanOrEqual(700 - 220);
-    // Terminal must leave room for TopBar (48px) and workspace body (>= 160px) within 500px
-    expect(terminalHeight).toBeLessThanOrEqual(500 - 48 - 160);
+    expect(screen.getByTestId('sidebar-panel').hidden).toBe(true);
+    expect(screen.getByTestId('agent-panel').hidden).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'File explorer' }));
+    expect(screen.getByTestId('sidebar-panel').hidden).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    expect(screen.getByTestId('sidebar-panel').hidden).toBe(true);
+    expect(screen.getByTestId('agent-panel').hidden).toBe(false);
+    fireEvent.keyDown(screen.getByTestId('agent-panel'), { key: 'Escape' });
+    expect(screen.getByTestId('agent-panel').hidden).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Assistant' }));
 
     // Expand viewport back to desktop -> default/saved sizes are restored
     act(() => {
@@ -248,25 +251,65 @@ describe('Workspace Panel Resizing (Sidebar, Terminal, AI Agent)', () => {
       window.dispatchEvent(new Event('resize'));
     });
 
-    expect(screen.getByTestId('sidebar-panel').style.width).toBe('260px');
-    expect(screen.getByTestId('agent-panel').style.width).toBe('320px');
+    expect(screen.getByTestId('sidebar-panel').style.width).toBe('240px');
+    expect(screen.getByTestId('agent-panel').style.width).toBe('350px');
     expect(screen.getByTestId('terminal-panel').style.height).toBe('220px');
   });
 
-  it('supports keyboard resizing and double-click reset on resize handles', () => {
+  it('restores preferred widths after reopening the workspace and keeps mounted panel state during collapse', () => {
+    const view = render(<AppLayout />);
+    expect(screen.getByTestId('terminal-panel').hidden).toBe(true);
+    const editor = screen.getByTestId('editor-pane');
+    const agent = screen.getByTestId('agent-panel');
+    const terminal = screen.getByTestId('terminal-panel');
+    fireEvent.keyDown(screen.getByTestId('sidebar-resize-handle'), { key: 'ArrowRight' });
+    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal drawer' }));
+    expect(screen.getByTestId('agent-panel')).toBe(agent);
+    expect(screen.getByTestId('terminal-panel')).toBe(terminal);
+    expect(screen.getByTestId('editor-pane')).toBe(editor);
+    expect(
+      JSON.parse(localStorage.getItem('covibe.workspace-layout.v1.layout-tester')!)
+    ).toMatchObject({
+      sidebarWidth: 256,
+      agent: false,
+      terminal: true,
+    });
+    view.unmount();
     render(<AppLayout />);
+    expect(screen.getByTestId('sidebar-panel').style.width).toBe('256px');
+    expect(screen.getByTestId('agent-panel').hidden).toBe(true);
+    expect(screen.getByTestId('terminal-panel').hidden).toBe(false);
+  });
+  it('collapses the drawer before side panels at low heights and restores the preference', () => {
+    render(<AppLayout initialTerminalOpen />);
+    act(() => {
+      setViewportSize(1440, 430);
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(screen.getByTestId('terminal-panel').hidden).toBe(true);
+    expect(screen.getByTestId('agent-panel').hidden).toBe(false);
+    expect(screen.getByTestId('sidebar-panel').hidden).toBe(false);
+    act(() => {
+      setViewportSize(1440, 900);
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(screen.getByTestId('terminal-panel').hidden).toBe(false);
+  });
+  it('supports keyboard resizing and double-click reset on resize handles', () => {
+    render(<AppLayout initialTerminalOpen />);
 
     const sidebarHandle = screen.getByTestId('sidebar-resize-handle');
     const sidebar = screen.getByTestId('sidebar-panel');
 
     fireEvent.keyDown(sidebarHandle, { key: 'ArrowRight' });
-    expect(sidebar.style.width).toBe('276px');
+    expect(sidebar.style.width).toBe('256px');
 
     fireEvent.keyDown(sidebarHandle, { key: 'ArrowLeft', shiftKey: true });
-    expect(sidebar.style.width).toBe('228px');
+    expect(sidebar.style.width).toBe('208px');
 
     fireEvent.doubleClick(sidebarHandle);
-    expect(sidebar.style.width).toBe('260px');
+    expect(sidebar.style.width).toBe('240px');
 
     const terminalHandle = screen.getByTestId('terminal-resize-handle');
     const terminal = screen.getByTestId('terminal-panel');

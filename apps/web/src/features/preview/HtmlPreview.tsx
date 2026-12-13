@@ -141,6 +141,7 @@ export const HtmlPreview: React.FC<HtmlPreviewProps> = ({
   const displayPath = filePath ? filePath.trim() : 'index.html';
 
   const handleCaptureSnapshot = useCallback(async () => {
+    if (!onCaptureSnapshot) return;
     if (isCapturing) return;
     setIsCapturing(true);
     try {
@@ -159,6 +160,7 @@ export const HtmlPreview: React.FC<HtmlPreviewProps> = ({
 
   return (
     <div
+      className="ws-preview"
       data-testid="html-preview-pane"
       style={{
         flex: 1,
@@ -305,10 +307,10 @@ export const HtmlPreview: React.FC<HtmlPreviewProps> = ({
           {/* Snapshot to AI Button */}
           <button
             onClick={handleCaptureSnapshot}
+            disabled={!onCaptureSnapshot || isCapturing}
             title="Capture snapshot and attach to AI context"
             aria-label="Snapshot to AI"
             data-testid="snapshot-to-ai-btn"
-            disabled={isCapturing}
             style={{
               padding: '3px 8px',
               borderRadius: 'var(--radius-sm)',

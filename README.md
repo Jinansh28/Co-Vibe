@@ -126,7 +126,7 @@ pnpm --filter @co-vibe/runtime exec tsx src/index.ts
 
 Set `RUNTIME_SERVER_URL` to the same Worker used by the web app. It defaults to `http://localhost:8787` for local development. Configure `RUNTIME_JWT_SECRET` on the Worker only, with a value distinct from `SUPABASE_JWT_SECRET`.
 
-Open a workspace as an owner or editor, select **Runtime Unpaired**, and enter the six-digit code from the browser in the runtime terminal. The code expires after five minutes and can be redeemed once. Existing users must pair again. Grants are kept in browser page memory and expire within 24 hours. Pair again after a browser reload, account change, runtime restart, or grant expiry.
+Open a workspace as an owner or editor, select the runtime indicator and choose **Connect Runtime**. Enter the six-digit code from the browser in the runtime terminal. The code expires after five minutes and can be redeemed once. Browser grants are kept in page memory and expire within 24 hours. Pair again after a browser reload, account change, runtime restart, or grant expiry. Disconnect removes the current workspace grant from the browser while the daemon and running processes continue.
 
 ### Testing & Validation
 

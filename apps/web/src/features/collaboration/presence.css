@@ -1,0 +1,315 @@
+.cv-remote-0 {
+  --peer: #a78bfa;
+}
+.cv-remote-1 {
+  --peer: #54d2a0;
+}
+.cv-remote-2 {
+  --peer: #60a5fa;
+}
+.cv-remote-3 {
+  --peer: #e99763;
+}
+.cv-remote-4 {
+  --peer: #f47eb0;
+}
+.cv-remote-5 {
+  --peer: #2dd4bf;
+}
+.cv-remote-6 {
+  --peer: #e2b95e;
+}
+.cv-remote-7 {
+  --peer: #b5adf5;
+}
+.cv-remote-selection {
+  background: color-mix(in srgb, var(--peer) 27%, transparent);
+  border-radius: 2px;
+}
+.cv-remote-caret {
+  border-left: 2px solid var(--peer);
+  margin-left: -1px;
+}
+.cv-remote-label {
+  background: var(--peer);
+  color: #101119;
+  font: 600 11px/1.5 var(--font-ui, system-ui);
+  padding: 1px 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+  pointer-events: none;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 120ms ease;
+}
+.cv-remote-label[data-active='false'] {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-remote-label {
+    transition: none;
+  }
+}
+.cv-avatars,
+.cv-avatar-stack,
+.cv-connection {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.cv-avatars {
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 3px 6px;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.cv-avatar-stack {
+  gap: 0;
+  flex-shrink: 0;
+}
+.cv-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 25px;
+  height: 25px;
+  border: 1px solid var(--peer, var(--border-default));
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--peer, var(--bg-selected)) 24%, var(--bg-panel-solid));
+  color: var(--peer, var(--text-primary));
+  font-size: 10px;
+  font-weight: 700;
+}
+.cv-avatar-stack .cv-avatar + .cv-avatar {
+  margin-left: -4px;
+  box-shadow: -1px 0 0 1px var(--bg-panel-solid);
+}
+.cv-overflow {
+  font-size: 10px;
+}
+.cv-connection {
+  font-size: 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 4px 6px;
+  color: var(--text-secondary);
+}
+.cv-connection-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.cv-connected {
+  color: var(--success);
+}
+.cv-connected .cv-connection-dot {
+  background: var(--success);
+}
+.cv-connecting,
+.cv-reconnecting {
+  color: var(--warning);
+}
+.cv-connecting .cv-connection-dot,
+.cv-reconnecting .cv-connection-dot {
+  background: var(--warning);
+}
+.cv-failed {
+  color: var(--error);
+}
+.cv-failed .cv-connection-dot {
+  background: var(--error);
+}
+.cv-connection button {
+  border-radius: 3px;
+  padding: 0 4px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.cv-compact {
+  border: none;
+  padding: 0;
+}
+.cv-read-only {
+  font-size: 11px;
+  color: var(--warning);
+  white-space: nowrap;
+}
+.cv-presence-panel {
+  overflow: auto;
+  padding: 14px 10px;
+  color: var(--text-primary);
+  font-size: 12px;
+  min-height: 0;
+}
+.cv-presence-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 3px 12px;
+}
+.cv-presence-panel h2 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+}
+.cv-presence-panel > header > span,
+.cv-presence-note,
+.cv-presence-status p {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.cv-presence-status {
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 9px;
+}
+.cv-presence-status .cv-connection {
+  border: 0;
+  padding: 0;
+}
+.cv-presence-status p,
+.cv-presence-note {
+  line-height: 1.55;
+  margin: 7px 0 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cv-participants {
+  display: grid;
+  gap: 4px;
+  margin: 13px 0;
+  padding: 0;
+  list-style: none;
+}
+.cv-participants li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 6px 2px;
+}
+.cv-person-info {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.cv-person-info strong,
+.cv-person-info > span,
+.cv-person-info > span > span {
+  white-space: nowrap;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cv-person-info strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.cv-person-info small,
+.cv-person-info > span {
+  font-size: 10px;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.cv-role {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel-raised);
+  color: var(--text-secondary);
+  font-size: 10px;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+@media (max-width: 899px) {
+  .workspace-shell > header .cv-connection {
+    display: none;
+  }
+  .cv-presence-panel {
+    padding: 12px 10px;
+  }
+}
+
+.cv-tree-participants {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: auto;
+  flex: none;
+  font-size: 9px;
+}
+.cv-tree-participants .cv-avatar {
+  width: 16px;
+  height: 16px;
+  font-size: 8px;
+}
+.cv-rail-count {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  min-width: 12px;
+  padding: 0 2px;
+  background: var(--bg-panel-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  font-size: 9px;
+  line-height: 11px;
+}
+.ws-rail button[aria-label='Collaborators'] {
+  position: relative;
+}
+.cv-avatar-local {
+  box-shadow: inset 0 0 0 1px var(--peer);
+}
+
+.workspace-shell > header button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: none;
+}
+@media (max-width: 899px) {
+  .workspace-shell > header .ws-top-right {
+    display: contents !important;
+  }
+  .workspace-shell > header .ws-top-left {
+    order: 0;
+    gap: 8px !important;
+  }
+  .workspace-shell > header .ws-top-actions {
+    order: 2;
+  }
+  .workspace-shell > header .ws-top-right > * {
+    order: 3;
+    flex: none;
+  }
+  .workspace-shell > header .ws-top-right > .cv-avatars {
+    order: 1;
+    position: static;
+  }
+  .workspace-shell > header .cv-count {
+    display: inline;
+  }
+}
+@media (max-width: 600px) {
+  .ws-top-left .ws-top-brand strong {
+    display: none;
+  }
+  .ws-top-left .ws-top-project > span:first-child {
+    max-width: 100px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ws-top-left .ws-top-project > span:not(:first-child) {
+    display: none;
+  }
+  .workspace-shell > header {
+    gap: 8px;
+  }
+}

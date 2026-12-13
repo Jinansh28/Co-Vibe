@@ -44,12 +44,16 @@ async function pairRuntimeInBrowser(page: Page): Promise<void> {
     .toMatch(/^(paired|unpaired)$/);
   if ((await statusBadge.getAttribute('data-status')) === 'unpaired') {
     await statusBadge.click();
+    await page.getByRole('button', { name: 'Connect Runtime', exact: true }).click();
   }
   await expect(
     statusBadge,
     'Enter the code shown in the browser into the local runtime terminal'
   ).toHaveAttribute('data-status', 'paired', { timeout: 60_000 });
-  await expect(statusBadge).toContainText('Runtime Paired');
+  await expect(statusBadge).toContainText('Runtime Connected');
+  const dialog = page.getByTestId('runtime-connection-dialog');
+  if (await dialog.isVisible())
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 }
 
 test.use({ trace: 'off' });

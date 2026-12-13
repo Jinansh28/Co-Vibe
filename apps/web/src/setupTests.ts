@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 
-vi.mock('@co-vibe/collaboration', () => ({
+vi.mock('@co-vibe/collaboration', async () => ({
+  ...(await import('../../../packages/collaboration/src/presencePresentation.js')),
   YjsMonacoAdapter: class {
     bind() {}
     destroy() {}
@@ -47,7 +48,7 @@ if (typeof window !== 'undefined') {
     window.CSS.escape = (s: string) => s;
   }
   if (!window.matchMedia) {
-    window.matchMedia = vi.fn().mockImplementation((query) => ({
+    window.matchMedia = (query) => ({
       matches: false,
       media: query,
       onchange: null,
@@ -55,18 +56,18 @@ if (typeof window !== 'undefined') {
       removeListener: vi.fn(),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
+      dispatchEvent: () => true,
+    });
   }
 }
 
 if (typeof navigator !== 'undefined') {
   if (!navigator.clipboard) {
     (navigator as any).clipboard = {
-      writeText: vi.fn().mockResolvedValue(undefined),
-      readText: vi.fn().mockResolvedValue(''),
-      write: vi.fn().mockResolvedValue(undefined),
-      read: vi.fn().mockResolvedValue([]),
+      writeText: async () => undefined,
+      readText: async () => '',
+      write: async () => undefined,
+      read: async () => [],
     };
   }
 }

@@ -1,117 +1,143 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useEditorStore } from './useEditorStore.js';
-import { useMonaco } from '@monaco-editor/react';
+import { FileIcon } from './FileIcon.js';
+import { Dialog } from '../../components/ui/Dialog.js';
+import './editor.css';
 
-export const TabManager: React.FC = () => {
-  const { openFiles, activeFilePath, setActiveFile, closeFile } = useEditorStore();
-  const monaco = useMonaco();
-
-  // Manage Monaco ITextModel lifecycle: dispose models when tabs are closed
+export const TabManager: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }) => {
+  const { openFiles, activeFilePath, setActiveFile, closeFile, files, saveFile } = useEditorStore();
+  const active = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const [closing, setClosing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
   useEffect(() => {
-    if (!monaco) return;
-    const models = monaco.editor.getModels();
-    models.forEach((model) => {
-      // @monaco-editor/react creates URIs like file:///src/App.tsx when path="src/App.tsx"
-      // or file://username/project/src/App.tsx
-      // We extract the path to compare with openFiles.
-      const path = model.uri.path;
-      // path is usually /src/App.tsx, so we remove the leading slash if needed
-      const normalizedPath = path.startsWith('/') ? path.substring(1) : path;
-
-      if (!openFiles.includes(normalizedPath) && !openFiles.includes(path)) {
-        // Only dispose if it's not the active file (just in case of race conditions)
-        if (normalizedPath !== activeFilePath && path !== activeFilePath) {
-          model.dispose();
-        }
-      }
-    });
-  }, [monaco, openFiles, activeFilePath]);
-
-  if (openFiles.length === 0) return null;
-
+    active.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activeFilePath]);
+  function requestClose(path: string) {
+    if (files?.[path]?.saving) return;
+    if (files?.[path]?.dirty) {
+      setError(false);
+      setClosing(path);
+    } else closeFile(path);
+  }
+  async function saveAndClose() {
+    if (readOnly || !closing || busy) return;
+    setBusy(true);
+    const saved = await saveFile?.(closing);
+    const latest = useEditorStore.getState().files[closing];
+    if (saved && !latest?.dirty) {
+      closeFile(closing);
+      setClosing(null);
+    } else setError(true);
+    setBusy(false);
+  }
+  if (!openFiles.length) return null;
   return (
-    <div
-      data-testid="editor-tab-bar"
-      style={{
-        height: '34px',
-        backgroundColor: 'var(--bg-panel-solid)',
-        borderBottom: '1px solid var(--border-subtle)',
-        display: 'flex',
-        alignItems: 'center',
-        paddingLeft: '4px',
-        overflowX: 'auto',
-        userSelect: 'none',
-      }}
-    >
-      {openFiles.map((filePath) => {
-        const isActive = filePath === activeFilePath;
-        const fileName = filePath.split('/').pop() || filePath;
-
-        return (
-          <div
-            key={filePath}
-            data-testid={isActive ? 'active-editor-tab' : 'editor-tab'}
-            onClick={() => setActiveFile(filePath)}
-            style={{
-              height: '34px',
-              padding: '0 12px',
-              backgroundColor: isActive ? 'var(--bg-app)' : 'transparent',
-              borderRight: '1px solid var(--border-subtle)',
-              borderTop: isActive ? '2px solid var(--accent)' : '2px solid transparent',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              fontSize: '12px',
-              color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-              fontFamily: 'var(--font-code)',
-              cursor: 'pointer',
-            }}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke={isActive ? 'var(--accent)' : 'currentColor'}
-              strokeWidth="2"
-            >
-              <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
-              <polyline points="13 2 13 9 20 9" />
-            </svg>
-            <span>{fileName}</span>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                closeFile(filePath);
-              }}
-              title="Close Tab"
-              aria-label="Close Tab"
-              style={{
-                padding: '2px',
-                borderRadius: 'var(--radius-xs)',
-                color: 'var(--text-muted)',
-                display: 'flex',
-                alignItems: 'center',
-                cursor: 'pointer',
-                background: 'none',
-                border: 'none',
+    <>
+      <div data-testid="editor-tab-bar" className="ed-tabs" aria-label="Open files">
+        {openFiles.map((path, index) => {
+          const selected = path === activeFilePath,
+            status = files?.[path];
+          return (
+            <div
+              key={path}
+              className="ed-tab"
+              data-active={selected}
+              data-testid={selected ? 'active-editor-tab' : 'editor-tab'}
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                  requestClose(path);
+                }
               }}
             >
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
+              <button
+                ref={selected ? active : undefined}
+                className="ed-tab-select"
+                aria-current={selected ? 'true' : undefined}
+                title={path}
+                onClick={() => setActiveFile(path)}
+                onKeyDown={(e) => {
+                  const offset = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+                  if (!offset) return;
+                  e.preventDefault();
+                  const next = (index + offset + openFiles.length) % openFiles.length;
+                  setActiveFile(openFiles[next]);
+                  const tabs =
+                    e.currentTarget.parentElement?.parentElement?.querySelectorAll<HTMLButtonElement>(
+                      '.ed-tab-select'
+                    );
+                  tabs?.[next]?.focus();
+                }}
               >
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
-        );
-      })}
-    </div>
+                <FileIcon path={path} />
+                <span>{path.split('/').pop()}</span>
+              </button>
+              {status?.saving ? (
+                <span className="ed-tab-state" role="status" title="Saving">
+                  …
+                </span>
+              ) : status?.dirty ? (
+                <span className="ed-dirty" title="Unsaved changes" aria-label="Unsaved changes" />
+              ) : null}
+              <button
+                className="ed-tab-close"
+                aria-label={'Close Tab ' + path}
+                title="Close Tab"
+                disabled={status?.saving}
+                onClick={() => requestClose(path)}
+              >
+                ×
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {closing && (
+        <Dialog
+          title="Unsaved changes"
+          description={
+            'Save changes to ' +
+            closing +
+            ' before closing? Closing without saving discards local edits. Changes already shared with collaborators remain in the shared document.'
+          }
+          initialFocus={cancel}
+          busy={busy}
+          onDismiss={() => setClosing(null)}
+          footer={
+            <>
+              <button
+                ref={cancel}
+                className="cv-dialog-secondary"
+                disabled={busy}
+                onClick={() => setClosing(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="cv-dialog-secondary"
+                disabled={busy}
+                onClick={() => {
+                  closeFile(closing);
+                  setClosing(null);
+                }}
+              >
+                Close without saving
+              </button>
+              <button
+                className="cv-dialog-primary"
+                disabled={readOnly || busy}
+                onClick={() => void saveAndClose()}
+              >
+                {busy ? 'Saving…' : 'Save and close'}
+              </button>
+            </>
+          }
+        >
+          {error && <p role="alert">Could not save all changes. Keep the tab open or retry.</p>}
+        </Dialog>
+      )}
+    </>
   );
 };

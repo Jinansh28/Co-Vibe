@@ -1,5 +1,13 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { TopBar, type RuntimeConnectionStatus } from './TopBar.js';
+import './workspace.css';
+import { ProjectIcon } from '../../features/projects/ProjectIcon.js';
+import { useWorkspaceLayout } from './useWorkspaceLayout.js';
+import { TopBar } from './TopBar.js';
+import {
+  useRuntimeConnection,
+  connectionLabels,
+} from '../../features/runtime/useRuntimeConnection.js';
+import { RuntimeConnectionDialog } from '../../features/runtime/RuntimeConnectionDialog.js';
 import { Sidebar } from './Sidebar.js';
 import { EditorPane, type CodeActionTriggerPayload } from './EditorPane.js';
 import {
@@ -21,13 +29,19 @@ import { RUNTIME_URL, fetchRuntime } from '../../lib/runtimeConfig.js';
 import { apiUrl } from '../../lib/apiConfig.js';
 import { useAuth } from '../../features/auth/useAuth.js';
 import * as monaco from 'monaco-editor';
+import {
+  emptyCollaboration,
+  type CollaborationSnapshot,
+} from '../../features/collaboration/presence.js';
+import { signedInName } from '../../features/collaboration/PresencePanel.js';
+import { useWorkspaceAccess } from '../../features/collaboration/useWorkspaceAccess.js';
 
-const DEFAULT_SIDEBAR_WIDTH = 260;
+const DEFAULT_SIDEBAR_WIDTH = 240;
 const SIDEBAR_MIN_WIDTH = 180;
 const SIDEBAR_MAX_WIDTH = 480;
 
-const DEFAULT_AGENT_WIDTH = 320;
-const AGENT_MIN_WIDTH = 260;
+const DEFAULT_AGENT_WIDTH = 350;
+const AGENT_MIN_WIDTH = 280;
 const AGENT_MAX_WIDTH = 520;
 
 const DEFAULT_TERMINAL_HEIGHT = 220;
@@ -36,9 +50,10 @@ const TERMINAL_MAX_HEIGHT = 520;
 
 const TOPBAR_HEIGHT = 48;
 const MIN_WORKSPACE_BODY_HEIGHT = 160;
-const MIN_EDITOR_WIDTH = 220;
+const MIN_EDITOR_WIDTH = 420;
 
 interface AppLayoutProps {
+  projectId?: string | null;
   workspaceId?: string | null;
   workspaceName?: string | null;
   branchName?: string | null;
@@ -48,27 +63,41 @@ interface AppLayoutProps {
   onBackToDashboard?: () => void;
 }
 
-export const AppLayout: React.FC<AppLayoutProps> = ({
+export function AppLayout(props: AppLayoutProps) {
+  const { user } = useAuth();
+  return (
+    <WorkspaceLayout
+      key={JSON.stringify([user?.id, props.projectId, props.workspaceId])}
+      ownerId={user?.id}
+      {...props}
+    />
+  );
+}
+
+const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
+  ownerId,
+  projectId,
   workspaceId,
   workspaceName,
   branchName,
-  initialSidebarOpen = true,
-  initialTerminalOpen = true,
-  initialAgentOpen = true,
+  initialSidebarOpen,
+  initialTerminalOpen,
+  initialAgentOpen,
   onBackToDashboard,
 }) => {
-  const { session } = useAuth();
-  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeConnectionStatus>('offline');
+  const { session, user } = useAuth();
+  const access = useWorkspaceAccess(projectId, workspaceId, session?.access_token, ownerId);
+  const readOnly = access.readOnly;
+  const identity = { name: signedInName(user), color: '', userId: ownerId, role: access.role };
+  const runtimeConnection = useRuntimeConnection(
+    readOnly ? undefined : workspaceId,
+    session?.access_token,
+    ownerId
+  );
+  const runtime = { ...runtimeConnection, canPair: !readOnly && runtimeConnection.canPair };
+  const runtimeStatus = runtime.status.status;
   const [liveBranchName, setLiveBranchName] = useState<string | null>(branchName ?? null);
   const [isGitDirty, setIsGitDirty] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(initialSidebarOpen);
-  const [isTerminalOpen, setIsTerminalOpen] = useState(initialTerminalOpen);
-  const [isAgentOpen, setIsAgentOpen] = useState(initialAgentOpen);
-
-  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
-  const [terminalHeight, setTerminalHeight] = useState(DEFAULT_TERMINAL_HEIGHT);
-  const [agentWidth, setAgentWidth] = useState(DEFAULT_AGENT_WIDTH);
-
   const layoutRef = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280,
@@ -110,17 +139,73 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     };
   }, []);
 
+  const layout = useWorkspaceLayout(ownerId, viewportSize.width, viewportSize.height, {
+    ...(initialSidebarOpen !== undefined && { side: initialSidebarOpen }),
+    ...(initialAgentOpen !== undefined && { agent: initialAgentOpen }),
+    ...(initialTerminalOpen !== undefined && { terminal: initialTerminalOpen }),
+  });
+  const { sidebarWidth, agentWidth, terminalHeight } = layout.prefs;
+  const isAgentOpen = layout.visible('agent');
+  const sideNeedsRoom =
+    layout.band === 'narrow' &&
+    viewportSize.width < MIN_EDITOR_WIDTH + 48 + sidebarWidth + agentWidth;
+  const isSidebarOpen = layout.visible('side') && !(isAgentOpen && sideNeedsRoom);
+  const isTerminalOpen = layout.visible('terminal');
+  const setIsTerminalOpen = useCallback(
+    (open: boolean) => layout.show('terminal', open),
+    [layout.show]
+  );
+  const setIsAgentOpen = useCallback((open: boolean) => layout.show('agent', open), [layout.show]);
+  const setIsSidebarOpen = (open: boolean) => {
+    if (open && sideNeedsRoom) layout.show('agent', false);
+    layout.show('side', open);
+  };
+  const setSidebarWidth = (n: number) => layout.resize('sidebarWidth', n);
+  const setAgentWidth = (n: number) => layout.resize('agentWidth', n);
+  const setTerminalHeight = (n: number) => layout.resize('terminalHeight', n);
+  const [activity, setActivity] = useState<'files' | 'git' | 'people'>('files');
+  const [collaboration, setCollaboration] = useState<CollaborationSnapshot>(emptyCollaboration);
+  const [reconnect, setReconnect] = useState(0);
+  const retryCollaboration = () => {
+    access.retry();
+    setReconnect((n) => n + 1);
+  };
+  const previousConnection = useRef(collaboration.state);
+  const hasConnected = useRef(false);
+  useEffect(() => {
+    if (collaboration.state === 'connected' && previousConnection.current !== 'connected') {
+      if (hasConnected.current && access.state === 'verified') access.retry();
+      hasConnected.current = true;
+    }
+    previousConnection.current = collaboration.state;
+  }, [collaboration.state, access.state, access.retry]);
+  const shownCollaboration =
+    access.state === 'checking'
+      ? { ...emptyCollaboration, state: 'connecting' as const }
+      : !access.roomAllowed
+        ? { ...emptyCollaboration, state: 'failed' as const }
+        : collaboration;
+  const [gitSummary, setGitSummary] = useState<string | null>(null);
+  function selectActivity(next: typeof activity) {
+    setIsSidebarOpen(activity !== next || !isSidebarOpen);
+    setActivity(next);
+  }
   const { activeFilePath, openFiles, openFile, saveActiveFile } = useEditorStore();
   const { fileTree, fetchTree, saveFileContent, getFileContent } = useFiles(workspaceId);
-  const flattenedFiles = useMemo(() => flattenFileTree(fileTree), [fileTree]);
+  const flattenedFiles = useMemo(
+    () => (readOnly ? shownCollaboration.sharedFiles : flattenFileTree(fileTree)),
+    [fileTree, readOnly, shownCollaboration.sharedFiles]
+  );
 
   useEffect(() => {
     setLiveBranchName(branchName ?? null);
-  }, [branchName]);
+    setGitSummary(null);
+  }, [branchName, workspaceId]);
 
   useEffect(() => {
-    if (!workspaceId || !session?.access_token) {
+    if (!workspaceId || !session?.access_token || !access.roomAllowed) {
       setIsGitDirty(false);
+      setGitSummary(null);
       return;
     }
     const controller = new AbortController();
@@ -150,6 +235,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
             (Array.isArray(data.status.untracked) && data.status.untracked.length > 0)
           );
           setIsGitDirty(dirty);
+          setGitSummary(dirty ? 'Uncommitted changes' : 'Working tree clean');
         }
       )
       .catch(() => {
@@ -157,11 +243,11 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       });
 
     return () => controller.abort();
-  }, [workspaceId, session?.access_token, runtimeStatus]);
+  }, [workspaceId, session?.access_token, runtimeStatus, access.roomAllowed]);
 
   useEffect(() => {
-    fetchTree();
-  }, [fetchTree, runtimeStatus]);
+    if (!readOnly) fetchTree();
+  }, [fetchTree, runtimeStatus, readOnly]);
   const notificationContext = useOptionalNotification();
   const [activeDiff, setActiveDiff] = useState<DiffData | null>(null);
   const [isQuickOpen, setIsQuickOpen] = useState(false);
@@ -186,6 +272,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       type: 'terminal' | 'tests' = 'terminal',
       targetSessionIdOverride?: string
     ): Promise<number | null> => {
+      if (readOnly) return null;
       const store = useTerminalStore.getState();
       let targetSessionId = targetSessionIdOverride;
 
@@ -292,11 +379,12 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       useTerminalStore.getState().setSessionRunning(targetSessionId, false, null, null);
       return 0;
     },
-    [workspaceId]
+    [workspaceId, readOnly]
   );
 
   const handleSendInput = useCallback(
     async (input: string, sessionId?: string) => {
+      if (readOnly) return;
       const { sessions, activeSessionId, appendLine } = useTerminalStore.getState();
       const targetId = sessionId ?? activeSessionId;
       const session = sessions.find((s) => s.id === targetId);
@@ -318,15 +406,15 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         console.error('Failed to send input', err);
       }
     },
-    [workspaceId]
+    [workspaceId, readOnly]
   );
 
   const handleRefreshPreview = useCallback(async () => {
     if (!activeFilePath) return;
     const { getActiveContent } = useEditorStore.getState();
     const current = getActiveContent?.();
-    if (current !== undefined && current !== '') {
-      setPreviewContent(current);
+    if (readOnly || (current !== undefined && current !== '')) {
+      setPreviewContent(current ?? '');
       return;
     }
     try {
@@ -335,7 +423,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     } catch (err) {
       console.error('Failed to reload preview content:', err);
     }
-  }, [activeFilePath, getFileContent]);
+  }, [activeFilePath, getFileContent, readOnly]);
 
   const handleCaptureSnapshot = useCallback((snapshot: { base64: string; filePath: string }) => {
     setAttachedSnapshot({
@@ -350,7 +438,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     if (!isPreviewOpen && activeFilePath) {
       const { getActiveContent } = useEditorStore.getState();
       let content = getActiveContent?.() ?? '';
-      if (!content) {
+      if (!content && !readOnly) {
         try {
           content = await getFileContent(activeFilePath);
         } catch {
@@ -360,9 +448,10 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       setPreviewContent(content);
     }
     setIsPreviewOpen((prev) => !prev);
-  }, [isPreviewOpen, activeFilePath, getFileContent]);
+  }, [isPreviewOpen, activeFilePath, getFileContent, readOnly]);
 
   const handleRunProject = useCallback(async () => {
+    if (readOnly) return;
     // Auto-save the active file before running so we execute the latest code
     if (saveActiveFile) {
       await saveActiveFile();
@@ -424,7 +513,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     } else {
       runCommand('npm', ['run', 'dev'], 'npm run dev');
     }
-  }, [runCommand, activeFilePath, saveActiveFile, getFileContent]);
+  }, [runCommand, activeFilePath, saveActiveFile, getFileContent, readOnly]);
 
   const handleRunTests = useCallback(() => {
     runCommand('npm', ['test'], 'npm test', 'tests');
@@ -520,14 +609,17 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       const isP = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p';
-      const isCmdK = e.metaKey && e.key.toLowerCase() === 'k';
+      const isCmdK =
+        e.metaKey &&
+        e.key.toLowerCase() === 'k' &&
+        !(e.target instanceof Element && e.target.closest('.monaco-editor'));
       if (isP || isCmdK) {
         e.preventDefault();
         e.stopPropagation();
         setIsQuickOpen((prev) => !prev);
       }
       const isNewTerminal = e.ctrlKey && e.shiftKey && (e.key === '`' || e.code === 'Backquote');
-      if (isNewTerminal) {
+      if (isNewTerminal && !readOnly) {
         e.preventDefault();
         e.stopPropagation();
         setIsTerminalOpen(true);
@@ -539,13 +631,16 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     return () => {
       window.removeEventListener('keydown', handleGlobalKeyDown, true);
     };
-  }, []);
+  }, [readOnly]);
 
   const minEditorWidth =
-    viewportSize.width >= 600
+    viewportSize.width >= 900
       ? MIN_EDITOR_WIDTH
       : Math.max(120, Math.floor(viewportSize.width * 0.35));
-  const availableSideWidth = Math.max(0, viewportSize.width - minEditorWidth);
+  const availableSideWidth = Math.max(
+    0,
+    layout.band === 'mobile' ? viewportSize.width - 52 : viewportSize.width - minEditorWidth - 48
+  );
 
   const sidebarMinBound = Math.min(
     SIDEBAR_MIN_WIDTH,
@@ -588,7 +683,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     Math.min(AGENT_MAX_WIDTH, availableSideWidth - (isSidebarOpen ? effectiveSidebarWidth : 0))
   );
 
-  const availableBodyHeight = Math.max(200, viewportSize.height - TOPBAR_HEIGHT);
+  const availableBodyHeight = Math.max(200, viewportSize.height - TOPBAR_HEIGHT - 24);
   const terminalMaxBound = Math.max(
     100,
     Math.min(TERMINAL_MAX_HEIGHT, availableBodyHeight - MIN_WORKSPACE_BODY_HEIGHT)
@@ -598,11 +693,30 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
   return (
     <div
+      className="workspace-shell"
+      onKeyDown={(event) => {
+        if (
+          event.key !== 'Escape' ||
+          event.defaultPrevented ||
+          layout.band !== 'mobile' ||
+          isQuickOpen ||
+          activeDiff
+        )
+          return;
+        const trigger = event.currentTarget.querySelector<HTMLButtonElement>(
+          '.ws-rail button[aria-pressed="true"]'
+        );
+        if (!trigger) return;
+        event.preventDefault();
+        trigger.click();
+        trigger.focus();
+      }}
+      data-band={layout.band}
       ref={layoutRef}
       data-testid="app-layout"
       style={{
         width: '100vw',
-        height: '100vh',
+        height: '100dvh',
         display: 'flex',
         flexDirection: 'column',
         backgroundColor: 'var(--bg-app)',
@@ -612,21 +726,47 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     >
       {/* Top Header Toolbar */}
       <TopBar
+        collaboration={shownCollaboration}
+        identity={identity}
+        onRetryCollaboration={retryCollaboration}
+        readOnly={readOnly}
+        onResetLayout={layout.reset}
+        onShowPeople={() => {
+          setActivity('people');
+          setIsSidebarOpen(true);
+        }}
         isSidebarOpen={isSidebarOpen}
-        onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
+        onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
         isTerminalOpen={isTerminalOpen}
-        onToggleTerminal={() => setIsTerminalOpen((prev) => !prev)}
+        onToggleTerminal={() => setIsTerminalOpen(!isTerminalOpen)}
         isAgentOpen={isAgentOpen}
-        onToggleAgent={() => setIsAgentOpen((prev) => !prev)}
+        onToggleAgent={() => setIsAgentOpen(!isAgentOpen)}
         isPreviewOpen={isPreviewOpen}
-        onTogglePreview={handleTogglePreview}
+        onTogglePreview={access.roomAllowed ? handleTogglePreview : undefined}
         activeFilePath={activeFilePath}
         workspaceName={workspaceName}
-        workspaceId={workspaceId}
-        accessToken={session?.access_token}
+        runtime={runtime}
         branchName={liveBranchName}
-        onRuntimeStatusChange={setRuntimeStatus}
-        onBackToDashboard={onBackToDashboard}
+        onBackToDashboard={
+          onBackToDashboard
+            ? () => {
+                const store = useEditorStore.getState();
+                if (Object.values(store.files).some((file) => file.saving)) return;
+                if (
+                  Object.values(store.files).some((file) => file.dirty) &&
+                  !window.confirm('Leave the workspace with unsaved file changes?')
+                )
+                  return;
+                useEditorStore.setState({
+                  openFiles: [],
+                  activeFilePath: null,
+                  files: {},
+                  pendingCursor: null,
+                });
+                onBackToDashboard();
+              }
+            : undefined
+        }
         onRunProject={handleRunProject}
         onRunTests={handleRunTests}
         onOpenQuickOpen={() => setIsQuickOpen(true)}
@@ -645,9 +785,75 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           position: 'relative',
         }}
       >
+        <nav className="ws-rail" aria-label="Workspace activities">
+          <button
+            title="File explorer"
+            aria-label="File explorer"
+            aria-pressed={isSidebarOpen && activity === 'files'}
+            onClick={() => selectActivity('files')}
+          >
+            <ProjectIcon name="folder" />
+          </button>
+          <button title="Find a file" aria-label="Find a file" onClick={() => setIsQuickOpen(true)}>
+            <ProjectIcon name="search" />
+          </button>
+          <button
+            title="Source control"
+            aria-label="Source control"
+            aria-pressed={isSidebarOpen && activity === 'git'}
+            onClick={() => selectActivity('git')}
+          >
+            <ProjectIcon name="code" />
+          </button>
+          <button
+            title="Collaborators"
+            aria-label="Collaborators"
+            aria-pressed={isSidebarOpen && activity === 'people'}
+            onClick={() => selectActivity('people')}
+          >
+            <ProjectIcon name="people" />
+            <span className="cv-rail-count" aria-hidden="true">
+              {shownCollaboration.participants.length}
+            </span>
+          </button>
+          <button
+            title="Assistant"
+            aria-label="Assistant"
+            aria-pressed={isAgentOpen}
+            onClick={() => setIsAgentOpen(!isAgentOpen)}
+          >
+            <ProjectIcon name="bolt" />
+          </button>
+          <button
+            title="Terminal drawer"
+            aria-label="Terminal drawer"
+            aria-pressed={isTerminalOpen}
+            onClick={() => setIsTerminalOpen(!isTerminalOpen)}
+          >
+            <ProjectIcon name="chevron" />
+          </button>
+          <button
+            className={'rt-rail rt-' + runtime.state}
+            title={'Runtime ' + connectionLabels[runtime.state]}
+            aria-label="Runtime connection"
+            onClick={runtime.open}
+          >
+            <ProjectIcon name="cube" />
+            <span className="rt-state-dot" />
+          </button>
+        </nav>
         {/* Left Explorer Sidebar */}
         <Sidebar
           isOpen={isSidebarOpen}
+          activity={activity}
+          collaboration={shownCollaboration}
+          identity={identity}
+          onRetryCollaboration={retryCollaboration}
+          accessState={access.state}
+          readOnly={readOnly}
+          sharedFiles={readOnly ? flattenedFiles : undefined}
+          gitSummary={gitSummary}
+          branch={liveBranchName}
           workspaceId={workspaceId}
           workspaceName={workspaceName}
           width={effectiveSidebarWidth}
@@ -659,21 +865,35 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
         {/* Central Editor Surface */}
         <EditorPane
+          onOpenQuickOpen={() => setIsQuickOpen(true)}
+          onOpenExplorer={() => {
+            setActivity('files');
+            setIsSidebarOpen(true);
+          }}
+          onPresence={setCollaboration}
+          connectionState={shownCollaboration.state}
+          role={access.role}
+          roomAllowed={access.roomAllowed}
+          reconnect={reconnect}
+          readOnly={readOnly}
+          onRetryCollaboration={retryCollaboration}
+          runtimeStatus={connectionLabels[runtime.state]}
+          onOpenRuntime={runtime.open}
           workspaceId={workspaceId}
           branchName={liveBranchName}
           isGitDirty={isGitDirty}
-          onTriggerCodeAction={handleTriggerCodeAction}
+          onTriggerCodeAction={readOnly ? undefined : handleTriggerCodeAction}
         />
 
         {/* HTML Live Preview Pane */}
-        {isPreviewOpen && (
+        {isPreviewOpen && access.roomAllowed && (
           <HtmlPreview
             filePath={activeFilePath}
             content={previewContent}
             getContent={async () => {
               const { getActiveContent } = useEditorStore.getState();
               const current = getActiveContent?.();
-              if (current !== undefined && current !== '') return current;
+              if (readOnly || (current !== undefined && current !== '')) return current ?? '';
               if (activeFilePath) {
                 try {
                   return await getFileContent(activeFilePath);
@@ -684,7 +904,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
               return '';
             }}
             onRefresh={handleRefreshPreview}
-            onCaptureSnapshot={handleCaptureSnapshot}
+            onCaptureSnapshot={readOnly ? undefined : handleCaptureSnapshot}
             onClose={() => setIsPreviewOpen(false)}
           />
         )}
@@ -700,7 +920,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           attachedSnippet={attachedSnippet}
           onClearSnippet={() => setAttachedSnippet(null)}
           initialPrompt={agentInitialPrompt}
-          autoExecute={agentAutoExecute}
+          autoExecute={!readOnly && agentAutoExecute}
+          readOnly={readOnly}
           width={effectiveAgentWidth}
           minWidth={agentMinBound}
           maxWidth={agentMaxBound}
@@ -709,14 +930,24 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         />
       </div>
 
+      {runtime.opened && (
+        <RuntimeConnectionDialog
+          runtime={runtime}
+          workspaceName={workspaceName}
+          readOnly={readOnly}
+        />
+      )}
+
       {/* AI Agent Diff Review Modal */}
       {activeDiff && (
         <DiffReviewModal
+          readOnly={readOnly}
           diffData={activeDiff}
           runtimeUrl={RUNTIME_URL}
           workspaceId={workspaceId}
           onClose={() => setActiveDiff(null)}
           onAccept={async () => {
+            if (readOnly) return;
             try {
               // 1. Save modified content to disk on local runtime daemon
               await saveFileContent(activeDiff.filePath, activeDiff.modifiedContent);
@@ -768,6 +999,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
             setActiveDiff(null);
           }}
           onReject={() => {
+            if (readOnly) return;
             notificationContext?.showNotification(
               `Rejected changes to ${activeDiff.filePath}`,
               'info'
@@ -782,6 +1014,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         isOpen={isQuickOpen}
         onClose={() => setIsQuickOpen(false)}
         files={flattenedFiles}
+        sharedOnly={readOnly}
         workspaceId={workspaceId}
       />
 
@@ -789,11 +1022,12 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       <TerminalPane
         isOpen={isTerminalOpen}
         onClose={() => setIsTerminalOpen(false)}
-        onSendInput={handleSendInput}
+        readOnly={readOnly}
+        onSendInput={readOnly ? undefined : handleSendInput}
         runtimeStatus={runtimeStatus}
         onNavigateToFile={handleNavigateToFile}
-        onFixWithAI={handleFixWithAI}
-        onFixTerminalError={handleFixTerminalError}
+        onFixWithAI={readOnly ? undefined : handleFixWithAI}
+        onFixTerminalError={readOnly ? undefined : handleFixTerminalError}
         height={effectiveTerminalHeight}
         minHeight={terminalMinBound}
         maxHeight={terminalMaxBound}
