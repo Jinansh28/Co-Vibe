@@ -250,4 +250,205 @@ describe('ProjectsPage Component', () => {
       global.fetch = originalFetch;
     }
   });
+
+  it.each([
+    ['service failure', 503, {}],
+    ['missing list', 200, {}],
+    ['invalid workspace identity', 200, { workspaces: [{ id: 'invalid' }] }],
+  ] as const)('does not create a workspace after %s on open', async (_case, status, body) => {
+    const project = {
+      id: '896b77e1-712c-4844-af4e-2d7f518a81cc',
+      name: 'Existing project',
+      createdAt: '2026-12-16',
+      role: 'owner' as const,
+      workspaceCount: 1,
+    };
+    const open = vi.fn();
+    const request = vi
+      .spyOn(global, 'fetch')
+      .mockImplementation(async () => Response.json(body, { status }));
+    try {
+      renderWithProviders(<ProjectsPage initialProjects={[project]} onOpenWorkspace={open} />);
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Open workspace for Existing project' })
+        );
+      });
+      expect(request.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET']);
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it('creates a real workspace UUID instead of synthesizing ws-<projectId> on project create', async () => {
+    const projectUuid = '896b77e1-712c-4844-af4e-2d7f518a81cc';
+    const workspaceUuid = '11111111-2222-4333-8444-555555555555';
+    const handleOpenWorkspace = vi.fn();
+    const originalFetch = global.fetch;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url === '/api/v1/projects' && method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({
+            project: {
+              id: projectUuid,
+              name: 'Real UUID Project',
+              description: 'Uses real workspace UUID',
+              createdAt: '2026-12-16T00:00:00.000Z',
+            },
+            member: { role: 'owner' },
+          }),
+        } as Response;
+      }
+      if (url === `/api/v1/projects/${projectUuid}/workspaces` && method === 'GET') {
+        return {
+          ok: true,
+          json: async () => ({ workspaces: [] }),
+        } as Response;
+      }
+      if (url === `/api/v1/projects/${projectUuid}/workspaces` && method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({
+            workspace: {
+              id: workspaceUuid,
+              projectId: projectUuid,
+              name: 'Main Workspace',
+              activeBranch: 'main',
+            },
+          }),
+        } as Response;
+      }
+      return { ok: true, json: async () => ({ projects: [] }) } as Response;
+    });
+    global.fetch = fetchMock as any;
+
+    try {
+      await act(async () => {
+        renderWithProviders(
+          <ProjectsPage initialProjects={[]} onOpenWorkspace={handleOpenWorkspace} />
+        );
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('create-project-btn'));
+      });
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText(/Project Name/i), {
+          target: { value: 'Real UUID Project' },
+        });
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('create-project-submit-btn'));
+      });
+
+      await waitFor(() => {
+        expect(handleOpenWorkspace).toHaveBeenCalledWith(projectUuid, workspaceUuid);
+      });
+      expect(handleOpenWorkspace).not.toHaveBeenCalledWith(projectUuid, `ws-${projectUuid}`);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('resolves existing workspace UUID on join and strips stale ws- IDs from localStorage cache', async () => {
+    const projectUuid = '896b77e1-712c-4844-af4e-2d7f518a81cc';
+    const workspaceUuid = '22222222-3333-4444-8555-666666666666';
+    const handleOpenWorkspace = vi.fn();
+    const originalFetch = global.fetch;
+
+    localStorage.setItem(
+      'co_vibe_projects_cache',
+      JSON.stringify([
+        {
+          id: projectUuid,
+          name: 'Cached Stale Project',
+          createdAt: '2026-12-16T00:00:00.000Z',
+          role: 'owner',
+          workspaceCount: 1,
+          activeWorkspaceId: `ws-${projectUuid}`,
+        },
+      ])
+    );
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url === '/api/v1/projects' && method === 'GET') {
+        return {
+          ok: false,
+          json: async () => ({}),
+        } as Response;
+      }
+      if (url === `/api/v1/projects/${projectUuid}/workspaces` && method === 'GET') {
+        return {
+          ok: true,
+          json: async () => ({
+            workspaces: [{ id: workspaceUuid, projectId: projectUuid, name: 'Main Workspace' }],
+          }),
+        } as Response;
+      }
+      if (url === '/api/v1/projects/join' && method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({
+            project: {
+              id: projectUuid,
+              name: 'Cached Stale Project',
+              createdAt: '2026-12-16T00:00:00.000Z',
+              joinCode: 'ABC123',
+            },
+            member: { role: 'editor' },
+          }),
+        } as Response;
+      }
+      return { ok: false, json: async () => ({}) } as Response;
+    });
+    global.fetch = fetchMock as any;
+
+    try {
+      await act(async () => {
+        renderWithProviders(<ProjectsPage onOpenWorkspace={handleOpenWorkspace} />);
+      });
+
+      const cachedAfterSanitize = JSON.parse(
+        localStorage.getItem('co_vibe_projects_cache') || '[]'
+      );
+      expect(cachedAfterSanitize[0].activeWorkspaceId).toBeUndefined();
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Open workspace for Cached Stale Project' })
+        );
+      });
+
+      await waitFor(() => {
+        expect(handleOpenWorkspace).toHaveBeenCalledWith(projectUuid, workspaceUuid);
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('join-project-btn'));
+      });
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText(/Collaboration Code/i), {
+          target: { value: 'ABC123' },
+        });
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('join-project-submit-btn'));
+      });
+
+      await waitFor(() => {
+        expect(handleOpenWorkspace).toHaveBeenCalledTimes(2);
+      });
+      expect(handleOpenWorkspace).toHaveBeenNthCalledWith(2, projectUuid, workspaceUuid);
+    } finally {
+      localStorage.removeItem('co_vibe_projects_cache');
+      global.fetch = originalFetch;
+    }
+  });
 });

@@ -956,3 +956,13 @@ The Worker now returns 503 when the runtime is offline and 502 when it cannot co
 | Agent approval and timeout                | High     | The main agent proceeds to the tool registry without an approval input. A registry timeout can settle the response before the tool exits. | TASK-062 and SEC-04 in [audit](audit.md#176-security-audit)                      |
 | Change-set outcome after restart or retry | High     | The local pending map is ephemeral. The runtime apply and Worker status write occur as separate operations.                               | TASK-062 and §17.11 in [audit](audit.md#1711-remaining-bugs-and-limitations)     |
 | Monaco download on login                  | Medium   | Headless Chromium requested the Monaco vendor script and stylesheet while rendering the public login page.                                | P2 browser profiling in [audit](audit.md#1712-prioritized-roadmap)               |
+
+## BUG-023 — Opening a project could create a workspace after an unsuccessful list request
+
+**Fixed locally on 2026-12-16.** The dashboard used an empty fallback for failed and malformed workspace-list responses. An owner/editor opening a project could consequently send a create request. The resolver now requires a successful list with a valid empty array before creation. A nonempty list with no usable UUID leaves resolution pending. Three regressions cover a service error, a missing array and a nonempty invalid list. All failed before the fix and passed afterward. Concurrent first opens remain a separate question.
+
+## BUG-024 — Dashboard project cache carries data across accounts on a shared browser
+
+**Open, high privacy impact.** ProjectsPage stores project cards including join codes under one localStorage key. It reads that key before fetching, on failure, and when the server returns an empty project list. There is no user identifier on the cache key. Scope retained fields by authenticated user, treat an authoritative empty result as empty, and safely discard unowned legacy records. Verify account switch, in-flight requests, empty results and offline fallback with two identities.
+
+The December 1 runtime/room row above is historical. Scoped local grants, RPC sender checks and viewer restrictions have since been implemented and tested. TASK-061 remains blocked on live Worker cross-request RPC ownership. [Current audit](audit.md#186-security)

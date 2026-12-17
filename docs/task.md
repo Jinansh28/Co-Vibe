@@ -2690,3 +2690,9 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - Carry authorized scope and approval to sensitive tool execution. Propagate cancellation through provider, tool, and process boundaries.
 - Preserve or recover the actual Git apply outcome across a conflicting, repeated, or interrupted acceptance. Align loopback and bridged review with durable history.
 - Verify approved writes, denied actions, timeout cleanup and repeat or interrupted apply before the remaining TASK-059 staging gate.
+
+### Engineering audit follow-up — 2026-12-16
+
+- **Active task remains TASK-061.** Choose the approved Worker connection owner and verify Git and change-set RPC across real request boundaries. Preserve the locally verified pairing and viewer controls.
+- BUG-023 was fixed in ProjectsPage and covered by three no-write assertions. Final suites passed 473 tests in 77 files. Production-only audit reported one critical and five high dependency findings. BUG-024 tracks account isolation of cached project metadata and join codes.
+- TASK-062 follows the RPC fix. TASK-059 requires two distinct staging users, terminal pairing, the configured provider, a deployed soak, and closure of the cache and dependency release findings. [Ordered task prompts](audit.md#1812-prioritized-roadmap-and-copyable-task-prompts) · [Verification record](audit.md#183-test-results)

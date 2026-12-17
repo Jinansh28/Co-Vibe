@@ -279,7 +279,7 @@ describe('Projects & Workspaces API Endpoints (TASK-010)', () => {
       });
       const { project } = (await createRes.json()) as Record<string, any>;
 
-      await app.request(`/api/v1/projects/${project.id}/workspaces`, {
+      const wsRes = await app.request(`/api/v1/projects/${project.id}/workspaces`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${ownerToken}`,
@@ -287,6 +287,7 @@ describe('Projects & Workspaces API Endpoints (TASK-010)', () => {
         },
         body: JSON.stringify({ name: 'WS 1' }),
       });
+      const { workspace } = (await wsRes.json()) as Record<string, any>;
 
       const listRes = await app.request(`/api/v1/projects/${project.id}/workspaces`, {
         headers: { Authorization: `Bearer ${ownerToken}` },
@@ -296,6 +297,17 @@ describe('Projects & Workspaces API Endpoints (TASK-010)', () => {
       const listBody = (await listRes.json()) as Record<string, any>;
       expect(listBody.workspaces).toHaveLength(1);
       expect(listBody.workspaces[0].name).toBe('WS 1');
+
+      const projectsListRes = await app.request('/api/v1/projects', {
+        headers: { Authorization: `Bearer ${ownerToken}` },
+      });
+      expect(projectsListRes.status).toBe(200);
+      const projectsListBody = (await projectsListRes.json()) as Record<string, any>;
+      const listed = projectsListBody.projects.find((p: any) => p.id === project.id);
+      expect(listed).toBeDefined();
+      expect(listed.role).toBe('owner');
+      expect(listed.workspaceCount).toBe(1);
+      expect(listed.activeWorkspaceId).toBe(workspace.id);
     });
     describe('POST /api/v1/projects/join', () => {
       let joinCode: string;

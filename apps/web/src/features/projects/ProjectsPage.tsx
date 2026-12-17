@@ -7,6 +7,11 @@ import { JoinProjectModal } from './JoinProjectModal.js';
 import { apiUrl } from '../../lib/apiConfig.js';
 
 const LOCAL_STORAGE_PROJECTS_KEY = 'co_vibe_projects_cache';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isValidUuid(id?: string | null): id is string {
+  return Boolean(id && UUID_REGEX.test(id));
+}
 
 const DEFAULT_STARTER_PROJECT: ProjectCardData = {
   id: 'starter-playground',
@@ -16,8 +21,23 @@ const DEFAULT_STARTER_PROJECT: ProjectCardData = {
   createdAt: new Date().toISOString(),
   role: 'owner',
   workspaceCount: 1,
-  activeWorkspaceId: 'ws-starter',
 };
+
+function sanitizeCachedProjects(projects: ProjectCardData[]): {
+  sanitized: ProjectCardData[];
+  changed: boolean;
+} {
+  let changed = false;
+  const sanitized = projects.map((project) => {
+    if (project.activeWorkspaceId && !isValidUuid(project.activeWorkspaceId)) {
+      changed = true;
+      const { activeWorkspaceId: _stale, ...rest } = project;
+      return rest;
+    }
+    return project;
+  });
+  return { sanitized, changed };
+}
 
 function getLocalCachedProjects(): ProjectCardData[] {
   try {
@@ -26,7 +46,11 @@ function getLocalCachedProjects(): ProjectCardData[] {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
+          const { sanitized, changed } = sanitizeCachedProjects(parsed);
+          if (changed) {
+            saveLocalCachedProjects(sanitized);
+          }
+          return sanitized;
         }
       }
     }
@@ -34,6 +58,54 @@ function getLocalCachedProjects(): ProjectCardData[] {
     /* ignore localStorage errors */
   }
   return [DEFAULT_STARTER_PROJECT];
+}
+
+async function resolveProjectWorkspaceId(
+  projectId: string,
+  role?: 'owner' | 'editor' | 'viewer',
+  accessToken?: string
+): Promise<{ workspaceId?: string; workspaceCount?: number }> {
+  if (!isValidUuid(projectId)) {
+    return {};
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+  };
+
+  const listRes = await fetch(
+    apiUrl(`/api/v1/projects/${encodeURIComponent(projectId)}/workspaces`),
+    { headers }
+  ).catch(() => null);
+  if (!listRes?.ok) return {};
+
+  const listData = await listRes.json().catch(() => null);
+  const workspaces = listData?.workspaces;
+  if (!Array.isArray(workspaces)) return {};
+  if (workspaces.length > 0) {
+    const workspace = workspaces.find((item) => isValidUuid(item?.id));
+    return { workspaceId: workspace?.id, workspaceCount: workspaces.length };
+  }
+  if (role !== 'owner' && role !== 'editor') return {};
+
+  const createRes = await fetch(
+    apiUrl(`/api/v1/projects/${encodeURIComponent(projectId)}/workspaces`),
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: 'Main Workspace', activeBranch: 'main' }),
+    }
+  ).catch(() => null);
+  if (createRes?.ok) {
+    const createdData = await createRes.json().catch(() => ({}));
+    const createdId = createdData?.workspace?.id;
+    if (isValidUuid(createdId)) {
+      return { workspaceId: createdId, workspaceCount: 1 };
+    }
+  }
+
+  return {};
 }
 
 function saveLocalCachedProjects(projects: ProjectCardData[]): void {
@@ -92,16 +164,26 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         if (res.ok) {
           const data = await res.json();
           if (isMounted) {
-            const mappedProjects = (data.projects || []).map((p: any) => ({
-              id: p.id,
-              name: p.name,
-              description: p.description,
-              createdAt: p.createdAt,
-              role: p.role || 'owner',
-              workspaceCount: p.workspaceCount || 1,
-              activeWorkspaceId: p.activeWorkspaceId || `ws-${p.id}`,
-              joinCode: p.joinCode,
-            }));
+            const mappedProjects: ProjectCardData[] = (data.projects || []).map((p: any) => {
+              const activeWorkspaceId = isValidUuid(p.activeWorkspaceId)
+                ? p.activeWorkspaceId
+                : undefined;
+              return {
+                id: p.id,
+                name: p.name,
+                description: p.description,
+                createdAt: p.createdAt,
+                role: p.role || 'owner',
+                workspaceCount:
+                  typeof p.workspaceCount === 'number'
+                    ? p.workspaceCount
+                    : activeWorkspaceId
+                      ? 1
+                      : 0,
+                activeWorkspaceId,
+                joinCode: p.joinCode,
+              };
+            });
             if (mappedProjects.length > 0) {
               setProjects(mappedProjects);
               saveLocalCachedProjects(mappedProjects);
@@ -158,14 +240,34 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       }
 
       const created = await res.json();
+      const projectId = created.project?.id || `proj-${Date.now()}`;
+      const memberRole = created.member?.role || 'owner';
+      let activeWorkspaceId = isValidUuid(created.workspace?.id)
+        ? created.workspace.id
+        : isValidUuid(created.project?.activeWorkspaceId)
+          ? created.project.activeWorkspaceId
+          : undefined;
+      let workspaceCount = activeWorkspaceId ? 1 : 0;
+
+      if (!activeWorkspaceId && isValidUuid(projectId)) {
+        const resolved = await resolveProjectWorkspaceId(
+          projectId,
+          memberRole,
+          session?.access_token
+        );
+        activeWorkspaceId = resolved.workspaceId;
+        workspaceCount = resolved.workspaceCount ?? (activeWorkspaceId ? 1 : 0);
+      }
+
       const newProjectData: ProjectCardData = {
-        id: created.project?.id || `proj-${Date.now()}`,
+        id: projectId,
         name: created.project?.name || data.name,
         description: created.project?.description || data.description,
         createdAt: created.project?.createdAt || new Date().toISOString(),
-        role: created.member?.role || 'owner',
-        workspaceCount: 1,
-        activeWorkspaceId: `ws-${created.project?.id || Date.now()}`,
+        role: memberRole,
+        workspaceCount,
+        activeWorkspaceId,
+        joinCode: created.project?.joinCode,
       };
 
       setProjects((prev) => {
@@ -173,6 +275,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         saveLocalCachedProjects(next);
         return next;
       });
+
+      if (isValidUuid(newProjectData.id) && !newProjectData.activeWorkspaceId) {
+        showNotification('Project created, but failed to initialize workspace.', 'error');
+        return;
+      }
 
       // Automatically open workspace if callback provided
       onOpenWorkspaceMeta?.({
@@ -191,8 +298,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         description: data.description,
         createdAt: new Date().toISOString(),
         role: 'owner',
-        workspaceCount: 1,
-        activeWorkspaceId: `ws-${Date.now()}`,
+        workspaceCount: 0,
       };
       setProjects((prev) => {
         const next = [newProjectData, ...prev.filter((p) => p.id !== newProjectData.id)];
@@ -226,14 +332,33 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     }
 
     const data = await res.json();
+    const projectId = data.project.id;
+    const memberRole = data.member?.role;
+    let activeWorkspaceId = isValidUuid(data.activeWorkspaceId)
+      ? data.activeWorkspaceId
+      : isValidUuid(data.project?.activeWorkspaceId)
+        ? data.project.activeWorkspaceId
+        : undefined;
+    let workspaceCount = activeWorkspaceId ? 1 : 0;
+
+    if (!activeWorkspaceId && isValidUuid(projectId)) {
+      const resolved = await resolveProjectWorkspaceId(
+        projectId,
+        memberRole,
+        session?.access_token
+      );
+      activeWorkspaceId = resolved.workspaceId;
+      workspaceCount = resolved.workspaceCount ?? (activeWorkspaceId ? 1 : 0);
+    }
+
     const newProjectData: ProjectCardData = {
-      id: data.project.id,
+      id: projectId,
       name: data.project.name,
       description: data.project.description,
       createdAt: data.project.createdAt,
-      role: data.member.role,
-      workspaceCount: 1,
-      activeWorkspaceId: `ws-${data.project.id}`,
+      role: memberRole,
+      workspaceCount,
+      activeWorkspaceId,
       joinCode: data.project.joinCode,
     };
 
@@ -243,6 +368,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       saveLocalCachedProjects(next);
       return next;
     });
+
+    if (isValidUuid(newProjectData.id) && !newProjectData.activeWorkspaceId) {
+      showNotification('Joined project, but no accessible workspace was found.', 'error');
+      return;
+    }
 
     onOpenWorkspaceMeta?.({
       projectId: newProjectData.id,
@@ -535,13 +665,51 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
               <ProjectCard
                 key={p.id}
                 project={p}
-                onOpenWorkspace={(projectId, wsId) => {
+                onOpenWorkspace={async (projectId, wsId) => {
+                  let targetWorkspaceId = wsId;
+                  if (isValidUuid(projectId) && !isValidUuid(targetWorkspaceId)) {
+                    try {
+                      const resolved = await resolveProjectWorkspaceId(
+                        projectId,
+                        p.role,
+                        session?.access_token
+                      );
+                      targetWorkspaceId = resolved.workspaceId;
+                      if (targetWorkspaceId) {
+                        setProjects((prev) => {
+                          const next = prev.map((item) =>
+                            item.id === projectId
+                              ? {
+                                  ...item,
+                                  activeWorkspaceId: targetWorkspaceId,
+                                  workspaceCount:
+                                    resolved.workspaceCount ?? item.workspaceCount ?? 1,
+                                }
+                              : item
+                          );
+                          saveLocalCachedProjects(next);
+                          return next;
+                        });
+                      }
+                    } catch {
+                      targetWorkspaceId = undefined;
+                    }
+
+                    if (!isValidUuid(targetWorkspaceId)) {
+                      showNotification(
+                        'Could not open workspace: unable to resolve a valid workspace ID.',
+                        'error'
+                      );
+                      return;
+                    }
+                  }
+
                   onOpenWorkspaceMeta?.({
                     projectId,
-                    workspaceId: wsId,
+                    workspaceId: targetWorkspaceId,
                     workspaceName: p.name,
                   });
-                  return onOpenWorkspace ? onOpenWorkspace(projectId, wsId) : null;
+                  return onOpenWorkspace ? onOpenWorkspace(projectId, targetWorkspaceId) : null;
                 }}
               />
             ))}

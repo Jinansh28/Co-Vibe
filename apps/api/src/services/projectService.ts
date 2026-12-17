@@ -60,6 +60,12 @@ export type WorkspaceMembershipResult =
   | { status: 'not_found' }
   | { status: 'forbidden' };
 
+export type ListedProject = Project & {
+  role?: ProjectMemberRole;
+  workspaceCount?: number;
+  activeWorkspaceId?: string;
+};
+
 export interface IProjectService {
   reset(): void;
   getOrCreateUser(authUserId: string, email: string): Promise<User>;
@@ -69,7 +75,7 @@ export interface IProjectService {
     input: CreateProjectInput
   ): Promise<{ project: Project; member: ProjectMember }>;
   getProject(projectId: string, authUserId: string): Promise<GetProjectResult>;
-  listUserProjects(authUserId: string, email?: string): Promise<Project[]>;
+  listUserProjects(authUserId: string, email?: string): Promise<ListedProject[]>;
   createWorkspace(
     projectId: string,
     authUserId: string,
@@ -412,7 +418,7 @@ export class SupabaseProjectService implements IProjectService {
     };
   }
 
-  public async listUserProjects(authUserId: string, email?: string): Promise<Project[]> {
+  public async listUserProjects(authUserId: string, email?: string): Promise<ListedProject[]> {
     const { data: userRow, error: uErr } = await this.client
       .from('users')
       .select('id')
@@ -438,7 +444,8 @@ export class SupabaseProjectService implements IProjectService {
       .select(
         `
         project_id,
-        projects (*, repositories (*))
+        role,
+        projects (*, repositories (*), workspaces (*))
       `
       )
       .eq('user_id', userId);
@@ -451,10 +458,24 @@ export class SupabaseProjectService implements IProjectService {
       return [];
     }
 
-    const result: Project[] = [];
+    const result: ListedProject[] = [];
     for (const row of memberRows) {
       if (row.projects) {
-        result.push(mapProject(row.projects));
+        const rawProject = row.projects as any;
+        const project = mapProject(rawProject);
+        const workspaces: Workspace[] = Array.isArray(rawProject.workspaces)
+          ? rawProject.workspaces
+              .map(mapWorkspace)
+              .sort((a: Workspace, b: Workspace) =>
+                (a.createdAt || '').localeCompare(b.createdAt || '')
+              )
+          : [];
+        result.push({
+          ...project,
+          role: row.role as ProjectMemberRole | undefined,
+          workspaceCount: workspaces.length,
+          activeWorkspaceId: workspaces[0]?.id,
+        });
       }
     }
     return result;
@@ -902,7 +923,7 @@ export class InMemoryProjectService implements IProjectService {
     };
   }
 
-  public async listUserProjects(authUserId: string, email?: string): Promise<Project[]> {
+  public async listUserProjects(authUserId: string, email?: string): Promise<ListedProject[]> {
     const userId = this.userAuthMap.get(authUserId);
     if (!userId) {
       if (email) {
@@ -915,19 +936,27 @@ export class InMemoryProjectService implements IProjectService {
     const currentUserId = this.userAuthMap.get(authUserId);
     if (!currentUserId) return [];
 
-    const accessibleProjectIds = new Set<string>();
+    const accessibleMemberships = new Map<string, ProjectMemberRole>();
     for (const [key, mem] of this.projectMembers.entries()) {
       const parts = key.split(':');
       if (parts[1] === currentUserId) {
-        accessibleProjectIds.add(mem.projectId);
+        accessibleMemberships.set(mem.projectId, mem.role);
       }
     }
 
-    const result: Project[] = [];
-    for (const projectId of accessibleProjectIds) {
+    const result: ListedProject[] = [];
+    for (const [projectId, role] of accessibleMemberships.entries()) {
       const proj = this.projects.get(projectId);
       if (proj) {
-        result.push(proj);
+        const projectWorkspaces = Array.from(this.workspaces.values())
+          .filter((ws) => ws.projectId === projectId)
+          .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+        result.push({
+          ...proj,
+          role,
+          workspaceCount: projectWorkspaces.length,
+          activeWorkspaceId: projectWorkspaces[0]?.id,
+        });
       }
     }
 
