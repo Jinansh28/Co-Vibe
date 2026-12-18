@@ -1,0 +1,183 @@
+.cv-dialog {
+  position: fixed;
+  inset: auto 0;
+  top: calc(var(--dialog-top, 0px) + var(--dialog-height, 100dvh) / 2);
+  transform: translateY(-50%);
+  width: min(440px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(var(--dialog-height, 100dvh) - 24px);
+  margin: 0 auto;
+  padding: 0;
+  color: var(--pd-text, var(--text-primary));
+  background: var(--pd-side, var(--bg-panel-solid));
+  border: 1px solid var(--pd-border, var(--border-default));
+  border-radius: 12px;
+  box-shadow: 0 18px 60px rgb(0 0 0 / 0.35);
+  color-scheme: dark;
+  overflow: auto;
+}
+.cv-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.cv-dialog::backdrop {
+  background: rgb(6 7 13 / 0.72);
+  backdrop-filter: blur(3px);
+}
+.cv-dialog-header {
+  position: relative;
+  text-align: center;
+  padding: 20px 40px 14px;
+  flex: none;
+}
+.cv-dialog-header h2 {
+  font-size: 20px;
+  letter-spacing: -0.025em;
+  margin: 7px 0 2px;
+}
+.cv-dialog-header p {
+  margin: 0;
+  color: var(--pd-muted, var(--text-secondary));
+}
+.cv-dialog-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--pd-active, var(--accent-subtle));
+  color: var(--pd-lilac, var(--accent));
+}
+.cv-dialog-icon svg {
+  width: 25px;
+  height: 25px;
+}
+.cv-dialog-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  font-size: 22px;
+  color: var(--pd-muted, var(--text-muted));
+}
+.cv-dialog-close:hover,
+.cv-dialog-secondary:hover {
+  background: var(--pd-raised, var(--bg-hover));
+}
+.cv-dialog-body {
+  padding: 4px 22px 20px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cv-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid var(--pd-border, var(--border-subtle));
+  padding: 14px 22px;
+  flex: none;
+}
+.cv-dialog-footer button {
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  font-weight: 600;
+}
+.cv-dialog-secondary {
+  background: var(--pd-panel, var(--bg-panel-raised));
+  border: 1px solid var(--pd-border, var(--border-default));
+}
+.cv-dialog-primary {
+  background: var(--pd-accent, var(--accent));
+  color: white;
+}
+.cv-dialog-primary:hover {
+  background: var(--pd-hover, var(--accent-hover));
+}
+.cv-dialog button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.cv-dialog :focus-visible {
+  outline: 2px solid var(--pd-lilac, var(--accent));
+  outline-offset: 2px;
+}
+.cv-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+.cv-field:first-child {
+  margin-top: 0;
+}
+.cv-field label {
+  font-weight: 600;
+}
+.cv-field em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--pd-muted, var(--text-muted));
+}
+.cv-field label span,
+.cv-field small {
+  color: var(--error);
+}
+.cv-field :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--pd-border, var(--border-default));
+  border-radius: var(--radius-md);
+  background: var(--pd-bg, var(--bg-input));
+  color: inherit;
+  font: inherit;
+}
+.cv-field textarea {
+  resize: vertical;
+  min-height: 54px;
+}
+.cv-field :is(input, textarea):hover {
+  border-color: var(--border-strong);
+}
+.cv-field [aria-invalid='true'] {
+  border-color: var(--error);
+}
+.cv-form-alert {
+  background: var(--error-subtle);
+  border-left: 2px solid var(--error);
+  padding: 9px 12px;
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .cv-dialog-header {
+    padding-top: 14px;
+  }
+  .cv-dialog-body {
+    padding-inline: 16px;
+  }
+  .cv-dialog-footer {
+    padding: 10px 16px max(10px, env(safe-area-inset-bottom));
+  }
+  .cv-dialog-footer button {
+    min-height: 44px;
+  }
+  .cv-field :is(input, textarea) {
+    font-size: 16px;
+  }
+}
+@media (max-height: 480px) {
+  .cv-dialog-header {
+    padding: 8px 40px;
+  }
+  .cv-dialog-icon {
+    display: none;
+  }
+  .cv-dialog-header h2 {
+    margin: 0;
+  }
+}

@@ -2696,3 +2696,32 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Active task remains TASK-061.** Choose the approved Worker connection owner and verify Git and change-set RPC across real request boundaries. Preserve the locally verified pairing and viewer controls.
 - BUG-023 was fixed in ProjectsPage and covered by three no-write assertions. Final suites passed 473 tests in 77 files. Production-only audit reported one critical and five high dependency findings. BUG-024 tracks account isolation of cached project metadata and join codes.
 - TASK-062 follows the RPC fix. TASK-059 requires two distinct staging users, terminal pairing, the configured provider, a deployed soak, and closure of the cache and dependency release findings. [Ordered task prompts](audit.md#1812-prioritized-roadmap-and-copyable-task-prompts) · [Verification record](audit.md#183-test-results)
+
+### Approved UI refactor — Projects dashboard
+
+- Implemented the dashboard from the [finalized design](design/dashboard-workspace-reference.png). The responsive sidebar, search, membership filters, recent projects, cards and quick actions are in `apps/web/src/features/projects`. Project cards show the current membership role, creation date and workspace count. Recently opened IDs are scoped to the signed-in user and browser tab.
+- The existing create/join dialogs and workspace-resolution handlers remain the entry points. A successful empty list shows the first-project state. A failed list request identifies the local fallback and offers a retry. BUG-024 still tracks account isolation of the existing offline project cache.
+- Added dashboard regressions for membership filters, recent history, the join quick action and a successful empty list. Chromium exercised create, join and open through the production browser UI with local service fixtures. Hosted two-user verification remains part of TASK-059.
+- Validation passed for typecheck, lint, formatting and the production build. The full test run reported 477 passing tests across 77 files. Three live Docker cases returned early because the daemon was unreachable. Browser checks covered the 1536 px desktop and 390 px phone layouts.
+
+### Approved UI refactor — Create Project dialog
+
+- Create Project uses the shared native dialog in `apps/web/src/components/ui/Dialog.tsx`. It provides modal focus management, dismissal, a scrollable body and a visible action footer. The form uses the existing project request schema and authenticated Worker endpoint.
+- An unsuccessful create request leaves the form editable and displays the error. A confirmed project whose workspace could not be opened stays on the dashboard. Retrying from the dialog resumes workspace setup for that project ID.
+- Verification passed for the web suite (202 tests), project API suite (15 tests), frontend TypeScript, lint, formatting and production web build. Chromium exercised the built form against the local Hono project/workspace handlers with the in-memory service and a test identity, including a denied request followed by a successful retry. Desktop (1440 × 900), phone (390 × 844) and reduced-height (320 × 380) layouts were checked. Existing React act() warnings were reported by the terminal, agent and login suites.
+- **Staged two-account testing is blocked by BUG-024.** The separate cache fix must verify this sequence in a single browser: user A signs in and caches projects, A signs out, user B signs in, and B's project-list request fails. At no time may B see A's project cards or join codes.
+
+### Approved UI refactor — Join Project dialog
+
+- Join Project reuses the Create Project dialog's accessible shell and the existing collaboration code schema. The authenticated join request sends the trimmed code and preserves its case. Inline errors keep the entered value available for correction.
+- The dashboard checks the returned project ID, membership identifiers and role before opening the workspace. If opening fails, the dialog retains the confirmed project and offers a workspace-only retry. The user can also close the dialog and open the project from the dashboard.
+- Verification passed for 324 web and API tests across 46 files, workspace type checking, lint, formatting and the production web build. Chromium exercised the local Hono handlers with an in-memory project service. An invalid code left membership unchanged, a valid code added one member, and retrying a failed workspace load opened the correct workspace without a second join request.
+- Browser checks covered focus, Tab navigation, Escape and focus restoration at 1440 × 900, the invalid-code state at 390 × 844, and field, message and footer visibility at 320 × 350. A physical mobile keyboard remains unverified. Existing React `act()` warnings appeared in terminal, agent and authentication tests.
+- BUG-024 remains open. Staged two-account testing is blocked until the single-browser cache isolation scenario above passes.
+
+### Approved UI refactor — Sign-in, sign-up and password recovery
+
+- Implemented the split desktop layout and compact mobile form in `AuthLayout` and `LoginPage`. The existing Supabase AuthProvider continues to manage sessions. Registration displays confirmation instructions when the SDK returns no session.
+- Added the approved recovery flow. The sign-in screen requests a recovery email. The `/reset-password` route accepts the SDK recovery event for the signed-in user, saves the new password through Supabase, and offers a fresh email request for unavailable links. Deployment requires the frontend recovery URL in the Supabase redirect allowlist. [Environment setup](../README.md#environment-setup)
+- Passed all 223 frontend tests across 31 files, including 16 authentication cases, plus two Chromium layout tests. Workspace and Playwright type checking, lint and the production web build passed. Chromium exercised the installed SDK against controlled HTTP responses, including a recovery callback, page reload, password update and return to Projects.
+- Screenshots cover both modes at 1440 × 900 and 390 × 844. A reduced 320 × 320 viewport verified focus and action reachability. Hosted sign-in, email delivery, the deployed redirect settings and physical mobile keyboards remain unverified. Existing React `act()` warnings remain in terminal and agent tests. BUG-024 continues to block staged two-account isolation testing.

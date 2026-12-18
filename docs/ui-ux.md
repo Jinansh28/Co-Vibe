@@ -592,57 +592,23 @@ This improves trust.
 
 ---
 
-# 11. Login Screen
+# 11. Sign-in, sign-up and password recovery
 
 ## 11.1 Layout
 
-Keep login minimal.
-
-```text
-┌──────────────────────────────────────┐
-│                                      │
-│        Collaborative Workspace       │
-│                                      │
-│        [ Continue with GitHub ]      │
-│                                      │
-│        GitHub is used for auth       │
-│        and repository integration.   │
-│                                      │
-└──────────────────────────────────────┘
-```
+Desktop pairs the Co-Vibe introduction with a focused authentication form. On phones the brand collapses to a compact header and the form scrolls within the visible viewport. Sign In and Sign Up share email and password fields. Switching modes preserves typed values and masks a visible password.
 
 ## 11.2 States
 
-### Idle
-
-`Continue with GitHub`
-
-### Loading
-
-`Connecting to GitHub...`
-
-Button disabled.
-
-### Error
-
-```text
-GitHub authentication failed.
-
-Your account was not signed in.
-
-[Try Again]
-```
-
-### Success
-
-Redirect to Dashboard.
+- Sign-in and registration use Supabase email/password authentication. An authenticated session opens Projects. Registration that requires email confirmation shows the submitted address and a return to sign-in.
+- A request in progress shows its action and blocks duplicate submissions. Invalid fields receive focus and an inline explanation. Service failures allow correction and retry.
+- Forgot password requests an email. The response uses the same wording regardless of whether the email belongs to an account. A confirmed recovery link opens the new-password form. An expired or unavailable link offers a fresh email request.
 
 ## 11.3 Accessibility
 
-- button is first interactive element;
-- visible focus ring;
-- Enter activates;
-- authentication status announced to screen readers.
+- The mode switcher supports Tab, arrow keys, Home and End.
+- Each input has a visible label. Password visibility is keyboard accessible.
+- Errors and status changes are announced. Validation messages are associated with the affected fields, and important controls remain reachable when the viewport shrinks.
 
 ---
 
@@ -3330,23 +3296,7 @@ Always include text.
 
 # 63.2 Login
 
-**Purpose:** Authenticate.
-
-**Layout:** Centered authentication card.
-
-**Components:** OAuthButton, status text.
-
-**Primary:** Continue with GitHub.
-
-**Secondary:** Retry.
-
-**States:** Idle/loading/error/success.
-
-**Keyboard:** Enter on button.
-
-**Responsive:** Full width with max-width 360px.
-
-**Accessibility:** Button label and status announcement.
+The [authentication screen](#11-sign-in-sign-up-and-password-recovery) covers email/password sign-in, registration, email confirmation and password recovery. Desktop uses a split layout and phones use one scrollable column.
 
 ---
 

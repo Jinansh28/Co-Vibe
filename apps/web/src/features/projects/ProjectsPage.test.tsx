@@ -71,6 +71,61 @@ describe('ProjectsPage Component', () => {
     expect(screen.getByTestId('create-project-btn')).toBeDefined();
   });
 
+  it('filters by membership and restores the home list', async () => {
+    await act(async () => {
+      renderWithProviders(<ProjectsPage initialProjects={initialProjects} />);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Shared Projects' }));
+    expect(screen.queryByText('Alpha Project')).toBeNull();
+    expect(screen.getByText('Beta Workspace')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'My Projects' }));
+    expect(screen.getByText('Alpha Project')).toBeDefined();
+    expect(screen.queryByText('Beta Workspace')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    expect(screen.getByText('Beta Workspace')).toBeDefined();
+  });
+
+  it('lists a successfully opened project in Recent for the signed-in account', async () => {
+    sessionStorage.clear();
+    const onOpen = vi.fn();
+    await act(async () => {
+      renderWithProviders(
+        <ProjectsPage initialProjects={initialProjects} onOpenWorkspace={onOpen} />
+      );
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Open workspace for Beta Workspace' }));
+    expect(onOpen).toHaveBeenCalledWith('proj-2', 'ws-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Recent' }));
+    expect(screen.getByText('Beta Workspace')).toBeDefined();
+    expect(screen.queryByText('Alpha Project')).toBeNull();
+    sessionStorage.clear();
+  });
+
+  it('opens the join dialog from the dashboard quick action', async () => {
+    await act(async () => {
+      renderWithProviders(<ProjectsPage initialProjects={initialProjects} />);
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: /Join a Project Enter a collaboration code/i })
+    );
+    expect(screen.getByLabelText(/Collaboration Code/i)).toBeDefined();
+  });
+
+  it('shows an authoritative empty result when the project service returns no memberships', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ projects: [] }) });
+    try {
+      await act(async () => {
+        renderWithProviders(<ProjectsPage />);
+      });
+      expect(screen.getByText('No projects yet')).toBeDefined();
+      expect(screen.queryByText('Co-Vibe Playground')).toBeNull();
+    } finally {
+      global.fetch = originalFetch;
+      localStorage.removeItem('co_vibe_projects_cache');
+    }
+  });
+
   it('filters project cards by search input query', async () => {
     await act(async () => {
       renderWithProviders(<ProjectsPage initialProjects={initialProjects} />);
@@ -101,46 +156,57 @@ describe('ProjectsPage Component', () => {
     expect(screen.getByLabelText(/Project Name/i)).toBeDefined();
   });
 
-  it('creates a project when modal form is submitted', async () => {
-    const handleOpenWorkspace = vi.fn();
-
-    await act(async () => {
-      renderWithProviders(
-        <ProjectsPage initialProjects={[]} onOpenWorkspace={handleOpenWorkspace} />
+  it('keeps the form and never opens a fabricated project when creation is denied', async () => {
+    const request = vi
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(
+        new Response(JSON.stringify({ message: 'Permission denied' }), { status: 403 })
       );
-    });
+    const open = vi.fn();
+    try {
+      await act(async () => {
+        renderWithProviders(<ProjectsPage initialProjects={[]} onOpenWorkspace={open} />);
+      });
+      fireEvent.click(screen.getByTestId('create-project-btn'));
+      fireEvent.change(screen.getByLabelText(/Project Name/i), {
+        target: { value: 'New Gamma Project' },
+      });
+      fireEvent.click(screen.getByTestId('create-project-submit-btn'));
+      await screen.findByText('Permission denied');
+      expect((screen.getByLabelText(/Project Name/i) as HTMLInputElement).value).toBe(
+        'New Gamma Project'
+      );
+      expect(screen.queryByTestId(/^project-card-/)).toBeNull();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      request.mockRestore();
+    }
+  });
 
-    // Verify empty state
-    expect(screen.getByTestId('empty-projects-state')).toBeDefined();
-
-    // Open modal
-    const createBtn = screen.getByTestId('create-project-btn');
-    await act(async () => {
-      fireEvent.click(createBtn);
-    });
-
-    // Fill form
-    const nameInput = screen.getByLabelText(/Project Name/i);
-    const descInput = screen.getByLabelText(/Description/i);
-
-    await act(async () => {
-      fireEvent.change(nameInput, { target: { value: 'New Gamma Project' } });
-      fireEvent.change(descInput, { target: { value: 'Gamma project description' } });
-    });
-
-    // Submit form
-    const submitBtn = screen.getByTestId('create-project-submit-btn');
-    await act(async () => {
-      fireEvent.click(submitBtn);
-    });
-
-    // Verify new card is displayed
-    await waitFor(() => {
-      expect(screen.getByText('New Gamma Project')).toBeDefined();
-    });
-
-    // Verify onOpenWorkspace callback was invoked
-    expect(handleOpenWorkspace).toHaveBeenCalledTimes(1);
+  it('retries workspace lookup after a confirmed creation without creating a second project', async () => {
+    const id = '94da9608-34a1-4eca-badd-101f20018310';
+    const workspace = '119e69c8-8d99-4073-84ac-49a067ade171';
+    const request = vi
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(
+        Response.json({ project: { id, name: 'Recovery' }, member: { role: 'owner' } })
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ workspaces: [{ id: workspace }] }));
+    const open = vi.fn();
+    try {
+      await act(async () => {
+        renderWithProviders(<ProjectsPage initialProjects={[]} onOpenWorkspace={open} />);
+      });
+      fireEvent.click(screen.getByTestId('create-project-btn'));
+      fireEvent.change(screen.getByLabelText(/Project Name/i), { target: { value: 'Recovery' } });
+      fireEvent.click(screen.getByTestId('create-project-submit-btn'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Retry opening workspace' }));
+      await waitFor(() => expect(open).toHaveBeenCalledWith(id, workspace));
+      expect(request.mock.calls.filter(([url]) => url === '/api/v1/projects')).toHaveLength(1);
+    } finally {
+      request.mockRestore();
+    }
   });
 
   it('invokes onOpenWorkspace callback when Open Workspace button is clicked', async () => {
@@ -168,7 +234,8 @@ describe('ProjectsPage Component', () => {
       ok: true,
       json: async () => ({
         project: {
-          id: 'proj-repo-1',
+          id: '94da9608-34a1-4eca-badd-101f20018311',
+          activeWorkspaceId: '119e69c8-8d99-4073-84ac-49a067ade172',
           name: 'Imported Repo Project',
           description: 'Cloned from GitHub',
           createdAt: '2026-11-27T00:00:00.000Z',
@@ -194,7 +261,7 @@ describe('ProjectsPage Component', () => {
         fireEvent.change(screen.getByLabelText(/Description/i), {
           target: { value: 'Cloned from GitHub' },
         });
-        fireEvent.change(screen.getByLabelText(/Import GitHub Repository/i), {
+        fireEvent.change(screen.getByLabelText(/Repository URL/i), {
           target: { value: 'https://github.com/co-vibe/demo-repo' },
         });
       });
@@ -355,6 +422,119 @@ describe('ProjectsPage Component', () => {
     }
   });
 
+  it.each([
+    [
+      'invalid code',
+      () =>
+        Promise.resolve(
+          Response.json({ message: 'Invalid or expired collaboration code' }, { status: 404 })
+        ),
+      /invalid or expired/i,
+    ],
+    [
+      'already joined',
+      () => Promise.resolve(Response.json({}, { status: 409 })),
+      /already a member/i,
+    ],
+    [
+      'service failure',
+      () => Promise.resolve(Response.json({ message: 'Service unavailable' }, { status: 503 })),
+      /service unavailable/i,
+    ],
+    [
+      'network failure',
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      /check your connection/i,
+    ],
+    [
+      'unconfirmed membership',
+      () =>
+        Promise.resolve(
+          Response.json({
+            project: { id: '23ba03bc-5861-4a86-8656-c4dc54834a68', name: 'Other project' },
+            member: {
+              id: '705f4daa-4b6d-49ec-8205-91f53bea074f',
+              userId: '17a6dae7-61ea-40db-a32c-b1f44fed2434',
+              projectId: 'cc981fed-eac3-4c02-970a-cffb9b703b38',
+              role: 'editor',
+            },
+          })
+        ),
+      /did not confirm/i,
+    ],
+  ] as const)(
+    'keeps the dialog and dashboard intact after %s',
+    async (_label, response, message) => {
+      const request = vi.spyOn(global, 'fetch').mockImplementation(response);
+      const navigate = vi.fn();
+      try {
+        await act(async () => {
+          renderWithProviders(<ProjectsPage initialProjects={[]} onOpenWorkspace={navigate} />);
+        });
+        fireEvent.click(screen.getByTestId('join-project-btn'));
+        const input = screen.getByLabelText(/Collaboration Code/) as HTMLInputElement;
+        fireEvent.change(input, { target: { value: ' code ' } });
+        fireEvent.click(screen.getByTestId('join-project-submit-btn'));
+        await screen.findByText(message);
+        expect(input.value).toBe(' code ');
+        expect(screen.getByRole('dialog')).toBeDefined();
+        expect(request).toHaveBeenCalledWith(
+          '/api/v1/projects/join',
+          expect.objectContaining({
+            method: 'POST',
+            body: '{"joinCode":"code"}',
+            headers: expect.objectContaining({ Authorization: 'Bearer fake-jwt-token' }),
+          })
+        );
+        expect(screen.queryByTestId(/^project-card-/)).toBeNull();
+        expect(navigate).not.toHaveBeenCalled();
+      } finally {
+        request.mockRestore();
+      }
+    }
+  );
+  it('retries the confirmed membership’s workspace without another join or default-workspace creation', async () => {
+    const projectId = '23ba03bc-5861-4a86-8656-c4dc54834a68',
+      workspaceId = 'cc981fed-eac3-4c02-970a-cffb9b703b38';
+    const request = vi
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            project: { id: projectId, name: 'Research', createdAt: '2026-12-18' },
+            member: {
+              id: '705f4daa-4b6d-49ec-8205-91f53bea074f',
+              projectId,
+              userId: '17a6dae7-61ea-40db-a32c-b1f44fed2434',
+              role: 'editor',
+            },
+          },
+          { status: 201 }
+        )
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ workspaces: [{ id: workspaceId, projectId }] }));
+    const navigate = vi.fn();
+    try {
+      await act(async () => {
+        renderWithProviders(<ProjectsPage initialProjects={[]} onOpenWorkspace={navigate} />);
+      });
+      fireEvent.click(screen.getByTestId('join-project-btn'));
+      fireEvent.change(screen.getByLabelText(/Collaboration Code/), { target: { value: 'JOIN' } });
+      fireEvent.click(screen.getByTestId('join-project-submit-btn'));
+      const retry = await screen.findByRole('button', { name: 'Retry opening workspace' });
+      expect(navigate).not.toHaveBeenCalled();
+      fireEvent.click(retry);
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith(projectId, workspaceId));
+      expect(request.mock.calls.map(([url, options]) => [url, options?.method ?? 'GET'])).toEqual([
+        ['/api/v1/projects/join', 'POST'],
+        [`/api/v1/projects/${projectId}/workspaces`, 'GET'],
+        [`/api/v1/projects/${projectId}/workspaces`, 'GET'],
+      ]);
+    } finally {
+      request.mockRestore();
+    }
+  });
   it('resolves existing workspace UUID on join and strips stale ws- IDs from localStorage cache', async () => {
     const projectUuid = '896b77e1-712c-4844-af4e-2d7f518a81cc';
     const workspaceUuid = '22222222-3333-4444-8555-666666666666';
@@ -402,7 +582,12 @@ describe('ProjectsPage Component', () => {
               createdAt: '2026-12-16T00:00:00.000Z',
               joinCode: 'ABC123',
             },
-            member: { role: 'editor' },
+            member: {
+              id: '517aaf30-2a7f-40e4-9aac-b3077465dc7b',
+              userId: 'bb25dbc0-4138-4070-bfbd-d8f01fe4802b',
+              projectId: projectUuid,
+              role: 'editor',
+            },
           }),
         } as Response;
       }
