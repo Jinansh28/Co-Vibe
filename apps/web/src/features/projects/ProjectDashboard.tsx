@@ -19,7 +19,7 @@ interface DashboardProps {
   userId?: string;
   projects: ProjectCardData[];
   loading: boolean;
-  offline: boolean;
+  listError: 'offline' | 'denied' | null;
   dialogOpen: boolean;
   onRetry: () => void;
   onCreate: () => void;
@@ -34,7 +34,7 @@ export function ProjectDashboard({
   userId,
   projects,
   loading,
-  offline,
+  listError,
   dialogOpen,
   onRetry,
   onCreate,
@@ -106,6 +106,13 @@ export function ProjectDashboard({
   }
 
   function emptyState() {
+    if (listError && !projects.length)
+      return {
+        title: 'Projects unavailable',
+        description: 'Retry to load projects for your account.',
+        label: 'Retry loading projects',
+        action: onRetry,
+      };
     if (queryText)
       return {
         title: 'No matching projects found',
@@ -259,9 +266,13 @@ export function ProjectDashboard({
               </button>
             </div>
           </div>
-          {offline && (
+          {listError && (
             <div className="pd-offline" role="status">
-              Couldn’t refresh projects. Showing the local list.
+              {listError === 'denied'
+                ? 'Project access could not be verified. Retry after signing in again.'
+                : projects.length
+                  ? 'Couldn’t refresh projects. Showing the local list.'
+                  : 'Couldn’t refresh projects. No saved projects for this account.'}
               <button onClick={onRetry} type="button">
                 Retry
               </button>

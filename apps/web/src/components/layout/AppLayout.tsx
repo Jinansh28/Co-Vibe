@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import './workspace.css';
 import { ProjectIcon } from '../../features/projects/ProjectIcon.js';
 import { useWorkspaceLayout } from './useWorkspaceLayout.js';
@@ -17,8 +17,11 @@ import {
 } from '../../features/agent/AgentPanel.js';
 import { TerminalPane } from './TerminalPane.js';
 import { clampSize } from './ResizeHandle.js';
-import { useTerminalStore, type TerminalLine } from '../../features/terminal/useTerminalStore.js';
-import { HtmlPreview } from '../../features/preview/HtmlPreview.js';
+import { useTerminalStore } from '../../features/terminal/useTerminalStore.js';
+import { executeCommand } from '../../features/terminal/executeCommand.js';
+import { HtmlPreview, PreviewUnavailable } from '../../features/preview/HtmlPreview.js';
+import type { ReviewOutcome } from '../../features/agent/agentHistory.js';
+import { getEditorModel } from '../../features/editor/editorModels.js';
 import { useEditorStore } from '../../features/editor/useEditorStore.js';
 import { useFiles, flattenFileTree } from '../../features/editor/useFiles.js';
 import { DiffReviewModal, type DiffData } from '../../features/changeset/DiffReviewModal.js';
@@ -28,7 +31,11 @@ import type { DiagnosticItem } from '../../features/editor/useDiagnosticsStore.j
 import { RUNTIME_URL, fetchRuntime } from '../../lib/runtimeConfig.js';
 import { apiUrl } from '../../lib/apiConfig.js';
 import { useAuth } from '../../features/auth/useAuth.js';
-import * as monaco from 'monaco-editor';
+import type { ReviewContext, ReviewSelection } from '../../features/changeset/reviewModel.js';
+import {
+  prepareReviewFiles,
+  refreshApprovedFiles,
+} from '../../features/changeset/reviewEditorSync.js';
 import {
   emptyCollaboration,
   type CollaborationSnapshot,
@@ -51,6 +58,9 @@ const TERMINAL_MAX_HEIGHT = 520;
 const TOPBAR_HEIGHT = 48;
 const MIN_WORKSPACE_BODY_HEIGHT = 160;
 const MIN_EDITOR_WIDTH = 420;
+const MIN_PREVIEW_WIDTH = 280;
+const DEFAULT_PREVIEW_WIDTH = 440;
+const isHtml = (path: string | null | undefined): boolean => /\.html?$/i.test(path ?? '');
 
 interface AppLayoutProps {
   projectId?: string | null;
@@ -96,6 +106,10 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
   );
   const runtime = { ...runtimeConnection, canPair: !readOnly && runtimeConnection.canPair };
   const runtimeStatus = runtime.status.status;
+  useLayoutEffect(() => {
+    if (ownerId && workspaceId)
+      useTerminalStore.getState().activateScope(JSON.stringify([ownerId, workspaceId]));
+  }, [ownerId, workspaceId]);
   const [liveBranchName, setLiveBranchName] = useState<string | null>(branchName ?? null);
   const [isGitDirty, setIsGitDirty] = useState(false);
   const layoutRef = useRef<HTMLDivElement>(null);
@@ -144,7 +158,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     ...(initialAgentOpen !== undefined && { agent: initialAgentOpen }),
     ...(initialTerminalOpen !== undefined && { terminal: initialTerminalOpen }),
   });
-  const { sidebarWidth, agentWidth, terminalHeight } = layout.prefs;
+  const { sidebarWidth, agentWidth, terminalHeight, previewWidth } = layout.prefs;
   const isAgentOpen = layout.visible('agent');
   const sideNeedsRoom =
     layout.band === 'narrow' &&
@@ -191,7 +205,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     setActivity(next);
   }
   const { activeFilePath, openFiles, openFile, saveActiveFile } = useEditorStore();
-  const { fileTree, fetchTree, saveFileContent, getFileContent } = useFiles(workspaceId);
+  const { fileTree, fetchTree, getFileContent } = useFiles(workspaceId);
   const flattenedFiles = useMemo(
     () => (readOnly ? shownCollaboration.sharedFiles : flattenFileTree(fileTree)),
     [fileTree, readOnly, shownCollaboration.sharedFiles]
@@ -250,20 +264,32 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
   }, [fetchTree, runtimeStatus, readOnly]);
   const notificationContext = useOptionalNotification();
   const [activeDiff, setActiveDiff] = useState<DiffData | null>(null);
+  const [reviewContext, setReviewContext] = useState<ReviewContext>();
+  const reviewSelections = useRef(new Map<string, ReviewSelection>());
+  const reviewFiles = useRef<Awaited<ReturnType<typeof prepareReviewFiles>>>([]);
+  const [agentReviewOutcome, setAgentReviewOutcome] = useState<ReviewOutcome | null>(null);
   const [isQuickOpen, setIsQuickOpen] = useState(false);
 
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [previewContent, setPreviewContent] = useState('');
+  const [previewFilePath, setPreviewFilePath] = useState<string | null>(null);
+  const previewVisible =
+    isPreviewOpen &&
+    (layout.band !== 'mobile' || !(isSidebarOpen || isAgentOpen || isTerminalOpen));
+  const canPreview = isHtml(activeFilePath) || Boolean(previewFilePath);
+  useLayoutEffect(() => {
+    const editor = layoutRef.current?.querySelector<HTMLElement>('[data-testid="editor-pane"]');
+    if (!editor) return;
+    editor.inert = previewVisible && layout.band === 'mobile';
+    return () => {
+      editor.inert = false;
+    };
+  }, [previewVisible, layout.band]);
   const [attachedSnapshot, setAttachedSnapshot] = useState<VisualAttachment | null>(null);
   const [attachedSnippet, setAttachedSnippet] = useState<CodeSnippetAttachment | null>(null);
   const [agentInitialPrompt, setAgentInitialPrompt] = useState<string | undefined>(undefined);
   const [agentAutoExecute, setAgentAutoExecute] = useState(false);
+  const [agentRequestId, setAgentRequestId] = useState(0);
 
-  /**
-   * Stream output from POST /api/v1/exec on the local runtime daemon.
-   * The daemon returns NDJSON: one JSON object per line.
-   * Assigns execution to the active idle session or creates a dedicated tab if busy.
-   */
   const runCommand = useCallback(
     async (
       cmd: string,
@@ -274,112 +300,25 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     ): Promise<number | null> => {
       if (readOnly) return null;
       const store = useTerminalStore.getState();
-      let targetSessionId = targetSessionIdOverride;
-
-      if (!targetSessionId || !store.sessions.some((s) => s.id === targetSessionId)) {
-        const activeSession =
-          store.sessions.find((s) => s.id === store.activeSessionId) ?? store.sessions[0];
-        if (activeSession && !activeSession.isRunning) {
-          targetSessionId = activeSession.id;
-          store.clearSession(targetSessionId);
-          store.setSessionTitle(targetSessionId, label);
-          store.setSessionRunType(targetSessionId, type);
-        } else {
-          targetSessionId = store.createSession(label);
-          store.setSessionRunType(targetSessionId, type);
-        }
-      } else {
-        store.clearSession(targetSessionId);
-        store.setSessionTitle(targetSessionId, label);
-        store.setSessionRunType(targetSessionId, type);
+      if (type === 'tests' && store.sessions.some((s) => s.runType === 'tests' && s.isRunning)) {
+        store.setDrawerTab('tests');
+        setIsTerminalOpen(true);
+        return null;
       }
-
-      const abortController = new AbortController();
-
-      // Open terminal drawer and mark session as running
+      const targetId =
+        targetSessionIdOverride ??
+        (type === 'tests' ? store.activeTestSessionId : store.activeSessionId);
+      const existing = store.sessions.find(
+        (s) => s.id === targetId && s.runType === type && !s.isRunning
+      );
+      const id = existing?.id ?? store.createSession(label, type);
+      store.setSessionTitle(id, label);
+      store.setActiveSession(id);
+      store.setDrawerTab(type);
       setIsTerminalOpen(true);
-      store.setSessionRunning(targetSessionId, true, null, abortController, workspaceId);
-      store.appendLine(targetSessionId, {
-        stream: 'system',
-        chunk: `$ ${[cmd, ...args].join(' ')}\n`,
-      });
-
-      try {
-        const res = await fetchRuntime(
-          '/api/v1/exec',
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ cmd, args, cwd: '.' }),
-            signal: abortController.signal,
-          },
-          workspaceId || undefined
-        );
-
-        if (!res.ok || !res.body) {
-          const text = await res.text().catch(() => res.statusText);
-          useTerminalStore.getState().appendLine(targetSessionId, {
-            stream: 'system',
-            chunk: `[Error] Runtime returned ${res.status}: ${text}\n`,
-          });
-          useTerminalStore.getState().setSessionRunning(targetSessionId, false, null, null);
-          return -1;
-        }
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          // NDJSON: process complete lines
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            try {
-              const parsed = JSON.parse(line) as TerminalLine;
-              if (parsed.executionId) {
-                useTerminalStore
-                  .getState()
-                  .setSessionRunning(targetSessionId, true, parsed.executionId, abortController);
-              }
-              useTerminalStore.getState().appendLine(targetSessionId, parsed);
-              if (parsed.stream === 'exit') {
-                useTerminalStore.getState().setSessionRunning(targetSessionId, false, null, null);
-                return parsed.exitCode ?? 0;
-              }
-            } catch {
-              // non-JSON chunk — display as-is
-              useTerminalStore.getState().appendLine(targetSessionId, {
-                stream: 'stdout',
-                chunk: line + '\n',
-              });
-            }
-          }
-        }
-      } catch (err: any) {
-        if (err?.name === 'AbortError' || abortController.signal.aborted) {
-          useTerminalStore.getState().setSessionRunning(targetSessionId, false, null, null);
-          return null;
-        }
-        useTerminalStore.getState().appendLine(targetSessionId, {
-          stream: 'system',
-          chunk: `[Error] Could not reach local runtime daemon at ${RUNTIME_URL}.\nMake sure "pnpm --filter runtime dev" is running.\nDetails: ${err.message}\n`,
-        });
-        useTerminalStore.getState().setSessionRunning(targetSessionId, false, null, null);
-        return -1;
-      }
-
-      // If we exit loop without returning
-      useTerminalStore.getState().setSessionRunning(targetSessionId, false, null, null);
-      return 0;
+      return executeCommand(id, cmd, args, workspaceId);
     },
-    [workspaceId, readOnly]
+    [workspaceId, readOnly, setIsTerminalOpen]
   );
 
   const handleSendInput = useCallback(
@@ -388,67 +327,95 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
       const { sessions, activeSessionId, appendLine } = useTerminalStore.getState();
       const targetId = sessionId ?? activeSessionId;
       const session = sessions.find((s) => s.id === targetId);
-      if (!session?.executionId) return;
-
+      if (!session?.executionId || !session.isRunning) return;
+      const executionId = session.executionId;
+      const current = () =>
+        useTerminalStore.getState().sessions.find((s) => s.id === targetId)?.executionId ===
+        executionId;
       try {
-        await fetchRuntime(
-          `/api/v1/exec/${session.executionId}/stdin`,
+        const response = await fetchRuntime(
+          '/api/v1/exec/' + encodeURIComponent(executionId) + '/stdin',
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ input }),
           },
-          workspaceId || undefined
+          session.workspaceId || workspaceId || undefined
         );
-        // Echo the input in the target terminal session output
-        appendLine(targetId, { stream: 'stdout', chunk: input + '\n' });
-      } catch (err) {
-        console.error('Failed to send input', err);
+        if (!response.ok) throw new Error('Runtime rejected stdin (' + response.status + ').');
+        if (current()) appendLine(targetId, { stream: 'stdout', chunk: input + '\n' });
+      } catch (error) {
+        if (current())
+          appendLine(targetId, {
+            stream: 'system',
+            chunk:
+              '[Error] ' +
+              (error instanceof Error ? error.message : 'Unable to send input.') +
+              '\n',
+          });
+        throw error;
       }
     },
     [workspaceId, readOnly]
   );
 
-  const handleRefreshPreview = useCallback(async () => {
-    if (!activeFilePath) return;
-    const { getActiveContent } = useEditorStore.getState();
-    const current = getActiveContent?.();
-    if (readOnly || (current !== undefined && current !== '')) {
-      setPreviewContent(current ?? '');
+  const readPreviewSource = useCallback(async () => {
+    const path = previewFilePath;
+    if (!path || !access.roomAllowed) throw new PreviewUnavailable('Open an available HTML file.');
+    const readModel = () => {
+      const store = useEditorStore.getState();
+      if (store.files[path]?.state !== 'ready') return undefined;
+      const model = getEditorModel(path);
+      return model && !model.isDisposed() ? model.getValue() : undefined;
+    };
+    const current = readModel();
+    if (current !== undefined) return current;
+    if (readOnly)
+      throw new PreviewUnavailable('Wait for the shared HTML file to synchronize, then reload.');
+    let html: string;
+    try {
+      html = await getFileContent(path);
+    } catch (reason) {
+      if (reason instanceof TypeError)
+        throw new PreviewUnavailable(
+          'Unable to reach the HTML source. Check the local runtime connection, then retry.'
+        );
+      throw reason;
+    }
+    if (typeof html !== 'string') throw new Error('The runtime did not return HTML source.');
+    return readModel() ?? html;
+  }, [previewFilePath, access.roomAllowed, readOnly, getFileContent]);
+
+  const handleCaptureSnapshot = useCallback(
+    (snapshot: { base64: string; filePath: string }) => {
+      setAttachedSnapshot({ ...snapshot, mimeType: 'image/png' });
+      setIsAgentOpen(true);
+    },
+    [setIsAgentOpen]
+  );
+
+  const openPreview = useCallback(
+    (path: string) => {
+      setPreviewFilePath(path);
+      setIsPreviewOpen(true);
+      if (layout.band === 'mobile') layout.show('side', false);
+    },
+    [layout.band, layout.show]
+  );
+
+  const handleTogglePreview = () => {
+    if (previewVisible) {
+      setIsPreviewOpen(false);
       return;
     }
-    try {
-      const content = await getFileContent(activeFilePath);
-      setPreviewContent(content);
-    } catch (err) {
-      console.error('Failed to reload preview content:', err);
-    }
-  }, [activeFilePath, getFileContent, readOnly]);
-
-  const handleCaptureSnapshot = useCallback((snapshot: { base64: string; filePath: string }) => {
-    setAttachedSnapshot({
-      base64: snapshot.base64,
-      filePath: snapshot.filePath,
-      mimeType: 'image/png',
-    });
-    setIsAgentOpen(true);
-  }, []);
-
-  const handleTogglePreview = useCallback(async () => {
-    if (!isPreviewOpen && activeFilePath) {
-      const { getActiveContent } = useEditorStore.getState();
-      let content = getActiveContent?.() ?? '';
-      if (!content && !readOnly) {
-        try {
-          content = await getFileContent(activeFilePath);
-        } catch {
-          content = '';
-        }
-      }
-      setPreviewContent(content);
-    }
-    setIsPreviewOpen((prev) => !prev);
-  }, [isPreviewOpen, activeFilePath, getFileContent, readOnly]);
+    const path =
+      isPreviewOpen && previewFilePath
+        ? previewFilePath
+        : isHtml(activeFilePath)
+          ? activeFilePath
+          : previewFilePath;
+    if (path) openPreview(path);
+  };
 
   const handleRunProject = useCallback(async () => {
     if (readOnly) return;
@@ -458,18 +425,8 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     }
 
     if (activeFilePath) {
-      if (activeFilePath.endsWith('.html') || activeFilePath.endsWith('.htm')) {
-        const { getActiveContent } = useEditorStore.getState();
-        let content = getActiveContent?.() ?? '';
-        if (!content) {
-          try {
-            content = await getFileContent(activeFilePath);
-          } catch {
-            content = '';
-          }
-        }
-        setPreviewContent(content);
-        setIsPreviewOpen((prev) => !prev);
+      if (isHtml(activeFilePath)) {
+        openPreview(activeFilePath);
         return;
       }
       const fileLabel = activeFilePath.split('/').pop() || activeFilePath;
@@ -513,7 +470,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     } else {
       runCommand('npm', ['run', 'dev'], 'npm run dev');
     }
-  }, [runCommand, activeFilePath, saveActiveFile, getFileContent, readOnly]);
+  }, [runCommand, activeFilePath, saveActiveFile, openPreview, readOnly]);
 
   const handleRunTests = useCallback(() => {
     runCommand('npm', ['test'], 'npm test', 'tests');
@@ -526,6 +483,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
       setAttachedSnippet(snippet);
       setAgentInitialPrompt(prompt);
       setAgentAutoExecute(true);
+      setAgentRequestId((id) => id + 1);
     },
     []
   );
@@ -538,15 +496,24 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
   // 1-Click Fix with AI: formats prompt, attaches snippet context, and dispatches to autonomous agent
   const handleFixWithAI = useCallback(
     async (diagnostic: DiagnosticItem) => {
+      if (readOnly || !diagnostic.filePath || !diagnostic.message.trim()) return;
       setIsAgentOpen(true);
 
-      let codeStr = '';
-      if (diagnostic.code) {
-        const cleanCode = diagnostic.code.replace(/^ts[:(]?/, '').replace(/\)$/, '');
-        codeStr = ` (ts:${cleanCode})`;
-      }
-
-      const promptText = `Fix the following TypeScript compiler error in \`${diagnostic.filePath}\` at line ${diagnostic.startLineNumber}:\nError: ${diagnostic.message}${codeStr}`;
+      const codeStr = diagnostic.code ? ' (' + diagnostic.code + ')' : '';
+      const promptText =
+        'Fix the following ' +
+        (diagnostic.source || 'editor') +
+        ' diagnostic in ' +
+        diagnostic.filePath +
+        ' at line ' +
+        diagnostic.startLineNumber +
+        ', column ' +
+        diagnostic.startColumn +
+        ':\n' +
+        diagnostic.severity +
+        ': ' +
+        diagnostic.message +
+        codeStr;
 
       // Extract code snippet around the error
       let snippetCode = '';
@@ -577,10 +544,15 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
       };
 
       setAttachedSnippet(snippet);
-      setAgentInitialPrompt(promptText);
+      setAgentInitialPrompt(
+        snippetCode
+          ? promptText
+          : promptText + '\nSource snippet unavailable; inspect the file before proposing changes.'
+      );
       setAgentAutoExecute(true);
+      setAgentRequestId((id) => id + 1);
     },
-    [getFileContent]
+    [getFileContent, readOnly]
   );
 
   // 1-Click Fix for runtime errors streamed in the TerminalPane
@@ -603,6 +575,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     setAttachedSnippet(snippet);
     setAgentInitialPrompt(promptText);
     setAgentAutoExecute(true);
+    setAgentRequestId((id) => id + 1);
   }, []);
 
   // Global shortcut: Ctrl+P / Cmd+P or Cmd+K opens Quick Open; Ctrl+Shift+` opens a new terminal session
@@ -635,11 +608,15 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
 
   const minEditorWidth =
     viewportSize.width >= 900
-      ? MIN_EDITOR_WIDTH
+      ? previewVisible
+        ? 320
+        : MIN_EDITOR_WIDTH
       : Math.max(120, Math.floor(viewportSize.width * 0.35));
   const availableSideWidth = Math.max(
     0,
-    layout.band === 'mobile' ? viewportSize.width - 52 : viewportSize.width - minEditorWidth - 48
+    layout.band === 'mobile'
+      ? viewportSize.width - 52
+      : viewportSize.width - minEditorWidth - 48 - (previewVisible ? MIN_PREVIEW_WIDTH : 0)
   );
 
   const sidebarMinBound = Math.min(
@@ -683,10 +660,21 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     Math.min(AGENT_MAX_WIDTH, availableSideWidth - (isSidebarOpen ? effectiveSidebarWidth : 0))
   );
 
+  const previewMaxWidth = Math.max(
+    MIN_PREVIEW_WIDTH,
+    viewportSize.width - 48 - minEditorWidth - effectiveSidebarWidth - effectiveAgentWidth
+  );
+  const effectivePreviewWidth = clampSize(previewWidth, MIN_PREVIEW_WIDTH, previewMaxWidth);
+
   const availableBodyHeight = Math.max(200, viewportSize.height - TOPBAR_HEIGHT - 24);
   const terminalMaxBound = Math.max(
     100,
-    Math.min(TERMINAL_MAX_HEIGHT, availableBodyHeight - MIN_WORKSPACE_BODY_HEIGHT)
+    Math.min(
+      TERMINAL_MAX_HEIGHT,
+      layout.band === 'mobile'
+        ? availableBodyHeight
+        : availableBodyHeight - MIN_WORKSPACE_BODY_HEIGHT
+    )
   );
   const terminalMinBound = Math.min(TERMINAL_MIN_HEIGHT, terminalMaxBound);
   const effectiveTerminalHeight = clampSize(terminalHeight, terminalMinBound, terminalMaxBound);
@@ -741,7 +729,8 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
         onToggleTerminal={() => setIsTerminalOpen(!isTerminalOpen)}
         isAgentOpen={isAgentOpen}
         onToggleAgent={() => setIsAgentOpen(!isAgentOpen)}
-        isPreviewOpen={isPreviewOpen}
+        isPreviewOpen={previewVisible}
+        hasPreview={Boolean(previewFilePath)}
         onTogglePreview={access.roomAllowed ? handleTogglePreview : undefined}
         activeFilePath={activeFilePath}
         workspaceName={workspaceName}
@@ -832,6 +821,16 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
           >
             <ProjectIcon name="chevron" />
           </button>
+          {layout.band === 'mobile' && canPreview && access.roomAllowed && (
+            <button
+              title="HTML preview"
+              aria-label="HTML preview"
+              aria-pressed={previewVisible}
+              onClick={handleTogglePreview}
+            >
+              <ProjectIcon name="preview" />
+            </button>
+          )}
           <button
             className={'rt-rail rt-' + runtime.state}
             title={'Runtime ' + connectionLabels[runtime.state]}
@@ -886,26 +885,34 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
         />
 
         {/* HTML Live Preview Pane */}
-        {isPreviewOpen && access.roomAllowed && (
+        {previewFilePath && access.roomAllowed && (
           <HtmlPreview
-            filePath={activeFilePath}
-            content={previewContent}
-            getContent={async () => {
-              const { getActiveContent } = useEditorStore.getState();
-              const current = getActiveContent?.();
-              if (readOnly || (current !== undefined && current !== '')) return current ?? '';
-              if (activeFilePath) {
-                try {
-                  return await getFileContent(activeFilePath);
-                } catch {
-                  return '';
-                }
-              }
-              return '';
-            }}
-            onRefresh={handleRefreshPreview}
+            key={JSON.stringify([previewFilePath, readOnly])}
+            filePath={previewFilePath}
+            visible={previewVisible}
+            getContent={readPreviewSource}
+            split={
+              layout.band === 'mobile'
+                ? undefined
+                : {
+                    currentSize: effectivePreviewWidth,
+                    minSize: MIN_PREVIEW_WIDTH,
+                    maxSize: previewMaxWidth,
+                    onResize: (size) => layout.resize('previewWidth', size),
+                    onReset: () => layout.resize('previewWidth', DEFAULT_PREVIEW_WIDTH),
+                  }
+            }
             onCaptureSnapshot={readOnly ? undefined : handleCaptureSnapshot}
-            onClose={() => setIsPreviewOpen(false)}
+            onClose={() => {
+              setIsPreviewOpen(false);
+              layoutRef.current
+                ?.querySelector<HTMLButtonElement>(
+                  layout.band === 'mobile'
+                    ? '.ws-rail [aria-label="HTML preview"]'
+                    : '[data-testid="preview-button"]'
+                )
+                ?.focus();
+            }}
           />
         )}
 
@@ -914,7 +921,13 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
           isOpen={isAgentOpen}
           workspaceId={workspaceId}
           onClose={() => setIsAgentOpen(false)}
-          onReviewDiff={(diff) => setActiveDiff(diff)}
+          onReviewDiff={(diff, context) => {
+            setReviewContext(context);
+            setActiveDiff(diff);
+          }}
+          reviewOutcome={agentReviewOutcome}
+          historyAllowed={access.roomAllowed}
+          autoRequestId={agentRequestId}
           attachedImage={attachedSnapshot}
           onClearAttachment={() => setAttachedSnapshot(null)}
           attachedSnippet={attachedSnippet}
@@ -946,65 +959,45 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
           runtimeUrl={RUNTIME_URL}
           workspaceId={workspaceId}
           onClose={() => setActiveDiff(null)}
-          onAccept={async () => {
-            if (readOnly) return;
+          accessToken={session?.access_token}
+          context={reviewContext}
+          initialSelection={reviewSelections.current.get(activeDiff.changeSetId)}
+          onSelectionChange={(selection) =>
+            reviewSelections.current.set(activeDiff.changeSetId, selection)
+          }
+          beforeApply={async (paths) => {
+            if (readOnly || !workspaceId) return 'You do not have write access to this workspace.';
             try {
-              // 1. Save modified content to disk on local runtime daemon
-              await saveFileContent(activeDiff.filePath, activeDiff.modifiedContent);
-
-              // 2. Synchronize Monaco text models in memory so editor displays updated code immediately
-              try {
-                const target = activeDiff.filePath.replace(/^\//, '');
-                const models = monaco.editor.getModels();
-                for (const m of models) {
-                  // Ignore temporary in-memory diff editor models
-                  if (m.uri.scheme === 'inmemory') continue;
-                  const p = m.uri.path.replace(/^\//, '');
-                  if (p === target || p.endsWith('/' + target) || target.endsWith('/' + p)) {
-                    m.setValue(activeDiff.modifiedContent);
-                  }
-                }
-              } catch (e) {
-                console.error('Failed to update in-memory Monaco model:', e);
-              }
-
-              // 3. Update currently active editor instance if open
-              const { updateActiveContent, activeFilePath: currentActive } =
-                useEditorStore.getState();
-              if (updateActiveContent) {
-                const target = activeDiff.filePath.replace(/^\//, '');
-                const active = (currentActive || '').replace(/^\//, '');
-                if (
-                  active === target ||
-                  active.endsWith('/' + target) ||
-                  target.endsWith('/' + active)
-                ) {
-                  updateActiveContent(activeDiff.modifiedContent);
-                }
-              }
-
-              // 4. Ensure file tab is open & active
-              openFile(activeDiff.filePath);
-
-              notificationContext?.showNotification(
-                `Accepted and saved changes to ${activeDiff.filePath}`,
-                'success'
-              );
-            } catch (err: any) {
-              notificationContext?.showNotification(
-                `Failed to save ${activeDiff.filePath}: ${err?.message || String(err)}`,
-                'error'
-              );
+              reviewFiles.current = await prepareReviewFiles(paths, workspaceId);
+            } catch (error) {
+              return error instanceof Error
+                ? error.message
+                : 'Could not verify the affected files.';
             }
+          }}
+          onOpenFile={(path, line) => {
+            useEditorStore.getState().navigateToPosition(path, line);
             setActiveDiff(null);
           }}
-          onReject={() => {
-            if (readOnly) return;
-            notificationContext?.showNotification(
-              `Rejected changes to ${activeDiff.filePath}`,
-              'info'
-            );
-            setActiveDiff(null);
+          onOutcome={async (outcome) => {
+            setAgentReviewOutcome(outcome);
+            if (outcome.status === 'accepted' && workspaceId) {
+              const warnings = await refreshApprovedFiles(reviewFiles.current, workspaceId);
+              await fetchTree();
+              notificationContext?.showNotification(
+                warnings.length
+                  ? 'Changes applied. ' + warnings.join('; ')
+                  : 'Applied changes to ' +
+                      (outcome.affectedFiles?.join(', ') || activeDiff.filePath),
+                warnings.length ? 'error' : 'success'
+              );
+              if (warnings.length) return 'Changes applied on disk. ' + warnings.join('. ') + '.';
+            } else if (outcome.status === 'rejected') {
+              notificationContext?.showNotification(
+                'Rejected changes to ' + activeDiff.filePath,
+                'info'
+              );
+            }
           }}
         />
       )}
@@ -1025,6 +1018,18 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
         readOnly={readOnly}
         onSendInput={readOnly ? undefined : handleSendInput}
         runtimeStatus={runtimeStatus}
+        workspaceId={workspaceId}
+        knownFiles={flattenedFiles}
+        onReadTestConfig={getFileContent}
+        onRunTests={readOnly ? undefined : handleRunTests}
+        onRunCommand={
+          readOnly
+            ? undefined
+            : (command, id) => {
+                const [cmd, ...args] = command;
+                return runCommand(cmd, args, command.join(' '), 'terminal', id);
+              }
+        }
         onNavigateToFile={handleNavigateToFile}
         onFixWithAI={readOnly ? undefined : handleFixWithAI}
         onFixTerminalError={readOnly ? undefined : handleFixTerminalError}

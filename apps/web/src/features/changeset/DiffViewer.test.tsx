@@ -1,220 +1,223 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DiffViewer } from './DiffViewer.js';
+import { makeReviewModel, type DiffData } from './reviewModel.js';
 
-// Mock monaco-editor diff editor
 vi.mock('@monaco-editor/react', () => ({
-  DiffEditor: () => <div data-testid="mock-diff-editor">Diff Editor</div>,
+  DiffEditor: ({ original, modified }: { original: string; modified: string }) => (
+    <div data-testid="mock-diff-editor">
+      <pre>{original}</pre>
+      <pre>{modified}</pre>
+    </div>
+  ),
 }));
+const raw: DiffData = {
+  changeSetId: 'cs-1',
+  filePath: 'src/test.ts',
+  originalContent: 'old\n',
+  modifiedContent: 'new\n',
+};
+const patch = [
+  'diff --git a/src/test.ts b/src/test.ts',
+  '--- a/src/test.ts',
+  '+++ b/src/test.ts',
+  '@@ -1 +1 @@',
+  '-old',
+  '+new',
+  '@@ -10 +10 @@',
+  '-before',
+  '+after',
+  'diff --git a/src/added.ts b/src/added.ts',
+  'new file mode 100644',
+  '--- /dev/null',
+  '+++ b/src/added.ts',
+  '@@ -0,0 +1 @@',
+  '+added',
+  'diff --git a/src/deleted.ts b/src/deleted.ts',
+  'deleted file mode 100644',
+  '--- a/src/deleted.ts',
+  '+++ /dev/null',
+  '@@ -1 +0,0 @@',
+  '-removed',
+  '',
+].join('\n');
+const git: DiffData = {
+  ...raw,
+  patch,
+  baseRevision: 'abcdef',
+  changedFiles: ['src/test.ts', 'src/added.ts', 'src/deleted.ts'],
+};
+const result = (status = 'accepted') =>
+  new Response(JSON.stringify({ ok: true, success: true, status }));
 
 describe('DiffViewer', () => {
-  let originalFetch: typeof global.fetch;
-
-  beforeEach(() => {
-    vi.resetAllMocks();
-    originalFetch = global.fetch;
-    global.fetch = vi.fn();
-  });
-
+  beforeEach(() => vi.stubGlobal('fetch', vi.fn()));
   afterEach(() => {
-    global.fetch = originalFetch;
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
-
-  it('renders diff viewer with correct layout', () => {
-    render(
-      <DiffViewer
-        changeSetId="123"
-        originalContent="old"
-        modifiedContent="new"
-        filePath="src/test.ts"
-        onAccept={vi.fn()}
-        onReject={vi.fn()}
-      />
-    );
-
-    expect(screen.getByTestId('diff-viewer')).toBeTruthy();
-    expect(screen.getByText('src/test.ts')).toBeTruthy();
-    expect(screen.getByTestId('mock-diff-editor')).toBeTruthy();
-    expect(screen.getByText('Changed Hunks')).toBeTruthy();
-  });
-
-  it('calls onAccept and API when accept is clicked', async () => {
-    const onAccept = vi.fn();
-    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: true });
-
-    render(
-      <DiffViewer
-        changeSetId="123"
-        originalContent="old"
-        modifiedContent="new"
-        filePath="src/test.ts"
-        onAccept={onAccept}
-        onReject={vi.fn()}
-      />
-    );
-
-    fireEvent.click(screen.getByTestId('accept-button'));
-
-    await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith(
-        '/api/v1/changesets/123/accept',
-        expect.objectContaining({
-          method: 'POST',
-        })
-      );
-      expect(onAccept).toHaveBeenCalledWith('123', ['src/test.ts #1 @@ -1,1 +1,1 @@']);
-    });
-  });
-
-  it('renders empty hunk list when originalContent and modifiedContent are identical', () => {
-    render(
-      <DiffViewer
-        changeSetId="cs-same"
-        originalContent="const a = 1;"
-        modifiedContent="const a = 1;"
-        filePath="src/same.ts"
-        onAccept={vi.fn()}
-        onReject={vi.fn()}
-      />
-    );
-
+  it('renders original and proposed contents and uses whole-file review for non-Git proposals', () => {
+    render(<DiffViewer {...raw} />);
+    expect(screen.getByText('old')).toBeTruthy();
+    expect(screen.getByText('new')).toBeTruthy();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.getByText('Pending approval')).toBeTruthy();
   });
-
-  it('calls onReject and API when reject is clicked', async () => {
-    const onReject = vi.fn();
-    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: true });
-
-    render(
-      <DiffViewer
-        changeSetId="123"
-        originalContent="old"
-        modifiedContent="new"
-        filePath="src/test.ts"
-        onAccept={vi.fn()}
-        onReject={onReject}
-      />
+  it('confirms whole application and prevents duplicate in-flight requests', async () => {
+    let release!: (value: Response) => void;
+    vi.mocked(fetch).mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      })
     );
-
+    const outcome = vi.fn();
+    render(<DiffViewer {...raw} onOutcome={outcome} />);
+    fireEvent.click(screen.getByTestId('accept-button'));
+    fireEvent.click(screen.getByTestId('accept-button'));
+    expect(screen.getByText('Applying changes…')).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string)).toEqual({});
+    await act(async () => release(result()));
+    expect(screen.getByText('Applied')).toBeTruthy();
+    expect(outcome).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'accepted', affectedFiles: ['src/test.ts'] })
+    );
+  });
+  it('navigates real patch files, counts and sends only selected exact hunk IDs', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(result());
+    const selection = vi.fn();
+    render(<DiffViewer {...git} onSelectionChange={selection} />);
+    expect(screen.getByText('3 files changed')).toBeTruthy();
+    expect(screen.getByText('+3')).toBeTruthy();
+    expect(screen.getByText('−3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /src\/added.ts/ }));
+    expect(screen.getByText('added', { selector: 'pre' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include src/added.ts' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include src/deleted.ts' }));
+    fireEvent.click(screen.getByRole('button', { name: /src\/test.ts/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include hunk 2 of src/test.ts' }));
+    expect(screen.getByText('1 of 4 hunks selected')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('accept-button'));
+    await screen.findByText('Applied');
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string)).toEqual({
+      acceptedHunks: ['src/test.ts #1 @@ -1 +1 @@'],
+      expectedBaseRevision: 'abcdef',
+    });
+    expect(selection).toHaveBeenCalled();
+  });
+  it('requires explicit rejection confirmation and shows success only after the service', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(result('rejected'));
+    render(<DiffViewer {...raw} />);
     fireEvent.click(screen.getByTestId('reject-button'));
-
-    await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith(
-        '/api/v1/changesets/123/reject',
-        expect.objectContaining({
-          method: 'POST',
-        })
-      );
-      expect(onReject).toHaveBeenCalledWith('123');
-    });
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('reject-button'));
+    fireEvent.click(screen.getByTestId('confirm-reject-button'));
+    await screen.findByText('Rejected');
   });
-
-  it('renders real parsed hunks from unified diff patch and sends only selected hunks on accept', async () => {
-    const onAccept = vi.fn();
-    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: true });
-
-    const patch = [
-      'diff --git a/src/math.ts b/src/math.ts',
-      '--- a/src/math.ts',
-      '+++ b/src/math.ts',
-      '@@ -1,3 +1,3 @@',
-      ' const a = 1;',
-      '-const b = 2;',
-      '+const b = 3;',
-      '@@ -10,3 +10,3 @@',
-      ' const c = 4;',
-      '-const d = 5;',
-      '+const d = 6;',
-    ].join('\n');
-
+  it.each([
+    [
+      'conflict',
+      () =>
+        new Response(JSON.stringify({ status: 'conflicted', message: 'Original changed' }), {
+          status: 409,
+        }),
+      'Conflict detected',
+    ],
+    ['unconfirmed', () => new Response('{}'), 'Review action failed'],
+    [
+      'network',
+      () => {
+        throw new Error('Offline');
+      },
+      'Review action failed',
+    ],
+  ] as const)('retains review on %s', async (_, response, label) => {
+    vi.mocked(fetch).mockImplementationOnce(async () => response());
+    const accept = vi.fn();
+    render(<DiffViewer {...raw} onAccept={accept} />);
+    fireEvent.click(screen.getByTestId('accept-button'));
+    await screen.findByText(label);
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(accept).not.toHaveBeenCalled();
+    expect(screen.getByTestId('accept-button')).toBeTruthy();
+  });
+  it('blocks read-only decisions and empty changesets', () => {
+    const view = render(<DiffViewer {...raw} readOnly />);
+    expect(screen.queryByTestId('accept-button')).toBeNull();
+    expect(screen.queryByTestId('reject-button')).toBeNull();
+    view.unmount();
+    render(<DiffViewer {...raw} modifiedContent={raw.originalContent} />);
+    expect((screen.getByTestId('accept-button') as HTMLButtonElement).disabled).toBe(true);
+  });
+  it('preserves restored selection and blocks a dirty editor before the request', async () => {
+    const beforeApply = vi.fn().mockResolvedValueOnce('Save your draft before review');
     render(
       <DiffViewer
-        changeSetId="cs-real"
-        originalContent="old"
-        modifiedContent="new"
-        filePath="src/math.ts"
-        patch={patch}
-        onAccept={onAccept}
-        onReject={vi.fn()}
+        {...git}
+        beforeApply={beforeApply}
+        initialSelection={{ filePath: 'src/deleted.ts', hunkIds: [] }}
       />
     );
-
-    const hunk1Label = 'src/math.ts #1 @@ -1,3 +1,3 @@';
-    const hunk2Label = 'src/math.ts #2 @@ -10,3 +10,3 @@';
-    expect(screen.getByText(hunk1Label)).toBeTruthy();
-    expect(screen.getByText(hunk2Label)).toBeTruthy();
-
-    // Uncheck second hunk
-    const checkboxes = screen.getAllByRole('checkbox');
-    fireEvent.click(checkboxes[1]);
+    expect(screen.getByText('removed', { selector: 'pre' })).toBeTruthy();
+    expect((screen.getByTestId('accept-button') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include src/deleted.ts' }));
     fireEvent.click(screen.getByTestId('accept-button'));
-
-    await waitFor(() => {
-      expect(onAccept).toHaveBeenCalledWith('cs-real', [hunk1Label]);
-    });
+    await screen.findByText('Save your draft before review');
+    expect(fetch).not.toHaveBeenCalled();
   });
-
-  it('displays conflict error banner when server returns 409 Conflict', async () => {
-    const onAccept = vi.fn();
-    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-      ok: false,
-      status: 409,
-      json: async () => ({
-        status: 'conflicted',
-        message: 'Merge conflict detected in src/math.ts',
-      }),
-    });
-
-    render(
-      <DiffViewer
-        changeSetId="cs-409"
-        originalContent="old"
-        modifiedContent="new"
-        filePath="src/math.ts"
-        hunks={['src/math.ts #1 @@ -1,1 +1,1 @@']}
-        onAccept={onAccept}
-        onReject={vi.fn()}
-      />
-    );
-
-    fireEvent.click(screen.getByTestId('accept-button'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('diff-viewer-error').textContent).toContain(
-        'Merge conflict detected'
-      );
-    });
-    expect(onAccept).not.toHaveBeenCalled();
-  });
-
-  it('routes Worker fallback changeset requests through VITE_API_URL when configured', async () => {
+  it('routes authenticated Worker fallback using configured URL', async () => {
     vi.stubEnv('VITE_API_URL', 'https://co-vibe-api.workers.dev/');
-    const onAccept = vi.fn();
-    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: true });
-
-    try {
-      render(
-        <DiffViewer
-          changeSetId="cs-prod"
-          originalContent="old"
-          modifiedContent="new"
-          filePath="src/test.ts"
-          onAccept={onAccept}
-          onReject={vi.fn()}
-        />
-      );
-
-      fireEvent.click(screen.getByTestId('accept-button'));
-
-      await waitFor(() => {
-        expect(global.fetch).toHaveBeenCalledWith(
-          'https://co-vibe-api.workers.dev/api/v1/changesets/cs-prod/accept',
-          expect.objectContaining({ method: 'POST' })
-        );
-      });
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    vi.mocked(fetch).mockResolvedValueOnce(result());
+    render(<DiffViewer {...raw} accessToken="fixture" />);
+    fireEvent.click(screen.getByTestId('accept-button'));
+    await screen.findByText('Applied');
+    expect(fetch).toHaveBeenCalledWith(
+      'https://co-vibe-api.workers.dev/api/v1/changesets/cs-1/accept',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer fixture' }),
+      })
+    );
+  });
+  it('retains large original/proposed snapshots and flags unreviewable binary patches', () => {
+    const original = Array.from({ length: 5000 }, (_, i) => 'line ' + i).join('\n');
+    const model = makeReviewModel({
+      ...raw,
+      originalContent: original,
+      modifiedContent: original + '\nnew',
+    });
+    expect(model.files[0].original).toBe(original);
+    expect(model.wholeAllowed).toBe(true);
+    expect(
+      makeReviewModel({
+        ...raw,
+        baseRevision: 'abc',
+        patch: 'diff --git a/a.png b/a.png\nBinary files a/a.png and b/a.png differ\n',
+      }).wholeAllowed
+    ).toBe(false);
+  });
+  it('does not render protected environment contents or offer approval', () => {
+    render(
+      <DiffViewer
+        {...raw}
+        filePath=".env.local"
+        originalContent="FIXTURE_SECRET=old"
+        modifiedContent="FIXTURE_SECRET=new"
+      />
+    );
+    expect(screen.getByText('This file may contain protected environment values.')).toBeTruthy();
+    expect(screen.queryByTestId('mock-diff-editor')).toBeNull();
+    expect((screen.getByTestId('accept-button') as HTMLButtonElement).disabled).toBe(true);
+  });
+  it('displays an unconfirmed unavailable proposal without retrying a mutation', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    const outcome = vi.fn();
+    render(<DiffViewer {...raw} onOutcome={outcome} />);
+    fireEvent.click(screen.getByTestId('accept-button'));
+    await screen.findByText('Proposal unavailable');
+    expect(outcome).toHaveBeenCalledWith(expect.objectContaining({ status: 'unavailable' }));
+    expect(screen.queryByTestId('accept-button')).toBeNull();
   });
 });

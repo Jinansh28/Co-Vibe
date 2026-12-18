@@ -23,6 +23,7 @@ interface TopBarProps {
   isAgentOpen: boolean;
   onToggleAgent: () => void;
   isPreviewOpen?: boolean;
+  hasPreview?: boolean;
   onTogglePreview?: () => void;
   activeFilePath?: string | null;
   workspaceName?: string | null;
@@ -42,6 +43,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   isAgentOpen,
   onToggleAgent,
   isPreviewOpen = false,
+  hasPreview = false,
   onTogglePreview,
   activeFilePath,
   workspaceName,
@@ -58,9 +60,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onBackToDashboard,
   onOpenQuickOpen,
 }) => {
-  const isHtmlActive = Boolean(
-    activeFilePath && (activeFilePath.endsWith('.html') || activeFilePath.endsWith('.htm'))
-  );
+  const isHtmlActive = Boolean(activeFilePath && /\.html?$/i.test(activeFilePath));
   const displayWorkspaceName = workspaceName?.trim() || 'Workspace';
   const displayBranchName = branchName?.trim() || '—';
   return (
@@ -257,11 +257,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           Run
         </button>
 
-        {isHtmlActive && onTogglePreview && (
+        {(isHtmlActive || hasPreview) && onTogglePreview && (
           <button
             onClick={onTogglePreview}
             title={isPreviewOpen ? 'Hide HTML Preview' : 'Show Live HTML Preview'}
             aria-label="Preview"
+            aria-pressed={isPreviewOpen}
             data-testid="preview-button"
             style={{
               display: 'flex',

@@ -128,6 +128,9 @@ importers:
       '@co-vibe/collaboration':
         specifier: workspace:*
         version: link:../../packages/collaboration
+      '@co-vibe/git':
+        specifier: workspace:*
+        version: link:../../packages/git
       '@co-vibe/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol

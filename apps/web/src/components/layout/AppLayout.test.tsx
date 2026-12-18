@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import React from 'react';
 import { AppLayout } from './AppLayout.js';
 import { useEditorStore } from '../../features/editor/useEditorStore.js';
 import { useDiagnosticsStore } from '../../features/editor/useDiagnosticsStore.js';
 import { useTerminalStore } from '../../features/terminal/useTerminalStore.js';
 import { useFileTreeStore } from '../../features/editor/useFiles.js';
+
+vi.mock('../../features/preview/capturePreview.js', () => ({
+  supportsPreviewCapture: () => true,
+  capturePreview: vi.fn(async () => 'fixture-captured-png'),
+}));
 
 vi.mock('../../features/auth/useAuth.js', () => ({
   useAuth: () => ({ user: { email: 'test@example.com' } }),
@@ -72,6 +77,17 @@ describe('AppLayout IDE Shell Grid', () => {
   });
 
   it('renders Preview button in TopBar and opens HTML preview pane when an HTML file is active', async () => {
+    vi.spyOn(global, 'fetch').mockImplementation(
+      async (url) =>
+        new Response(
+          JSON.stringify(
+            String(url).includes('/files/content')
+              ? { ok: true, content: '<h1>Hello From Active Content</h1>' }
+              : { ok: true, files: [], tasks: [] }
+          ),
+          { status: 200 }
+        )
+    );
     useEditorStore.setState({
       activeFilePath: 'index.html',
       openFiles: ['index.html'],
@@ -93,23 +109,35 @@ describe('AppLayout IDE Shell Grid', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('html-preview-pane')).not.toBeNull();
     });
-    const iframe = screen.getByTestId('html-preview-iframe') as HTMLIFrameElement;
+    const iframe = (await screen.findByTestId('html-preview-iframe')) as HTMLIFrameElement;
     expect(iframe.getAttribute('srcdoc')).toBe('<h1>Hello From Active Content</h1>');
 
     // Click Close on the preview pane
     const previewPane = screen.getByTestId('html-preview-pane');
     const closeBtn = within(previewPane).getByRole('button', { name: /^Close$/i });
     fireEvent.click(closeBtn);
-    expect(screen.queryByTestId('html-preview-pane')).toBeNull();
+    expect(screen.getByTestId('html-preview-pane').hidden).toBe(true);
 
     // Click Preview button in TopBar -> opens preview pane
     fireEvent.click(previewBtn);
     await waitFor(() => {
-      expect(screen.queryByTestId('html-preview-pane')).not.toBeNull();
+      expect(screen.getByTestId('html-preview-pane').hidden).toBe(false);
+      expect(screen.getByTestId('html-preview-iframe')).toBe(iframe);
     });
   });
 
   it('opens AgentPanel and displays attachment preview badge when Snapshot to AI is clicked in HtmlPreview', async () => {
+    vi.spyOn(global, 'fetch').mockImplementation(
+      async (url) =>
+        new Response(
+          JSON.stringify(
+            String(url).includes('/files/content')
+              ? { ok: true, content: '<nav><button>Log In</button></nav>' }
+              : { ok: true, files: [], tasks: [] }
+          ),
+          { status: 200 }
+        )
+    );
     useEditorStore.setState({
       activeFilePath: 'navbar.html',
       openFiles: ['navbar.html'],
@@ -129,6 +157,7 @@ describe('AppLayout IDE Shell Grid', () => {
       expect(screen.queryByTestId('html-preview-pane')).not.toBeNull();
     });
 
+    fireEvent.load(await screen.findByTestId('html-preview-iframe'));
     // Click Snapshot to AI
     const snapshotBtn = screen.getByRole('button', { name: /Snapshot to AI/i });
     fireEvent.click(snapshotBtn);
@@ -305,9 +334,9 @@ describe('AppLayout IDE Shell Grid', () => {
       if (runCall) {
         const body = JSON.parse(runCall[1]?.body as string);
         expect(body.prompt).toContain(
-          'Fix the following TypeScript compiler error in `src/App.tsx` at line 14:'
+          'Fix the following editor diagnostic in src/App.tsx at line 14, column 5:'
         );
-        expect(body.prompt).toContain("Cannot find name 'foo'. Did you mean 'for'? (ts:2304)");
+        expect(body.prompt).toContain("Cannot find name 'foo'. Did you mean 'for'? (ts(2304))");
         expect(body.snippet).toEqual({
           filePath: 'src/App.tsx',
           startLine: 14,
@@ -390,20 +419,31 @@ describe('AppLayout IDE Shell Grid', () => {
     // Submit stdin in active Tab 2 -> must hit /api/v1/exec/exec-node-2/stdin
     const stdinInput = screen.getByTestId('terminal-stdin-input') as HTMLInputElement;
     fireEvent.change(stdinInput, { target: { value: 'test-input' } });
-    fireEvent.submit(stdinInput.closest('form')!);
+    await act(async () => {
+      fireEvent.submit(stdinInput.closest('form')!);
+    });
 
     await waitFor(() => {
       const stdinCall = fetchSpy.mock.calls.find((c) =>
         String(c[0]).includes('/api/v1/exec/exec-node-2/stdin')
       );
       expect(stdinCall).toBeDefined();
+      expect(stdinInput.value).toBe('');
     });
 
     // Cleanly close stream
-    (secondStreamController as ReadableStreamDefaultController<Uint8Array> | null)?.enqueue(
-      encoder.encode(JSON.stringify({ stream: 'exit', exitCode: 0 }) + '\n')
+    await act(async () => {
+      (secondStreamController as ReadableStreamDefaultController<Uint8Array> | null)?.enqueue(
+        encoder.encode(JSON.stringify({ stream: 'exit', exitCode: 0 }) + '\n')
+      );
+      (secondStreamController as ReadableStreamDefaultController<Uint8Array> | null)?.close();
+    });
+    await waitFor(() =>
+      expect(useTerminalStore.getState().sessions[1].outcome).toMatchObject({
+        kind: 'exited',
+        exitCode: 0,
+      })
     );
-    (secondStreamController as ReadableStreamDefaultController<Uint8Array> | null)?.close();
     fetchSpy.mockRestore();
   });
 });

@@ -43,6 +43,18 @@ describe('diffParser & GitManager safety', () => {
     expect(empty).toBe('');
   });
 
+  it('recognizes the tab delimiter Git emits for unquoted paths containing spaces', () => {
+    const patch = MULTI_HUNK_PATCH.replaceAll('src/math.ts', 'src/math utility.ts')
+      .replace('--- a/src/math utility.ts', '--- a/src/math utility.ts\t')
+      .replace('+++ b/src/math utility.ts', '+++ b/src/math utility.ts\t');
+    const parsed = parseDiff(patch);
+    expect(parsed.files[0].oldName).toBe('src/math utility.ts');
+    expect(parsed.files[0].newName).toBe('src/math utility.ts');
+    const ids = extractPatchHunkIds(patch);
+    expect(ids[0]).toBe('src/math utility.ts #1 @@ -1,3 +1,3 @@');
+    expect(filterPatchByHunks(patch, [ids[0]])).toContain('--- a/src/math utility.ts\t');
+  });
+
   it('rejects non-HTTPS or credential-embedded clone URLs and redacts tokens on error', async () => {
     const gm = new GitManager(process.cwd());
     await expect(gm.clone('file:///tmp/repo')).rejects.toThrow('Only clean HTTPS');

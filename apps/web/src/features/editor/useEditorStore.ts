@@ -16,7 +16,20 @@ export interface FileStatus {
   syncError?: string;
 }
 
+interface ReviewBridge {
+  workspaceId: string;
+  read(workspaceId: string, path: string): string | undefined;
+  replace(
+    workspaceId: string,
+    path: string,
+    expected: string | undefined,
+    content: string
+  ): boolean;
+}
+
 interface EditorState {
+  reviewBridge: ReviewBridge | null;
+  registerReviewBridge: (bridge: ReviewBridge | null) => void;
   files: Record<string, FileStatus>;
   setFileStatus: (path: string, status: Partial<FileStatus>) => void;
   saveFile: ((path: string) => Promise<boolean>) | null;
@@ -38,6 +51,8 @@ interface EditorState {
 }
 
 export const useEditorStore = create<EditorState>((set) => ({
+  reviewBridge: null,
+  registerReviewBridge: (reviewBridge) => set({ reviewBridge }),
   files: {},
   setFileStatus: (path, status) =>
     set((state) => ({

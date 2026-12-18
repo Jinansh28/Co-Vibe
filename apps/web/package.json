@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@co-vibe/collaboration": "workspace:*",
+    "@co-vibe/git": "workspace:*",
     "@co-vibe/protocol": "workspace:*",
     "@co-vibe/shared": "workspace:*",
     "@monaco-editor/react": "^4.7.0",

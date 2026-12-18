@@ -90,6 +90,8 @@ export const AgentTaskProgressPayloadSchema = z.object({
       filePath: z.string(),
       originalContent: z.string(),
       modifiedContent: z.string(),
+      originalExists: z.boolean().optional(),
+      createdAt: z.number().optional(),
       patch: z.string().optional(),
       baseRevision: z.string().optional(),
       changedFiles: z.array(z.string()).optional(),

@@ -230,6 +230,8 @@ Failure indicates:
 
 ## 6. AI AGENT & STATE MACHINE TESTING
 
+The AI sidebar's component and stream tests verify the existing request and history contracts, attachment retention on failure, task/run identity, approval state, access restrictions, and chronological progress. The opt-in browser test `agent-experience.spec.ts` (`COVIBE_LIVE_AGENT=1`) exercises the actual local runtime, real filesystem tool dispatch, the in-memory history service, and a deterministic local Ollama-compatible response endpoint. Provider inference is controlled; the runtime events, filesystem reads, staged changes and existing review action are real. The test does not require real provider credentials or Docker command execution.
+
 The agent test suite verifies state transitions, tool execution safety, context budgeting, and automated repair iterations.
 
 ```mermaid
@@ -630,6 +632,10 @@ Failure indicates:
 
 ## 11. LIVE PREVIEW TESTING
 
+The implemented HTML source preview has component and capture boundary coverage in `HtmlPreview.test.tsx` and `capturePreview.test.ts`, including failed isolation, permission denial, cancellation, reload and sandboxed external open. The Playwright `preview-experience.spec.ts` exercises actual Monaco models, Yjs synchronization and interactive sandboxed HTML against controlled authenticated service responses. Set `COVIBE_NATIVE_CAPTURE=1` for the headed Chromium run that captures real pixels from the isolated test tab, verifies image dimensions and color, checks draft removal and the actual agent image request, and exercises a controlled unsupported-model response. The opt-in `COVIBE_LIVE_TERMINAL=1` runtime browser test additionally verifies preview interactions while an actual Docker-backed process continues to accept stdin.
+
+TEST-PREVIEW-001 below remains the verification target for future development-server and proxy infrastructure.
+
 ```markdown
 ### TEST-PREVIEW-001 — Port Detection & Proxy Security
 
@@ -795,6 +801,9 @@ The MVP release candidate is approved for public deployment ONLY when all of the
 
 - `apps/api/tests/changesets.test.ts` requires 503 for an offline runtime and 502 for an unconfirmed RPC response. Both assert that the saved record remains pending.
 - `apps/runtime/tests/pairing.test.ts` distinguishes a missing local proposal (404) from one that actually writes a staged file. `runtimeRpcHandlers.test.ts` distinguishes missing apply material from successful and conflicted Git operations.
+- The web review tests mock the Monaco rendering and response boundary to verify actual patch selection, whole-file approval, protected/empty proposals, read-only access, in-progress duplicate prevention, error and conflict states, and retained selections. Editor synchronization tests read the confirmed disk baseline and preserve a newer local or shared draft without a frontend file write.
+- The runtime pairing suite checks duplicate and unauthorized workspace requests, whole-file approval, non-Git stale contents, unsupported synthetic hunk selections, rejection, protected environment proposals, and actual Git partial application and conflicts. The agent changeset integration suite uses real Git repositories to verify selected-file and selected-hunk application and dirty file preservation.
+- The opt-in local browser agent scenario (`COVIBE_LIVE_AGENT=1`) uses the paired runtime and a deterministic Ollama-compatible provider, with controlled authentication/history and room fixtures. The review portion verifies disk contents after rejection, whole-file approval, Git partial approval and conflict, checks that the frontend performs no file PUT during approval, and captures desktop, narrow and mobile review states. The BUG-024 offline project-cache acceptance case has since passed locally. Hosted two-account verification remains separate.
 - Vitest includes all ten workspace packages plus the script and local integration projects. `pnpm test:coverage` applies the 80% global thresholds. Use one reports directory per running command.
 - Three cases in the runtime Docker and process suites return early when the daemon is unreachable. Confirm daemon and sandbox-image availability and inspect test output before crediting these cases as live coverage.
 - Playwright discovery and typechecking verify the spec and its configuration. The actual scenario requires Chromium, a running app, Worker, Supabase, Docker, provider and E2E credentials. Supply distinct second-user credentials to demonstrate project membership and authorization. See [audit results](audit.md#173-test-results) for the release verification record.
@@ -804,3 +813,9 @@ The MVP release candidate is approved for public deployment ONLY when all of the
 The full suite and coverage suite passed 473 tests in 77 files, including three live Docker cases, with two workers and one minimum worker. Coverage was 84.07% lines/statements, 80.59% branches and 85.12% functions. Root typecheck, E2E TypeScript compilation, lint and production build passed. Docker and timing-sensitive fixture failures during an earlier loaded run are recorded in the [audit](audit.md#183-test-results).
 
 Use `pnpm test --maxWorkers=2 --minWorkers=1` and `pnpm test:coverage --maxWorkers=2 --minWorkers=1` to repeat that configuration. Check logs for live-test early returns. Run the delayed CRDT benchmark separately from a build for a comparable baseline. With 50 ms delay and 20 ms jitter, the isolated p95 was 188.6 ms. The 60-second local room soak completed 730 cycles. Playwright stopped at missing E2E_USER_EMAIL and the staging verifier stopped at missing STAGING_API_URL. Staged sign-in with two distinct users, terminal pairing, live provider, hosted Git and the deployed long soak remain outstanding.
+
+## Local verification — BUG-024 project cache isolation
+
+- `projectCacheIsolation.test.tsx` covers legacy-cache deletion, sequential authentication, direct identity changes, pending list and stale initial authentication responses, same-account reload/offline fallback, authoritative empty results, access denial, non-owner join-code omission and late create/join completion after an account switch. All ten regressions passed after correcting a test selector.
+- `apps/api/tests/projects.test.ts` verifies that the API lists only the authenticated account’s memberships and that project-list responses use `Cache-Control: private, no-store`. All 16 project API tests passed.
+- `tests/e2e/project-cache-isolation.spec.ts` runs in Chromium against a production build. The real Supabase SDK signs two local fixture identities in and out using controlled token responses. Their signed JWTs are validated by the actual Hono auth middleware and project routes using isolated in-memory data. The test records A’s online and offline cache, B’s controlled outage with DOM/storage exposure observation, B’s successful retry, A’s reauthentication and a direct SDK identity event, all in one browser tab. The account switches keep the same document. The acceptance scenario passed with zero exposure events and no browser page errors. It does not exercise hosted Supabase or deployed infrastructure.

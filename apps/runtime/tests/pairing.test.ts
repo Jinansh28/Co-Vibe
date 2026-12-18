@@ -564,6 +564,8 @@ describe('Pairing Server HTTP Endpoints', () => {
     });
     expect(missingRes.status).toBe(404);
 
+    await fs.mkdir(path.join(wsRoot, 'src'), { recursive: true });
+    await fs.writeFile(path.join(wsRoot, 'src/staged.ts'), '// empty');
     pendingChangeSets.set(changeSetId, {
       id: changeSetId,
       filePath: 'src/staged.ts',
@@ -605,6 +607,55 @@ describe('Pairing Server HTTP Endpoints', () => {
     const writtenContent = await fs.readFile(path.join(wsRoot, 'src/staged.ts'), 'utf8');
     expect(writtenContent).toBe('export const staged = true;');
     expect(pendingChangeSets.has(changeSetId)).toBe(false);
+    const duplicate = await fetch(`${baseUrl}/api/v1/changesets/${changeSetId}/accept`, {
+      method: 'POST',
+      headers: authHeaders({ 'X-Workspace-Id': testWsId }),
+    });
+    expect(duplicate.status).toBe(404);
+
+    const staleId = 'stale-' + changeSetId;
+    const stagedFile = path.join(wsRoot, 'src/staged.ts');
+    pendingChangeSets.set(staleId, {
+      id: staleId,
+      filePath: 'src/staged.ts',
+      originalExists: true,
+      originalContent: writtenContent,
+      modifiedContent: 'agent edit',
+      workspaceRoot: wsRoot,
+      createdAt: Date.now(),
+    });
+    const partialUnsupported = await fetch(`${baseUrl}/api/v1/changesets/${staleId}/accept`, {
+      method: 'POST',
+      headers: authHeaders({ 'X-Workspace-Id': testWsId, 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ acceptedHunks: ['synthetic'] }),
+    });
+    expect(partialUnsupported.status).toBe(409);
+    expect(await fs.readFile(stagedFile, 'utf8')).toBe(writtenContent);
+    await fs.writeFile(stagedFile, 'new human edit');
+    const stale = await fetch(`${baseUrl}/api/v1/changesets/${staleId}/accept`, {
+      method: 'POST',
+      headers: authHeaders({ 'X-Workspace-Id': testWsId }),
+    });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ status: 'conflicted' });
+    expect(await fs.readFile(stagedFile, 'utf8')).toBe('new human edit');
+    expect(pendingChangeSets.has(staleId)).toBe(true);
+    pendingChangeSets.delete(staleId);
+    const sensitiveId = 'protected-' + changeSetId;
+    pendingChangeSets.set(sensitiveId, {
+      id: sensitiveId,
+      filePath: '.env',
+      originalContent: '',
+      modifiedContent: 'FIXTURE_SECRET=do-not-return',
+      workspaceRoot: wsRoot,
+      createdAt: Date.now(),
+    });
+    const protectedResponse = await fetch(`${baseUrl}/api/v1/changesets/${sensitiveId}`, {
+      headers: authHeaders({ 'X-Workspace-Id': testWsId }),
+    });
+    expect(protectedResponse.status).toBe(403);
+    expect(await protectedResponse.text()).not.toContain('FIXTURE_SECRET');
+    pendingChangeSets.delete(sensitiveId);
 
     const rejectId = `cs-reject-${Date.now()}`;
     pendingChangeSets.set(rejectId, {

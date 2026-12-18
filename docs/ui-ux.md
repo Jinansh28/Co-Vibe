@@ -1434,6 +1434,12 @@ A verified viewer sees the read-only indicator and can navigate files available 
 
 # 22. AI Agent UX
 
+The current agent sidebar presents the actual runtime conversation and streamed activity. Its composer supports the existing single tool-enabled Agent mode, selected editor code, preview images, multiline prompts and retained drafts on failure. Composer actions and new conversation selection are disabled while a request is active. The sidebar can be hidden and reopened without interrupting the stream.
+
+Activity rows reflect received progress events; a tool result reported as finished is presented as returned because the runtime does not expose its success or output in that event. The conversation distinguishes a completed response from staged changes that still require approval. The review action opens the existing changeset dialog. Plan-only and question-only modes, authoritative task cancellation, structured test results and full chronological server history are not supplied by the current runtime. The target UI described below applies when those capabilities exist.
+
+Workspace history uses the authenticated API and its existing task/conversation IDs. Locally recorded timelines are held in the authenticated user's workspace-scoped cache. A verified viewer can browse server history but cannot execute the unrestricted agent or approve changes. Vision-capable models are required for visual input.
+
 This is the most important secondary surface after the editor.
 
 The PRD requires one coding agent with natural-language tasks, repository inspection, context retrieval, plan generation, tool calling, file changes, command/test execution, debugging, change sets, and human approval. [PRD]
@@ -1931,13 +1937,9 @@ Avoid overly bright colors.
 
 ## 27.6 Hunk controls
 
-Each hunk:
+Git-backed text proposals use the hunk identifiers parsed from their actual patch. Selecting a file includes or excludes its reviewable hunks. A partially selected file is shown with a mixed checkbox state. Applying selected hunks is one explicit approval action, and omitted hunks are discarded with the consumed changeset. A non-Git proposal has one whole-file decision because its runtime service does not support hunk application.
 
-```text
-[✓ Accept] [Reject]
-```
-
-Selected state is explicit.
+Selection alone does not mutate the workspace. Reject all requires confirmation. A final outcome stays visible until the developer returns to the editor.
 
 ## 27.7 Agent summary
 
@@ -1971,6 +1973,14 @@ Validation
 ```
 
 This is more useful than generic "AI verified."
+
+## 27.10 Current review implementation
+
+The workspace opens a native modal with the related agent task, available agent summary, creation time and base revision, changed files, actual diff counts and a collapsible file list. The desktop view uses Monaco's synchronized original/proposed editors. Narrow and mobile views use an inline diff with independently accessible review controls. When the full file snapshots are unavailable, the Git patch's original and proposed hunk excerpts are displayed with their source line numbers. Generic tool completion events do not establish that tests passed.
+
+Pending proposals are checked against the paired runtime before mutation. The UI separately presents pending, applying, rejecting, applied, rejected, conflict, request failure and unavailable states. A confirmed application refreshes affected editor models from runtime disk content and preserves local and shared drafts. Viewer history may be inspected with review mutations disabled. Direct local decisions are recorded in the existing account-and-workspace-scoped agent history, while cross-client status reconciliation still depends on server contracts.
+
+Binary and mode-only patch sections and Git paths the existing parser cannot safely interpret are unavailable for text review. No partial approval is offered for non-Git changesets.
 
 ---
 
@@ -2046,13 +2056,11 @@ Exit code: 0
 
 ## 29.2 Terminal header
 
-Show:
+The resizable bottom drawer starts collapsed. Terminal, Tests, Problems and the existing runtime Output view use keyboard-accessible tabs. Each terminal session has its own output, active state and command draft. Switching views, resizing or collapsing the drawer retains running sessions.
 
-- session tabs;
-- runtime state;
-- process state;
-- stop;
-- clear.
+The header and session controls expose the current runtime state, process state, session creation, stop, close, copy and clear actions. A command is submitted as an executable and arguments to the existing workspace runtime policy. Input for a running process uses its confirmed execution ID and the existing line-oriented stdin endpoint. The current runtime does not provide an interactive shell environment or PTY metadata.
+
+Closing the drawer leaves execution active. Stopping a process and closing its session are explicit actions. Stream completion without an exit record is an execution error.
 
 ## 29.3 Running state
 
@@ -2092,16 +2100,23 @@ The process is still running.
 
 ## 29.8 Runtime offline
 
-Disable command input and show:
+The drawer shows the runtime's current connection state. Workspace command and stdin controls require the applicable runtime access. A disconnected execution stream retains its received output and displays the error.
 
-```text
-Runtime offline
-Connect the runtime to execute commands.
-```
+## 29.9 Problems
+
+Monaco diagnostics are grouped by file with severity counts, search and severity filters, source coordinates and expandable details. Selecting a problem opens its source position. Available Fix with AI actions send the diagnostic and available source snippet through the existing agent workflow. Read-only participants can browse diagnostics while mutation actions require edit permission.
 
 ---
 
 # 30. Live Preview UX
+
+The implemented HTML preview opens the selected HTML source in an opaque-origin sandboxed iframe. The toolbar shows the source path, document loading state, reload and external-open actions, Fit/Phone/Tablet viewport widths, and an available Snapshot to AI action. Phone and Tablet widths are capped by the panel's available space.
+
+On desktop, the editor and preview share a keyboard- and pointer-resizable split with the preferred width stored in the user's workspace layout preferences. Below the workspace mobile breakpoint, the activity rail opens the dedicated preview view. Closing and reopening the same source retains its iframe, while an explicit reload reads the current source, including unsaved edits in a ready editor model. Selecting another editor tab does not change the active preview source.
+
+An unavailable or failed source has a retry action, and a failed reload retains the last loaded document with an error message. Opening externally creates a separate sandboxed copy. Current infrastructure supplies no development-server URL, port discovery, proxy, or application console/error feed. The server-oriented UX described below remains the target for that infrastructure when it is implemented.
+
+Snapshot capture uses browser Element Capture with explicit tab-sharing permission, requires the current Co-Vibe tab, and reads frames only after the preview element has been isolated. Supported desktop Chromium browsers can produce a real PNG of the rendered viewport. The client scales the image to a maximum 1280-pixel edge and 1 MiB binary size before forwarding it to the existing AI composer, where it can be removed. Workspace edit access and a vision-capable AI model are required for image input. Unsupported browsers, failed permissions, and failed isolation do not create an attachment.
 
 ## 30.1 Preview header
 
@@ -3529,37 +3544,11 @@ This gives the developer confidence that the agent is looking in the right place
 
 # 67. Test UX
 
-Tests should be represented consistently across:
+The workspace's Tests view runs the existing npm test command through the runtime execution stream. It checks the root package.json for a configured test script when the runtime is connected. Test runs use their own session and remain separate from terminal sessions.
 
-- terminal;
-- AI panel;
-- diff review;
-- workspace status.
+The view displays the command's confirmed exit or execution error, elapsed time, and counts and duration when the actual runner reports recognizable Vitest, Jest, Mocha or Node TAP summaries. An opaque successful command is shown as completed. Stack traces and failure output remain available in the original stream. Source navigation is exposed when the output's file path matches a known workspace file. The whole test command can be rerun.
 
-Example:
-
-```text
-Tests
-✓ 14 passed
-✕ 0 failed
-```
-
-Failure:
-
-```text
-Tests
-✓ 12 passed
-✕ 2 failed
-
-Dashboard.test.tsx
-Theme.test.tsx
-```
-
-Clicking a failure:
-
-- opens relevant output;
-- optionally opens source/test file;
-- offers `Send to AI`.
+The current runtime interface does not expose a structured test discovery tree or per-test rerun operation.
 
 ---
 

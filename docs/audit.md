@@ -946,3 +946,7 @@ Defer runtime-backed preview implementation pending product approval. Profiling 
 | MVP readiness             | **NOT READY**                                                                                                             |
 | Deployment readiness      | Staging verification blocked on configuration, distinct users and pairing                                                 |
 | Production readiness      | **NOT READY** until P0 controls and staged gates are verified                                                             |
+
+### Follow-up — BUG-024 (2026-12-22)
+
+The previously open global dashboard cache finding is fixed locally. Authenticated tab-scoped project snapshots replace the unowned local-storage list, account transitions invalidate previous scopes and data, and project-list HTTP caching is disabled. The mandatory two-account Chromium scenario passed against the production build with signed local fixture identities and actual project API authorization. See [BUG-024](bugs.md#bug-024--dashboard-project-cache-carries-data-across-accounts-on-a-shared-browser) and the current [task record](task.md). The earlier audit tables describe their original verification dates. Hosted release verification and other release blockers remain separate.

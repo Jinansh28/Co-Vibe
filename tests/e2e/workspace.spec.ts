@@ -213,14 +213,11 @@ test.describe('End-to-End Workspace Lifecycle (BUG-021)', () => {
       await agentPanel.locator('textarea').fill(promptText);
       await agentPanel.getByRole('button', { name: 'Send prompt' }).click();
 
-      await expect(agentPanel).toContainText('[PENDING]');
-      await expect(
-        agentPanel
-          .locator(
-            'text=/\\[(PLANNING|EXECUTING|VALIDATING|NEEDS_FIX|AWAITING_APPROVAL|SUCCESS)\\]/'
-          )
-          .first()
-      ).toBeVisible({ timeout: 30_000 });
+      const activity = agentPanel.getByTestId('agent-timeline');
+      await expect(activity).toContainText(promptText);
+      await expect(activity.getByText('Gather Context', { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
 
       const diffModal = page.getByTestId('diff-review-modal');
       if (!(await diffModal.isVisible())) {
@@ -234,12 +231,17 @@ test.describe('End-to-End Workspace Lifecycle (BUG-021)', () => {
 
       if (diffAction === 'reject') {
         await page.getByTestId('reject-button').click();
+        await page.getByTestId('confirm-reject-button').click();
+        await expect(diffModal.getByText('Rejected', { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Return to editor' }).click();
         await expect(diffModal).toBeHidden();
         await expect(page.locator('[role="alert"][data-toast-type="info"]')).toContainText(
           'Rejected changes'
         );
       } else {
         await page.getByTestId('accept-button').click();
+        await expect(diffModal.getByText('Applied', { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Return to editor' }).click();
         await expect(diffModal).toBeHidden();
         await expect(page.locator('[role="alert"][data-toast-type="success"]')).toContainText(
           'Accepted and saved changes'

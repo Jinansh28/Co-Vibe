@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ProjectsPage } from './ProjectsPage.js';
+import { projectCacheKey } from './projectCache.js';
 import { NotificationProvider } from '../../context/NotificationContext.js';
 import { AuthProvider } from '../auth/AuthProvider.js';
 
@@ -57,6 +58,8 @@ describe('ProjectsPage Component', () => {
   ];
 
   beforeEach(() => {
+    sessionStorage.clear();
+    localStorage.removeItem('co_vibe_projects_cache');
     vi.clearAllMocks();
   });
 
@@ -335,7 +338,9 @@ describe('ProjectsPage Component', () => {
       .spyOn(global, 'fetch')
       .mockImplementation(async () => Response.json(body, { status }));
     try {
-      renderWithProviders(<ProjectsPage initialProjects={[project]} onOpenWorkspace={open} />);
+      await act(async () => {
+        renderWithProviders(<ProjectsPage initialProjects={[project]} onOpenWorkspace={open} />);
+      });
       await act(async () => {
         fireEvent.click(
           screen.getByRole('button', { name: 'Open workspace for Existing project' })
@@ -535,14 +540,14 @@ describe('ProjectsPage Component', () => {
       request.mockRestore();
     }
   });
-  it('resolves existing workspace UUID on join and strips stale ws- IDs from localStorage cache', async () => {
+  it('resolves existing workspace UUID on join and strips stale ws- IDs from the authenticated session cache', async () => {
     const projectUuid = '896b77e1-712c-4844-af4e-2d7f518a81cc';
     const workspaceUuid = '22222222-3333-4444-8555-666666666666';
     const handleOpenWorkspace = vi.fn();
     const originalFetch = global.fetch;
 
-    localStorage.setItem(
-      'co_vibe_projects_cache',
+    sessionStorage.setItem(
+      projectCacheKey('test-user-123'),
       JSON.stringify([
         {
           id: projectUuid,
@@ -601,7 +606,7 @@ describe('ProjectsPage Component', () => {
       });
 
       const cachedAfterSanitize = JSON.parse(
-        localStorage.getItem('co_vibe_projects_cache') || '[]'
+        sessionStorage.getItem(projectCacheKey('test-user-123')) || '[]'
       );
       expect(cachedAfterSanitize[0].activeWorkspaceId).toBeUndefined();
 
@@ -632,7 +637,7 @@ describe('ProjectsPage Component', () => {
       });
       expect(handleOpenWorkspace).toHaveBeenNthCalledWith(2, projectUuid, workspaceUuid);
     } finally {
-      localStorage.removeItem('co_vibe_projects_cache');
+      sessionStorage.removeItem(projectCacheKey('test-user-123'));
       global.fetch = originalFetch;
     }
   });

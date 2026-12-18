@@ -14,6 +14,7 @@ import type { ProcessManager } from '../process/ProcessManager.js';
 import { TestRunner } from '../process/TestRunner.js';
 import {
   applyChangeSetInWorkspace,
+  applyingWorkspaces,
   pendingChangeSets,
   validateWorkspaceId,
   resolveWorkspaceRoot,
@@ -193,6 +194,7 @@ export function registerRuntimeRpcHandlers(
     const result = await applyChangeSetInWorkspace(wsRoot, {
       changeSetId,
       acceptedHunks: bodyParsed.data.acceptedHunks,
+      expectedBaseRevision: bodyParsed.data.expectedBaseRevision,
       pending,
       remoteChangeSet: remoteCs
         ? {
@@ -224,7 +226,10 @@ export function registerRuntimeRpcHandlers(
     if (!changeSetId) {
       throw new RpcHandlerError('INVALID_PARAMS', 'changeSetId is required', 400);
     }
-    if (pendingChangeSets.get(changeSetId)?.workspaceRoot === getSafeWsRoot(req.workspaceId)) {
+    const wsRoot = getSafeWsRoot(req.workspaceId);
+    if (applyingWorkspaces.has(wsRoot))
+      throw new RpcHandlerError('CHANGESET_BUSY', 'A changeset is currently being applied.', 409);
+    if (pendingChangeSets.get(changeSetId)?.workspaceRoot === wsRoot) {
       pendingChangeSets.delete(changeSetId);
     }
     return { status: 'rejected' };

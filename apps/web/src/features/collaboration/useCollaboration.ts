@@ -48,6 +48,37 @@ export function useCollaboration(
   const reconnectRoom = useRef<() => void>(() => {});
 
   useEffect(() => {
+    if (!workspaceId) return;
+    const bridge = {
+      workspaceId,
+      read: (id: string, path: string) => {
+        const doc = docRef.current;
+        return id === workspaceId && doc?.share.has(path)
+          ? doc.getText(path).toString()
+          : undefined;
+      },
+      replace: (id: string, path: string, expected: string | undefined, content: string) => {
+        if (id !== workspaceId || readOnly) return false;
+        const doc = docRef.current;
+        if (!doc?.share.has(path)) return expected === undefined;
+        const text = doc.getText(path);
+        if (text.toString() !== expected) return false;
+        if (text.toString() !== content)
+          doc.transact(() => {
+            text.delete(0, text.length);
+            text.insert(0, content);
+          });
+        return true;
+      },
+    };
+    useEditorStore.getState().registerReviewBridge(bridge);
+    return () => {
+      if (useEditorStore.getState().reviewBridge === bridge)
+        useEditorStore.getState().registerReviewBridge(null);
+    };
+  }, [workspaceId, readOnly]);
+
+  useEffect(() => {
     setSnapshot(emptyCollaboration);
     notify.current?.(emptyCollaboration);
     setSyncedDoc(null);

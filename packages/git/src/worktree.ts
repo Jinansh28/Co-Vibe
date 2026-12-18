@@ -9,10 +9,24 @@ export class GitWorktreeManager {
     });
   }
 
-  async generatePatch(worktreePath: string, baseCommit: string): Promise<string> {
-    const { stdout } = await execa('git', ['diff', '--binary', baseCommit], {
-      cwd: worktreePath,
-    });
+  async generatePatch(
+    worktreePath: string,
+    baseCommit: string,
+    filePath?: string
+  ): Promise<string> {
+    const { stdout } = await execa(
+      'git',
+      [
+        '--literal-pathspecs',
+        'diff',
+        '--binary',
+        baseCommit,
+        ...(filePath ? ['--', filePath] : []),
+      ],
+      {
+        cwd: worktreePath,
+      }
+    );
     return stdout;
   }
 

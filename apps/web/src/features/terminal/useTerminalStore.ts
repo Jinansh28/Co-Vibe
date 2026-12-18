@@ -17,12 +17,36 @@ export interface TerminalSession {
   workspaceId?: string | null;
   runType: 'terminal' | 'tests';
   abortController: AbortController | null;
+  command?: string[];
+  cwd?: string;
+  startedAt?: number;
+  endedAt?: number;
+  outcome?: { kind: 'exited'; exitCode: number } | { kind: 'error' | 'stopped'; message: string };
 }
+export type DrawerTab = 'terminal' | 'tests' | 'problems' | 'output';
 
 interface TerminalState {
   sessions: TerminalSession[];
   activeSessionId: string;
-  createSession: (title?: string) => string;
+  activeTestSessionId: string | null;
+  drawerTab: DrawerTab;
+  scope?: string;
+  setDrawerTab: (tab: DrawerTab) => void;
+  activateScope: (scope: string) => void;
+  createSession: (title?: string, runType?: 'terminal' | 'tests') => string;
+  startExecution: (
+    id: string,
+    command: string[],
+    cwd: string,
+    controller: AbortController,
+    workspaceId?: string | null
+  ) => void;
+  finishExecution: (
+    id: string,
+    controller: AbortController,
+    outcome: NonNullable<TerminalSession['outcome']>
+  ) => void;
+  stopSession: (id: string) => Promise<void>;
   closeSession: (id: string) => void;
   setActiveSession: (id: string) => void;
   appendLine: (sessionId: string, line: TerminalLine) => void;
@@ -58,7 +82,7 @@ function generateSessionId(): string {
 
 function getNextDefaultTitle(sessions: TerminalSession[]): string {
   const existingTitles = new Set(sessions.map((s) => s.title));
-  let num = sessions.length + 1;
+  let num = sessions.filter((session) => session.runType === 'terminal').length + 1;
   while (existingTitles.has(`Terminal ${num}`)) {
     num += 1;
   }
@@ -68,8 +92,21 @@ function getNextDefaultTitle(sessions: TerminalSession[]): string {
 export const useTerminalStore = create<TerminalState>((set, get) => ({
   sessions: [createDefaultSession()],
   activeSessionId: 'default',
+  activeTestSessionId: null,
+  drawerTab: 'terminal',
+  setDrawerTab: (drawerTab) => set({ drawerTab }),
+  activateScope: (scope) => {
+    if (get().scope === scope) return;
+    set({
+      scope,
+      sessions: [createDefaultSession()],
+      activeSessionId: 'default',
+      activeTestSessionId: null,
+      drawerTab: 'terminal',
+    });
+  },
 
-  createSession: (title) => {
+  createSession: (title, runType = 'terminal') => {
     const id = generateSessionId();
     set((state) => {
       const nextTitle = title?.trim() || getNextDefaultTitle(state.sessions);
@@ -79,15 +116,89 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
         lines: [],
         isRunning: false,
         executionId: null,
-        runType: 'terminal',
+        runType,
         abortController: null,
       };
       return {
         sessions: [...state.sessions, newSession],
-        activeSessionId: id,
+        ...(runType === 'tests' ? { activeTestSessionId: id } : { activeSessionId: id }),
+        drawerTab: runType,
       };
     });
     return id;
+  },
+
+  startExecution: (id, command, cwd, controller, workspaceId) => {
+    set((state) => ({
+      sessions: state.sessions.map((session) =>
+        session.id === id
+          ? {
+              ...session,
+              command,
+              cwd,
+              workspaceId,
+              startedAt: Date.now(),
+              endedAt: undefined,
+              outcome: undefined,
+              lines: [{ stream: 'system', chunk: '$ ' + command.join(' ') + '\n' }],
+              isRunning: true,
+              executionId: null,
+              abortController: controller,
+            }
+          : session
+      ),
+    }));
+  },
+
+  finishExecution: (id, controller, outcome) => {
+    set((state) => ({
+      sessions: state.sessions.map((session) =>
+        session.id === id && session.abortController === controller
+          ? {
+              ...session,
+              outcome,
+              endedAt: Date.now(),
+              isRunning: false,
+              executionId: null,
+              abortController: null,
+            }
+          : session
+      ),
+    }));
+  },
+
+  stopSession: async (id) => {
+    const target = get().sessions.find((s) => s.id === id);
+    if (!target?.isRunning) return;
+    const current = () =>
+      get().sessions.find((s) => s.id === id)?.abortController === target.abortController;
+    try {
+      if (target.executionId) {
+        const response = await fetchRuntime(
+          '/api/v1/exec/' + encodeURIComponent(target.executionId) + '/kill',
+          { method: 'POST' },
+          target.workspaceId || undefined
+        );
+        if (!response.ok)
+          throw new Error('Runtime could not stop this process (' + response.status + ').');
+        // The existing execution stream reports the final outcome.
+      } else if (target.abortController) {
+        get().finishExecution(id, target.abortController, {
+          kind: 'stopped',
+          message: 'Execution cancelled before start was confirmed.',
+        });
+        target.abortController.abort();
+      }
+    } catch (error) {
+      if (current())
+        get().appendLine(id, {
+          stream: 'system',
+          chunk:
+            '[Error] ' +
+            (error instanceof Error ? error.message : 'Could not stop the process.') +
+            '\n',
+        });
+    }
   },
 
   closeSession: (id) => {
@@ -115,20 +226,15 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     }
 
     set((state) => {
-      if (state.sessions.length <= 1) {
-        // Prevent closing the last remaining tab; reset it to a clean idle state
-        const only = state.sessions[0];
+      const remainingTerminals = state.sessions.filter(
+        (s) => s.id !== id && s.runType === 'terminal'
+      );
+      if (target.runType === 'terminal' && remainingTerminals.length === 0) {
         return {
-          sessions: [
-            {
-              ...only,
-              lines: [],
-              isRunning: false,
-              executionId: null,
-              abortController: null,
-            },
-          ],
-          activeSessionId: only.id,
+          sessions: state.sessions.map((session) =>
+            session.id === id ? { ...createDefaultSession(), id } : session
+          ),
+          activeSessionId: id,
         };
       }
 
@@ -138,20 +244,28 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
 
       if (state.activeSessionId === id) {
         const nearestIndex = Math.min(Math.max(0, removedIndex), remaining.length - 1);
-        nextActiveId = remaining[nearestIndex].id;
+        nextActiveId =
+          remaining[nearestIndex]?.runType === 'terminal'
+            ? remaining[nearestIndex].id
+            : remainingTerminals[0].id;
       }
 
       return {
         sessions: remaining,
         activeSessionId: nextActiveId,
+        activeTestSessionId:
+          state.activeTestSessionId === id
+            ? ([...remaining].reverse().find((s) => s.runType === 'tests')?.id ?? null)
+            : state.activeTestSessionId,
       };
     });
   },
 
   setActiveSession: (id) =>
     set((state) => {
-      if (!state.sessions.some((s) => s.id === id)) return state;
-      return { activeSessionId: id };
+      const session = state.sessions.find((s) => s.id === id);
+      if (!session) return state;
+      return session.runType === 'tests' ? { activeTestSessionId: id } : { activeSessionId: id };
     }),
 
   appendLine: (sessionId, line) =>
@@ -194,6 +308,9 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     set({
       sessions: [createDefaultSession()],
       activeSessionId: 'default',
+      activeTestSessionId: null,
+      drawerTab: 'terminal',
+      scope: undefined,
     });
   },
 }));

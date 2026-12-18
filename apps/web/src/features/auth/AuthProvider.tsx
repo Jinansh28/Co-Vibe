@@ -1,7 +1,16 @@
-import React, { createContext, useCallback, useEffect, useRef, useState, ReactNode } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  ReactNode,
+} from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabaseClient.js';
 import { clearRuntimeGrants } from '../../lib/runtimeConfig.js';
+import { discardLegacyProjectCache, setProjectCacheAccount } from '../projects/projectCache.js';
 
 export interface AuthContextType {
   user: User | null;
@@ -30,18 +39,28 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
   const [user, setUser] = useState<User | null>(initialSession?.user ?? null);
   const [isLoading, setIsLoading] = useState<boolean>(!initialSession);
   const currentUserId = useRef(initialSession?.user?.id);
+  const authRevision = useRef(0);
   const updateSession = useCallback((nextSession: Session | null) => {
     const nextUserId = nextSession?.user?.id;
+    setProjectCacheAccount(nextSession?.access_token ? nextUserId : undefined);
     if (currentUserId.current !== nextUserId) {
       clearRuntimeGrants();
+      authRevision.current++;
       currentUserId.current = nextUserId;
     }
     setSession(nextSession);
     setUser(nextSession?.user ?? null);
   }, []);
 
+  useLayoutEffect(() => {
+    discardLegacyProjectCache();
+    if (initialSession?.access_token && currentUserId.current)
+      setProjectCacheAccount(currentUserId.current);
+  }, []);
+
   useEffect(() => {
     let mounted = true;
+    let observedAuthEvent = false;
 
     async function getInitialSession() {
       try {
@@ -59,7 +78,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
           .catch(() => null);
 
         const currentSession = await Promise.race([sessionPromise, timeoutPromise]);
-        if (mounted) {
+        if (mounted && !observedAuthEvent) {
           updateSession(currentSession);
         }
       } catch (err) {
@@ -77,6 +96,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, currentSession) => {
       if (mounted) {
+        observedAuthEvent = true;
         updateSession(currentSession);
         setIsLoading(false);
       }
@@ -89,10 +109,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
   }, [updateSession]);
 
   const signInWithEmail = async (email: string, password: string) => {
+    const revision = authRevision.current;
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) return { error };
-      updateSession(data.session);
+      if (revision === authRevision.current || currentUserId.current === data.session?.user?.id)
+        updateSession(data.session);
       return { error: null };
     } catch (err: any) {
       return { error: err instanceof Error ? err : new Error(String(err)) };
@@ -100,10 +122,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
   };
 
   const signUpWithEmail = async (email: string, password: string) => {
+    const revision = authRevision.current;
     try {
       const { data, error } = await supabase.auth.signUp({ email, password });
       if (error) return { error };
-      if (data.session) {
+      if (
+        data.session &&
+        (revision === authRevision.current || currentUserId.current === data.session.user?.id)
+      ) {
         updateSession(data.session);
       }
       return { error: null, needsEmailConfirmation: !data.session };
@@ -113,10 +139,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
   };
 
   const signOut = async () => {
+    const revision = authRevision.current;
     try {
       const { error } = await supabase.auth.signOut();
       if (error) return { error };
-      updateSession(null);
+      if (revision === authRevision.current || !currentUserId.current) updateSession(null);
       return { error: null };
     } catch (err: any) {
       return { error: err instanceof Error ? err : new Error(String(err)) };
