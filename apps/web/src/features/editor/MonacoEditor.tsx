@@ -21,6 +21,7 @@ export interface MonacoEditorProps {
   onMount?: (editor: editor.IStandaloneCodeEditor, monaco: Monaco) => void;
   beforeMount?: (monaco: Monaco) => void;
   readOnly?: boolean;
+  keepCurrentModel?: boolean;
   width?: string | number;
   height?: string | number;
   loading?: React.ReactNode;
@@ -39,6 +40,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
   onMount,
   beforeMount,
   readOnly = false,
+  keepCurrentModel = false,
   width = '100%',
   height = '100%',
   loading,
@@ -97,7 +99,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
         color: 'var(--text-muted, #8b949e)',
         fontFamily: 'var(--font-code, monospace)',
         fontSize: '12px',
-        backgroundColor: '#1e1e1e',
+        backgroundColor: 'var(--bg-app)',
       }}
       data-testid="monaco-editor-loading"
     >
@@ -120,6 +122,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
         width="100%"
         height="100%"
         path={filePath}
+        keepCurrentModel={keepCurrentModel}
         language={resolvedLanguage}
         theme={theme}
         value={value}

@@ -1,144 +1,368 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
-import { YjsMonacoAdapter, AwarenessManager } from '@co-vibe/collaboration';
+import { YjsMonacoAdapter, presenceName } from '@co-vibe/collaboration';
 import type { editor } from 'monaco-editor';
 import { useAuth } from '../auth/useAuth.js';
 import { fetchRuntime } from '../../lib/runtimeConfig.js';
 import { getWsBaseUrl } from '../../lib/apiConfig.js';
+import { useEditorStore } from '../editor/useEditorStore.js';
+import { getEditorModel } from '../editor/editorModels.js';
+import {
+  emptyCollaboration,
+  readParticipants,
+  validSharedPath,
+  type CollaborationSnapshot,
+  type CollaborationState,
+  type PresenceProfile,
+} from './presence.js';
 
 export function useCollaboration(
   workspaceId: string,
   filePath: string | null,
   editorInstance: editor.IStandaloneCodeEditor | null,
-  userState: { name: string; color: string }
+  userState: PresenceProfile,
+  onPresence?: (snapshot: CollaborationSnapshot) => void,
+  model?: editor.ITextModel | null,
+  retry = 0,
+  options: { roomAllowed?: boolean; readOnly?: boolean; reconnect?: number } = {}
 ) {
+  const { roomAllowed = true, readOnly = false, reconnect = 0 } = options;
   const docRef = useRef<Y.Doc | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
   const bindingRef = useRef<YjsMonacoAdapter | null>(null);
-  const awarenessManagerRef = useRef<AwarenessManager | null>(null);
-
-  const [connected, setConnected] = useState(false);
-  const [synced, setSynced] = useState(false);
-
+  const profile = useRef(userState);
+  profile.current = userState;
+  const notify = useRef(onPresence);
+  notify.current = onPresence;
+  const [snapshot, setSnapshot] = useState<CollaborationSnapshot>(emptyCollaboration);
+  const [syncedDoc, setSyncedDoc] = useState<Y.Doc | null>(null);
+  const initialized = useRef(new Set<string>());
   const { session } = useAuth();
   const token = session?.access_token;
+  const hasToken = Boolean(token);
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const refreshProfile = useRef<() => void>(() => {});
+  const lastRetry = useRef(reconnect);
+  const reconnectRoom = useRef<() => void>(() => {});
 
   useEffect(() => {
-    setConnected(false);
-    setSynced(false);
-
-    if (!workspaceId || !token) return;
+    setSnapshot(emptyCollaboration);
+    notify.current?.(emptyCollaboration);
+    setSyncedDoc(null);
+    initialized.current.clear();
+    if (!workspaceId || !hasToken || !roomAllowed) return;
 
     const doc = new Y.Doc();
     docRef.current = doc;
-
-    const wsUrl = getWsBaseUrl();
-    const tokenQuery = `?token=${token}`;
-
     const provider = new WebsocketProvider(
-      `${wsUrl}/api/v1/workspaces`,
-      `${workspaceId}/room${tokenQuery}`,
+      `${getWsBaseUrl()}/api/v1/workspaces`,
+      `${workspaceId}/room`,
       doc,
-      { connect: true, disableBc: true }
+      { connect: false, disableBc: true, params: { token: tokenRef.current! } }
     );
     providerRef.current = provider;
-
-    provider.on('status', (event: { status: string }) => {
-      setConnected(event.status === 'connected');
-    });
-
-    provider.on('sync', (isSynced: boolean) => {
-      setSynced(isSynced);
-    });
-
     const awareness = provider.awareness;
-    const awarenessManager = new AwarenessManager(awareness);
-    awarenessManager.setLocalState(userState);
-    awarenessManagerRef.current = awarenessManager;
+    let state: CollaborationState = 'connecting';
+    let transport = false;
+    let synchronized = false;
+    let hasSynced = false;
+    let lastSignature = '';
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+    let offline = typeof navigator !== 'undefined' && !navigator.onLine;
+    let connectionEpoch = 0;
+    let knownPeers = new Map<number, unknown>();
+
+    function publish() {
+      if (disposed) return;
+      const participants =
+        state === 'connected'
+          ? readParticipants(awareness.getStates(), doc.clientID, profile.current)
+          : [];
+      const sharedFiles = hasSynced ? [...doc.share.keys()].filter(validSharedPath).sort() : [];
+      const next = { state, participants, sharedFiles };
+      const signature = JSON.stringify(next);
+      if (signature === lastSignature) return;
+      lastSignature = signature;
+      setSnapshot(next);
+      notify.current?.(next);
+    }
+    function change(next: CollaborationState) {
+      state = next;
+      publish();
+    }
+    function armTimeout() {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => {
+        if (!synchronized && !offline) change('failed');
+      }, 10000);
+    }
+    function updateProfile() {
+      awareness.setLocalStateField('user', {
+        ...profile.current,
+        name: presenceName(profile.current.name),
+      });
+      publish();
+    }
+    refreshProfile.current = updateProfile;
+    function presenceChanged() {
+      // The room relays awareness updates without answering awareness queries.
+      // Reannounce on first discovery or a peer connection epoch change. Awareness
+      // retains metadata for departed clients, so its added event alone misses reconnects.
+      const peers = new Map<number, unknown>();
+      for (const [id, peer] of awareness.getStates()) {
+        if (id !== doc.clientID) peers.set(id, peer.connectionEpoch);
+      }
+      const discovered = [...peers].some(
+        ([id, epoch]) => !knownPeers.has(id) || knownPeers.get(id) !== epoch
+      );
+      knownPeers = peers;
+      if (discovered && awareness.getLocalState()) updateProfile();
+      publish();
+    }
+    awareness.on('change', presenceChanged);
+    doc.on('update', publish);
+    provider.on('status', (event: { status: string }) => {
+      const wasConnected = transport;
+      transport = event.status === 'connected';
+      if (transport && !wasConnected)
+        awareness.setLocalStateField('connectionEpoch', ++connectionEpoch);
+      if (!transport) synchronized = false;
+      if (offline) {
+        change('offline');
+        return;
+      }
+      if (transport && synchronized) {
+        change('connected');
+        return;
+      }
+      if (state !== 'failed') change(hasSynced ? 'reconnecting' : 'connecting');
+      if (event.status === 'connecting' || transport) armTimeout();
+    });
+    provider.on('sync', (isSynced: boolean) => {
+      synchronized = isSynced;
+      if (isSynced) {
+        hasSynced = true;
+        clearTimeout(timeout);
+        setSyncedDoc(doc);
+        if (transport && !offline) change('connected');
+      } else if (!offline && state !== 'failed') change(hasSynced ? 'reconnecting' : 'connecting');
+    });
+    provider.on('connection-error', () => {
+      if (!offline) change('failed');
+    });
+    provider.on('connection-close', (event: CloseEvent | null) => {
+      if (!offline && event && event.code >= 4400 && event.code <= 4499) change('failed');
+    });
+    function connect() {
+      if (offline) return;
+      synchronized = false;
+      change(hasSynced ? 'reconnecting' : 'connecting');
+      armTimeout();
+      updateProfile();
+      provider.connect();
+    }
+    reconnectRoom.current = () => {
+      if (offline) {
+        change('offline');
+        return;
+      }
+      provider.disconnect();
+      connect();
+    };
+    function wentOffline() {
+      offline = true;
+      clearTimeout(timeout);
+      provider.disconnect();
+      change('offline');
+    }
+    function wentOnline() {
+      offline = false;
+      connect();
+    }
+    window.addEventListener('offline', wentOffline);
+    window.addEventListener('online', wentOnline);
+    updateProfile();
+    if (offline) change('offline');
+    else connect();
 
     return () => {
-      setConnected(false);
-      setSynced(false);
-      provider.disconnect();
+      disposed = true;
+      clearTimeout(timeout);
+      window.removeEventListener('offline', wentOffline);
+      window.removeEventListener('online', wentOnline);
+      awareness.off('change', presenceChanged);
+      doc.off('update', publish);
+      bindingRef.current?.destroy();
+      bindingRef.current = null;
+      provider.destroy();
       doc.destroy();
       providerRef.current = null;
       docRef.current = null;
-      awarenessManagerRef.current = null;
+      reconnectRoom.current = () => {};
+      refreshProfile.current = () => {};
     };
-  }, [workspaceId, token]);
+  }, [workspaceId, hasToken, roomAllowed, userState.userId, readOnly]);
 
   useEffect(() => {
-    if (
-      !docRef.current ||
-      !filePath ||
-      !editorInstance ||
-      !awarenessManagerRef.current ||
-      !synced
-    ) {
-      return;
+    const provider = providerRef.current;
+    if (provider && token && provider.params.token !== token) {
+      provider.params.token = token;
+      reconnectRoom.current();
     }
+  }, [token]);
+  useEffect(() => refreshProfile.current(), [userState.name, userState.color, userState.role]);
+  useEffect(() => {
+    if (lastRetry.current === reconnect) return;
+    lastRetry.current = reconnect;
+    reconnectRoom.current();
+  }, [reconnect]);
 
-    const yText = docRef.current.getText(filePath);
+  useEffect(() => {
+    if (!filePath || !editorInstance || !model || model !== getEditorModel(filePath)) return;
 
-    const initializeBinding = (yText: Y.Text) => {
-      // If we are re-binding, destroy the old one
-      if (bindingRef.current) {
-        bindingRef.current.destroy();
+    const path = filePath;
+    const target = model;
+    const activeEditor = editorInstance;
+    const doc = docRef.current;
+    const awareness = providerRef.current?.awareness;
+    const yText =
+      doc && syncedDoc === doc && (!readOnly || doc.share.has(path))
+        ? doc.getText(path)
+        : undefined;
+    const controller = new AbortController();
+    let cancelled = false;
+    const store = useEditorStore.getState;
+    const current = () =>
+      !cancelled &&
+      !target.isDisposed() &&
+      editorInstance.getModel() === target &&
+      store().activeFilePath === path &&
+      docRef.current === doc;
+
+    function updateDirty() {
+      if (readOnly) return;
+      const status = store().files[path];
+      if (status?.state !== 'ready') return;
+      const dirty = target.getValue() !== status.savedContent;
+      if (dirty !== status.dirty) store().setFileStatus(path, { dirty });
+    }
+    const change = target.onDidChangeContent(updateDirty);
+
+    async function attach() {
+      if (readOnly) {
+        if (!yText || !awareness) {
+          store().setFileStatus(path, {
+            state: 'error',
+            error: 'This file is not currently shared in the collaboration room.',
+          });
+          return;
+        }
+        if (!current()) return;
+        const binding = new YjsMonacoAdapter(yText, activeEditor, awareness, path, true);
+        binding.bind();
+        bindingRef.current = binding;
+        store().setFileStatus(path, {
+          state: 'ready',
+          savedContent: yText.toString(),
+          dirty: false,
+          error: undefined,
+          syncError: undefined,
+        });
+        return;
+      }
+      const old = store().files[path];
+      let baseline = old?.savedContent;
+      if (old?.state !== 'ready') {
+        store().setFileStatus(path, { state: 'loading', error: undefined });
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        try {
+          const res = await fetchRuntime(
+            '/api/v1/files/content?path=' + encodeURIComponent(path),
+            { signal: controller.signal },
+            workspaceId || undefined
+          );
+          const data = await res.json();
+          if (!res.ok || !data.ok || typeof data.content !== 'string')
+            throw new Error(data.error || 'Could not read this file.');
+          baseline = data.content;
+        } catch {
+          if (!current()) return;
+          if (!yText?.length && !initialized.current.has(path)) {
+            store().setFileStatus(path, {
+              state: 'error',
+              error: 'Could not read this file. Check the runtime connection and retry.',
+            });
+            return;
+          }
+        } finally {
+          clearTimeout(timeout);
+        }
+        if (!current()) return;
+        if (baseline !== undefined && !yText) target.setValue(baseline);
       }
 
-      const binding = new YjsMonacoAdapter(
-        yText,
-        editorInstance,
-        awarenessManagerRef.current!.getAwareness()
-      );
-      binding.bind();
-      bindingRef.current = binding;
-    };
-
-    // If the text is empty, it might be a newly opened file that needs initial content from the runtime.
-    // However, Yjs doesn't provide a direct `has` for top-level types. We rely on length === 0.
-    // To prevent race conditions with multiple clients fetching and inserting initial content,
-    // we only fetch if length === 0, and we check again before inserting.
-    if (yText.length === 0) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
-
-      // Fetch content from local runtime with 2s timeout
-      fetchRuntime(
-        `/api/v1/files/content?path=${encodeURIComponent(filePath)}`,
-        { signal: controller.signal },
-        workspaceId || undefined
-      )
-        .then((res) => {
-          clearTimeout(timeoutId);
-          return res.json();
-        })
-        .then((data) => {
-          if (data.ok && typeof data.content === 'string') {
-            // Check if it's still empty, to prevent overwriting collaborative changes that might have happened during fetch
-            if (yText.length === 0 && data.content.length > 0) {
-              yText.insert(0, data.content);
+      if (!current()) return;
+      if (yText && awareness) {
+        if (!initialized.current.has(path)) {
+          if (!yText.length) {
+            const content = old?.state === 'ready' ? target.getValue() : baseline;
+            if (content) yText.insert(0, content);
+          } else if (old?.dirty && target.getValue() !== yText.toString()) {
+            // Publish offline edits only if the shared document still matches the saved baseline.
+            if (yText.toString() === baseline) {
+              doc!.transact(() => {
+                yText.delete(0, yText.length);
+                yText.insert(0, target.getValue());
+              });
+            } else {
+              store().setFileStatus(path, {
+                syncError:
+                  'The shared document changed while disconnected. Save or copy your local edits before retrying sync.',
+              });
+              return;
             }
           }
-          initializeBinding(yText);
-        })
-        .catch((err) => {
-          clearTimeout(timeoutId);
-          console.error('Failed to load file content:', err);
-          initializeBinding(yText);
-        });
-    } else {
-      initializeBinding(yText);
+          initialized.current.add(path);
+        }
+        const binding = new YjsMonacoAdapter(yText, activeEditor, awareness, path);
+        binding.bind();
+        bindingRef.current = binding;
+      }
+      store().setFileStatus(path, {
+        state: 'ready',
+        savedContent: baseline,
+        dirty: target.getValue() !== baseline,
+        error: undefined,
+        syncError: undefined,
+      });
     }
+    void attach();
 
     return () => {
-      if (bindingRef.current) {
-        bindingRef.current.destroy();
-        bindingRef.current = null;
-      }
+      cancelled = true;
+      controller.abort();
+      change.dispose();
+      bindingRef.current?.destroy();
+      bindingRef.current = null;
     };
-  }, [filePath, editorInstance, synced, workspaceId]);
+  }, [
+    filePath,
+    editorInstance,
+    model,
+    syncedDoc,
+    workspaceId,
+    hasToken,
+    retry,
+    readOnly,
+    roomAllowed,
+  ]);
 
-  return { connected, synced };
+  return {
+    ...snapshot,
+    connected: snapshot.state === 'connected',
+    synced: snapshot.state === 'connected',
+  };
 }

@@ -3,7 +3,7 @@ import { useDiagnosticsStore, DiagnosticItem } from '../../features/editor/useDi
 import { ProblemsView } from '../../features/editor/ProblemsView.js';
 import { useTerminalStore, type TerminalLine } from '../../features/terminal/useTerminalStore.js';
 import { ResizeHandle, clampSize } from './ResizeHandle.js';
-import type { RuntimeConnectionStatus } from './TopBar.js';
+import type { RuntimeConnectionStatus } from '../../lib/runtimeConfig.js';
 import { RUNTIME_URL } from '../../lib/runtimeConfig.js';
 
 const DEFAULT_TERMINAL_HEIGHT = 220;
@@ -19,6 +19,7 @@ const stripAnsi = (str: string) => {
 };
 
 interface TerminalPaneProps {
+  readOnly?: boolean;
   isOpen: boolean;
   onClose?: () => void;
   onClear?: () => void;
@@ -44,6 +45,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   outputLines,
   isRunning,
   onSendInput,
+  readOnly = false,
   runType,
   runtimeStatus = 'offline',
   onNavigateToFile,
@@ -72,9 +74,9 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const clearSession = useTerminalStore((s) => s.clearSession);
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
-  const effectiveLines = outputLines ?? activeSession?.lines ?? [];
+  const effectiveLines = readOnly ? [] : (outputLines ?? activeSession?.lines ?? []);
   const effectiveIsRunning =
-    isRunning !== undefined ? isRunning : Boolean(activeSession?.isRunning);
+    !readOnly && (isRunning !== undefined ? isRunning : Boolean(activeSession?.isRunning));
   const effectiveRunType = runType ?? activeSession?.runType ?? 'terminal';
 
   const diagnostics = useDiagnosticsStore((s) => s.diagnostics);
@@ -115,8 +117,6 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     }
   }, [effectiveIsRunning, effectiveRunType]);
 
-  if (!isOpen) return null;
-
   const getLineColor = (stream: TerminalLine['stream']) => {
     switch (stream) {
       case 'stderr':
@@ -131,6 +131,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   };
 
   const handleClear = () => {
+    if (readOnly) return;
     if (activeSession) {
       clearSession(activeSession.id);
     }
@@ -143,7 +144,9 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     mode: 'terminal' | 'tests'
   ) => (
     <div>
-      {linesToRender.length === 0 ? (
+      {readOnly ? (
+        <p className="cv-read-only">Terminal actions require workspace edit access.</p>
+      ) : linesToRender.length === 0 ? (
         mode === 'tests' ? (
           showRunningPrompt ? (
             <div style={{ color: 'var(--text-muted)' }}>Running tests...</div>
@@ -219,6 +222,8 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
 
   return (
     <section
+      hidden={!isOpen}
+      className="ws-terminal"
       data-testid="terminal-panel"
       style={{
         position: 'relative',
@@ -226,7 +231,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
         flexShrink: 0,
         backgroundColor: 'var(--bg-panel-solid)',
         borderTop: '1px solid var(--border-subtle)',
-        display: 'flex',
+        display: isOpen ? 'flex' : 'none',
         flexDirection: 'column',
         userSelect: 'none',
         zIndex: 15,
@@ -375,6 +380,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
           )}
           <button
             onClick={handleClear}
+            disabled={readOnly}
             title="Clear Log"
             aria-label="Clear Log"
             style={{ padding: '2px', color: 'var(--text-muted)', borderRadius: 'var(--radius-xs)' }}
@@ -413,7 +419,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       </div>
 
       {/* Multi-Session Sub-Toolbar (visible when terminal tab is active) */}
-      {activeTab === 'terminal' && (
+      {!readOnly && activeTab === 'terminal' && (
         <div
           className="terminal-session-tabs"
           data-testid="terminal-session-tabs"
@@ -458,7 +464,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
                   {s.isRunning ? '🟢' : '⏹'}
                 </span>
                 <span>{s.title}</span>
-                {sessions.length > 1 && (
+                {!readOnly && sessions.length > 1 && (
                   <button
                     type="button"
                     data-testid={`close-session-${s.id}`}
@@ -487,7 +493,10 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             type="button"
             data-testid="new-terminal-btn"
             aria-label="New Terminal"
-            onClick={() => createSession()}
+            onClick={() => {
+              if (!readOnly) createSession();
+            }}
+            disabled={readOnly}
             title="New Terminal (Ctrl+Shift+`)"
             style={{
               padding: '2px 7px',

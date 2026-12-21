@@ -1,16 +1,11 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { TabManager } from './TabManager.js';
 import { useEditorStore } from './useEditorStore.js';
-import * as monacoReact from '@monaco-editor/react';
 
 vi.mock('./useEditorStore.js', () => ({
-  useEditorStore: vi.fn(),
-}));
-
-vi.mock('@monaco-editor/react', () => ({
-  useMonaco: vi.fn(),
+  useEditorStore: Object.assign(vi.fn(), { getState: vi.fn() }),
 }));
 
 describe('TabManager', () => {
@@ -61,32 +56,58 @@ describe('TabManager', () => {
     expect(mockCloseFile).toHaveBeenCalledWith('src/App.tsx');
   });
 
-  it('disposes models of closed files', () => {
-    const mockDisposeApp = vi.fn();
-    const mockDisposeMain = vi.fn();
-    const mockMonaco = {
-      editor: {
-        getModels: vi.fn().mockReturnValue([
-          { uri: { path: '/src/App.tsx' }, dispose: mockDisposeApp },
-          { uri: { path: '/src/main.tsx' }, dispose: mockDisposeMain },
-        ]),
-      },
-    };
-
-    vi.mocked(monacoReact.useMonaco).mockReturnValue(mockMonaco as any);
-
-    // Only main.tsx is open, App.tsx should be disposed
+  it('asks before closing a dirty tab and can cancel or discard', () => {
     vi.mocked(useEditorStore).mockReturnValue({
-      openFiles: ['src/main.tsx'],
-      activeFilePath: 'src/main.tsx',
+      openFiles: ['src/App.tsx'],
+      activeFilePath: 'src/App.tsx',
       setActiveFile: mockSetActiveFile,
       closeFile: mockCloseFile,
+      files: { 'src/App.tsx': { state: 'ready', dirty: true, saving: false } },
     } as any);
-
     render(<TabManager />);
-
-    expect(mockMonaco.editor.getModels).toHaveBeenCalled();
-    expect(mockDisposeApp).toHaveBeenCalledTimes(1);
-    expect(mockDisposeMain).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Unsaved changes')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /Close Tab/i }));
+    expect(mockCloseFile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mockCloseFile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Close Tab/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close without saving' }));
+    expect(mockCloseFile).toHaveBeenCalledWith('src/App.tsx');
+  });
+  it('closes a dirty tab only after saving all current changes', async () => {
+    const path = 'src/App.tsx';
+    const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    vi.mocked(useEditorStore).mockReturnValue({
+      openFiles: [path],
+      activeFilePath: path,
+      setActiveFile: mockSetActiveFile,
+      closeFile: mockCloseFile,
+      saveFile: save,
+      files: { [path]: { state: 'ready', dirty: true, saving: false } },
+    } as any);
+    vi.mocked(useEditorStore.getState).mockReturnValue({
+      files: { [path]: { dirty: false } },
+    } as any);
+    render(<TabManager />);
+    fireEvent.click(screen.getByRole('button', { name: /Close Tab/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save and close' }));
+    await screen.findByRole('alert');
+    expect(mockCloseFile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save and close' }));
+    await waitFor(() => expect(mockCloseFile).toHaveBeenCalledWith(path));
+  });
+  it('shows a saving indicator and disables closing during a save', () => {
+    vi.mocked(useEditorStore).mockReturnValue({
+      openFiles: ['src/App.tsx'],
+      activeFilePath: 'src/App.tsx',
+      setActiveFile: mockSetActiveFile,
+      closeFile: mockCloseFile,
+      files: { 'src/App.tsx': { state: 'ready', dirty: true, saving: true } },
+    } as any);
+    render(<TabManager />);
+    expect(screen.getByTitle('Saving')).toBeDefined();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /Close Tab/i }).disabled).toBe(
+      true
+    );
   });
 });

@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
+import * as monaco from 'monaco-editor';
+import type { Doc } from 'yjs';
+import { useEditorStore } from '../editor/useEditorStore.js';
 import { useCollaboration } from './useCollaboration.js';
 
 const { providerInstances, MockWebsocketProvider, mockAuthState } = vi.hoisted(() => {
@@ -9,16 +12,35 @@ const { providerInstances, MockWebsocketProvider, mockAuthState } = vi.hoisted((
     roomName: string;
     handlers: Record<string, Array<(arg: any) => void>>;
     disconnect: ReturnType<typeof vi.fn>;
+    connect: ReturnType<typeof vi.fn>;
+    params: { token: string };
+    awareness: { on: ReturnType<typeof vi.fn>; getStates: () => Map<number, unknown> };
+    doc: Doc;
   }> = [];
 
   class MockProvider {
-    awareness = {};
+    awareness = {
+      getStates: () => new Map([[1, { user: { name: 'Ada' } }]]),
+      getLocalState: () => ({}),
+      setLocalStateField: vi.fn(),
+      on: vi.fn(),
+      off: vi.fn(),
+    };
+    params: { token: string };
+    connect = vi.fn();
+    destroy = () => this.disconnect();
     handlers: Record<string, Array<(arg: any) => void>> = {};
     disconnect = vi.fn();
     serverUrl: string;
     roomName: string;
 
-    constructor(serverUrl: string, roomName: string) {
+    constructor(
+      serverUrl: string,
+      roomName: string,
+      public doc: Doc,
+      options: { params: { token: string } }
+    ) {
+      this.params = options.params;
       this.serverUrl = serverUrl;
       this.roomName = roomName;
       instances.push(this);
@@ -73,15 +95,184 @@ describe('useCollaboration WebSocket URL routing', () => {
 
     expect(providerInstances).toHaveLength(1);
     expect(providerInstances[0].serverUrl).toBe('ws://localhost:8787/api/v1/workspaces');
-    expect(providerInstances[0].roomName).toBe('ws-1/room?token=test-jwt-token');
+    expect(providerInstances[0].roomName).toBe('ws-1/room');
     expect(result.current.connected).toBe(false);
 
     act(() => {
       (providerInstances[0] as any).emit('status', { status: 'connected' });
     });
+    expect(result.current.connected).toBe(false);
+    act(() => (providerInstances[0] as any).emit('sync', true));
     expect(result.current.connected).toBe(true);
   });
 
+  it('keeps the same room and presence subscription across presentation rerenders', () => {
+    const presence = vi.fn();
+    const { rerender, unmount } = renderHook(() =>
+      useCollaboration('ws-1', null, null, { name: 'Dev', color: 'blue' }, presence)
+    );
+    act(() => {
+      providerInstances[0].handlers.status[0]({ status: 'connected' });
+      providerInstances[0].handlers.sync[0](true);
+    });
+    rerender();
+    expect(providerInstances).toHaveLength(1);
+    expect(providerInstances[0].disconnect).not.toHaveBeenCalled();
+    expect(presence).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        state: 'connected',
+        participants: expect.arrayContaining([
+          expect.objectContaining({ name: 'Ada' }),
+          expect.objectContaining({ name: 'Dev', local: true }),
+        ]),
+      })
+    );
+    unmount();
+    expect(providerInstances[0].disconnect).toHaveBeenCalled();
+  });
+  it('preserves one document through reconnect, offline, failure, retry and token refresh', () => {
+    const presence = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ reconnect }) =>
+        useCollaboration(
+          'ws',
+          null,
+          null,
+          { name: 'Dev', color: 'blue', userId: 'user' },
+          presence,
+          undefined,
+          0,
+          { reconnect }
+        ),
+      { initialProps: { reconnect: 0 } }
+    );
+    const room = providerInstances[0];
+    expect(result.current.state).toBe('connecting');
+    act(() => {
+      room.handlers.status[0]({ status: 'connected' });
+      room.handlers.sync[0](true);
+    });
+    expect(result.current.state).toBe('connected');
+    const count = presence.mock.calls.length;
+    const changed = room.awareness.on.mock.calls.find((call) => call[0] === 'change')?.[1];
+    act(() => changed({ added: [], updated: [1], removed: [] }));
+    expect(presence.mock.calls.length).toBe(count);
+    act(() => room.handlers.status[0]({ status: 'disconnected' }));
+    expect(result.current.state).toBe('reconnecting');
+    expect(result.current.participants).toEqual([]);
+    act(() => window.dispatchEvent(new Event('offline')));
+    expect(result.current.state).toBe('offline');
+    act(() => window.dispatchEvent(new Event('online')));
+    expect(result.current.state).toBe('reconnecting');
+    act(() => room.handlers['connection-error'][0](new Error('network')));
+    expect(result.current.state).toBe('failed');
+    rerender({ reconnect: 1 });
+    expect(result.current.state).toBe('reconnecting');
+    expect(providerInstances).toHaveLength(1);
+    expect(room.connect).toHaveBeenCalledTimes(3);
+    mockAuthState.accessToken = 'renewed-token';
+    rerender({ reconnect: 1 });
+    expect(room.params.token).toBe('renewed-token');
+    expect(providerInstances).toHaveLength(1);
+    act(() => {
+      room.handlers.status[0]({ status: 'connected' });
+      room.handlers.sync[0](true);
+    });
+    expect(result.current.state).toBe('connected');
+  });
+
+  it('does not open a socket while membership is unverified', () => {
+    const { result, rerender } = renderHook(
+      ({ allowed }) =>
+        useCollaboration(
+          'private',
+          null,
+          null,
+          { name: 'Dev', color: 'blue' },
+          undefined,
+          undefined,
+          0,
+          { roomAllowed: allowed }
+        ),
+      { initialProps: { allowed: false } }
+    );
+    expect(providerInstances).toHaveLength(0);
+    expect(result.current.participants).toEqual([]);
+    rerender({ allowed: true });
+    expect(providerInstances).toHaveLength(1);
+    rerender({ allowed: false });
+    expect(providerInstances[0].disconnect).toHaveBeenCalled();
+    expect(result.current.participants).toEqual([]);
+  });
+
+  it('ignores a late file load after switching to another Monaco model', async () => {
+    mockAuthState.accessToken = undefined;
+    const a = monaco.editor.createModel('', 'typescript', monaco.Uri.parse('src/late.ts'));
+    const b = monaco.editor.createModel('', 'typescript', monaco.Uri.parse('src/current.ts'));
+    let current = a;
+    const editor = { getModel: () => current } as monaco.editor.IStandaloneCodeEditor;
+    let resolveA!: (response: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      String(url).includes('late.ts')
+        ? new Promise((resolve) => {
+            resolveA = resolve;
+          })
+        : Promise.resolve(Response.json({ ok: true, content: 'current source' }))
+    );
+    useEditorStore.setState({
+      files: {},
+      openFiles: ['src/late.ts', 'src/current.ts'],
+      activeFilePath: 'src/late.ts',
+    });
+    const view = renderHook(
+      ({ path, model }) =>
+        useCollaboration('ws', path, editor, { name: 'Dev', color: 'blue' }, undefined, model),
+      { initialProps: { path: 'src/late.ts', model: a } }
+    );
+    current = b;
+    act(() => useEditorStore.setState({ activeFilePath: 'src/current.ts' }));
+    view.rerender({ path: 'src/current.ts', model: b });
+    await waitFor(() => expect(b.getValue()).toBe('current source'));
+    await act(async () => resolveA(Response.json({ ok: true, content: 'late source' })));
+    expect(b.getValue()).toBe('current source');
+    expect(a.getValue()).toBe('');
+    expect(useEditorStore.getState().files['src/current.ts'].dirty).toBe(false);
+    view.unmount();
+    a.dispose();
+    b.dispose();
+  });
+  it('keeps offline edits if the shared document had a different concurrent change', async () => {
+    const path = 'src/conflict.ts';
+    const model = monaco.editor.createModel('', 'typescript', monaco.Uri.parse(path));
+    const editor = { getModel: () => model } as monaco.editor.IStandaloneCodeEditor;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ ok: true, content: 'disk baseline' })
+    );
+    useEditorStore.setState({ files: {}, openFiles: [path], activeFilePath: path });
+    const view = renderHook(() =>
+      useCollaboration(
+        'conflict-workspace',
+        path,
+        editor,
+        { name: 'Dev', color: 'blue' },
+        undefined,
+        model
+      )
+    );
+    await waitFor(() => expect(model.getValue()).toBe('disk baseline'));
+    act(() => model.setValue('local edit'));
+    const room = providerInstances[0];
+    room.doc.getText(path).insert(0, 'remote edit');
+    act(() => room.handlers.sync[0](true));
+    await waitFor(() =>
+      expect(useEditorStore.getState().files[path].syncError).toContain('shared document changed')
+    );
+    expect(model.getValue()).toBe('local edit');
+    expect(room.doc.getText(path).toString()).toBe('remote edit');
+    expect(useEditorStore.getState().files[path].dirty).toBe(true);
+    view.unmount();
+    model.dispose();
+  });
   it('derives wss:// URL from VITE_API_URL when VITE_WS_URL is unset', () => {
     vi.stubEnv('VITE_API_URL', 'https://co-vibe-api.workers.dev/');
 

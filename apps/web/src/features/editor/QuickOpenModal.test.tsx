@@ -144,8 +144,8 @@ describe('QuickOpenModal Component', () => {
     const onClose = vi.fn();
     render(<QuickOpenModal {...defaultProps} onClose={onClose} />);
 
-    const backdrop = screen.getByTestId('quick-open-backdrop');
-    fireEvent.click(backdrop);
+    const dialog = screen.getByTestId('quick-open-modal');
+    fireEvent.click(dialog, { clientX: -1, clientY: -1 });
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -153,8 +153,8 @@ describe('QuickOpenModal Component', () => {
   it('renders file type badges for different extensions', () => {
     render(<QuickOpenModal {...defaultProps} />);
 
-    expect(screen.getAllByText('TSX').length).toBeGreaterThan(0);
-    expect(screen.getByText('MD')).toBeDefined();
-    expect(screen.getByText('JSON')).toBeDefined();
+    expect(screen.getAllByText('TS').length).toBeGreaterThan(0);
+    expect(screen.getByText('M↓')).toBeDefined();
+    expect(screen.getByText('{}')).toBeDefined();
   });
 });

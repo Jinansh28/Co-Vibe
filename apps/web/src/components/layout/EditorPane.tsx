@@ -5,27 +5,23 @@ import * as monaco from 'monaco-editor';
 import { MonacoEditor } from '../../features/editor/MonacoEditor.js';
 import { getLanguageFromPath } from '../../features/editor/editorConfig.js';
 import { useEditorStore } from '../../features/editor/useEditorStore.js';
+import { getEditorModel } from '../../features/editor/editorModels.js';
+import { ProjectIcon } from '../../features/projects/ProjectIcon.js';
+import '../../features/editor/editor.css';
 import { TabManager } from '../../features/editor/TabManager.js';
 import { useAuth } from '../../features/auth/useAuth.js';
+import { CollaborationBadge, signedInName } from '../../features/collaboration/PresencePanel.js';
+import type {
+  CollaborationSnapshot,
+  CollaborationState,
+} from '../../features/collaboration/presence.js';
+import type { WorkspaceRole } from '../../features/collaboration/useWorkspaceAccess.js';
 import { useCollaboration } from '../../features/collaboration/useCollaboration.js';
 import { useFiles } from '../../features/editor/useFiles.js';
 import { InlineActionBubble } from '../../features/editor/InlineActionBubble.js';
 import { useOptionalNotification } from '../../context/NotificationContext.js';
 import type { CodeSnippetAttachment } from '../../features/agent/AgentPanel.js';
 import { apiUrl } from '../../lib/apiConfig.js';
-
-function stringToColor(str: string) {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  let color = '#';
-  for (let i = 0; i < 3; i++) {
-    const value = (hash >> (i * 8)) & 0xff;
-    color += ('00' + value.toString(16)).slice(-2);
-  }
-  return color;
-}
 
 export interface CodeActionTriggerPayload {
   snippet: CodeSnippetAttachment;
@@ -34,6 +30,16 @@ export interface CodeActionTriggerPayload {
 }
 
 export interface EditorPaneProps {
+  onOpenQuickOpen?: () => void;
+  onOpenExplorer?: () => void;
+  onPresence?: (snapshot: CollaborationSnapshot) => void;
+  role?: WorkspaceRole;
+  connectionState?: CollaborationState;
+  roomAllowed?: boolean;
+  reconnect?: number;
+  onRetryCollaboration?: () => void;
+  runtimeStatus?: string;
+  onOpenRuntime?: () => void;
   workspaceId?: string | null;
   branchName?: string | null;
   isGitDirty?: boolean;
@@ -47,6 +53,16 @@ export interface EditorPaneProps {
 
 export const EditorPane: React.FC<EditorPaneProps> = ({
   workspaceId,
+  onOpenQuickOpen,
+  onOpenExplorer,
+  onPresence,
+  role,
+  connectionState,
+  roomAllowed = true,
+  reconnect,
+  onRetryCollaboration,
+  runtimeStatus,
+  onOpenRuntime,
   branchName,
   isGitDirty,
   value,
@@ -62,6 +78,11 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
   const registerSaveHandler = rawStore?.registerSaveHandler;
   const registerGetActiveContent = rawStore?.registerGetActiveContent;
   const registerUpdateActiveContent = rawStore?.registerUpdateActiveContent;
+  const fileStatus = activeFilePath ? rawStore.files?.[activeFilePath] : undefined;
+  const [retry, setRetry] = useState(0);
+  const [editorModel, setEditorModel] = useState<editor.ITextModel | null>(null);
+  const ownedModels = useRef(new Set<editor.ITextModel>());
+
   const fileName = activeFilePath ? activeFilePath.split('/').pop() || activeFilePath : '';
   const language = activeFilePath ? getLanguageFromPath(activeFilePath) : 'plaintext';
 
@@ -73,8 +94,10 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
 
   const { user, session } = useAuth();
   const userState = {
-    name: user?.email || 'Anonymous',
-    color: stringToColor(user?.email || 'anon'),
+    name: signedInName(user),
+    color: '',
+    userId: user?.id,
+    role,
   };
 
   const notificationContext = useOptionalNotification();
@@ -111,6 +134,8 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
     selectedText: string;
     startLine: number;
     endLine: number;
+    filePath?: string;
+    autofocus?: boolean;
     top: number;
     left: number;
   }>({
@@ -122,11 +147,15 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
     left: 0,
   });
 
-  const { connected } = useCollaboration(
+  const collaboration = useCollaboration(
     workspaceId || '',
     activeFilePath,
     editorInstance,
-    userState
+    userState,
+    onPresence,
+    editorModel,
+    retry,
+    { roomAllowed, readOnly, reconnect }
   );
 
   const { saveFileContent } = useFiles(workspaceId);
@@ -135,56 +164,128 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
     saveFileContentRef.current = saveFileContent;
   }, [saveFileContent]);
 
-  const saveHandlerRef = React.useRef<(() => Promise<void>) | null>(null);
-
-  // Dynamic save function fetching the latest active file path from store
-  const performSave = useCallback(async () => {
-    const currentPath = useEditorStore.getState().activeFilePath;
-    if (currentPath && editorInstance) {
+  const saveHandlerRef = useRef<(() => Promise<void>) | null>(null);
+  const saveFile = useCallback(
+    async (path: string) => {
+      if (readOnly) return false;
+      const store = useEditorStore.getState();
+      const model = getEditorModel(path);
+      const status = store.files[path];
+      if (!model || status?.state !== 'ready' || status.saving) return false;
+      const snapshot = model.getValue();
+      store.setFileStatus(path, { saving: true, error: undefined });
       try {
-        await saveFileContentRef.current(currentPath, editorInstance.getValue());
-      } catch (err) {
-        console.error('Failed to save file:', err);
+        await saveFileContentRef.current(path, snapshot);
+        if (
+          getEditorModel(path) === model &&
+          !model.isDisposed() &&
+          useEditorStore.getState().openFiles.includes(path)
+        ) {
+          store.setFileStatus(path, {
+            savedContent: snapshot,
+            dirty: model.getValue() !== snapshot,
+            saving: false,
+          });
+        }
+        return true;
+      } catch {
+        if (getEditorModel(path) === model && !model.isDisposed()) {
+          store.setFileStatus(path, {
+            saving: false,
+            error: 'Could not save this file. Check the runtime connection and retry.',
+          });
+        }
+        return false;
       }
-    }
-  }, [editorInstance]);
+    },
+    [readOnly]
+  );
 
-  // Keep save and content getter handlers in sync with latest state
+  const performSave = useCallback(async () => {
+    const path = useEditorStore.getState().activeFilePath;
+    if (path) await saveFile(path);
+  }, [saveFile]);
+
   useEffect(() => {
     saveHandlerRef.current = performSave;
     registerSaveHandler?.(performSave);
+    rawStore.registerFileSaver?.(saveFile);
     if (editorInstance) {
       registerGetActiveContent?.(() => editorInstance.getValue());
-      registerUpdateActiveContent?.((content: string) => {
-        editorInstance.setValue(content);
-      });
-      return () => {
-        registerSaveHandler?.(null);
-        registerGetActiveContent?.(null);
-        registerUpdateActiveContent?.(null);
-      };
+      registerUpdateActiveContent?.(
+        readOnly ? null : (content) => editorInstance.setValue(content)
+      );
     }
     return () => {
       registerSaveHandler?.(null);
+      rawStore.registerFileSaver?.(null);
+      registerGetActiveContent?.(null);
       registerUpdateActiveContent?.(null);
     };
   }, [
     performSave,
+    saveFile,
     registerSaveHandler,
+    rawStore.registerFileSaver,
     registerGetActiveContent,
     registerUpdateActiveContent,
     editorInstance,
+    readOnly,
   ]);
+
+  // The editor owns only the file models it actually displayed.
+  useEffect(() => {
+    if (!editorInstance) return;
+    function trackModel() {
+      const model = editorInstance!.getModel();
+      setEditorModel(model);
+      if (model?.uri) ownedModels.current.add(model);
+    }
+    trackModel();
+    const subscription = editorInstance.onDidChangeModel?.(trackModel);
+    return () => subscription?.dispose();
+  }, [editorInstance]);
+
+  useEffect(() => {
+    const currentPaths = new Set(rawStore.openFiles || []);
+    for (const model of ownedModels.current) {
+      if (model.isDisposed()) {
+        ownedModels.current.delete(model);
+        continue;
+      }
+      if (!Array.from(currentPaths).some((path) => getEditorModel(path) === model)) {
+        model.dispose();
+        ownedModels.current.delete(model);
+      }
+    }
+  }, [rawStore.openFiles]);
+
+  useEffect(() => {
+    const models = ownedModels.current;
+    return () => {
+      for (const model of models) if (!model.isDisposed()) model.dispose();
+      if (models.size && typeof useEditorStore.setState === 'function')
+        useEditorStore.setState({ files: {} });
+      models.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeFilePath) {
+      setEditorInstance(null);
+      setEditorModel(null);
+    }
+  }, [activeFilePath]);
 
   // Trigger inline action bubble from Monaco selection or current line
   const triggerInlineAction = useCallback(
-    (ed: editor.ICodeEditor) => {
+    (ed: editor.ICodeEditor, autofocus = true) => {
       let selection = ed.getSelection();
       const model = ed.getModel();
       if (!model) return;
 
       // Gracefully select current cursor line if selection is empty
-      if (!selection || selection.isEmpty()) {
+      if (autofocus && (!selection || selection.isEmpty())) {
         const pos = ed.getPosition();
         if (pos) {
           const lineNumber = pos.lineNumber;
@@ -196,6 +297,8 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
       }
 
       if (!selection || selection.isEmpty()) {
+        setInlineActionState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        if (!autofocus) return;
         notificationContext?.showNotification(
           'Please highlight code to trigger AI Code Action',
           'info'
@@ -205,6 +308,8 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
 
       const selectedText = model.getValueInRange(selection);
       if (!selectedText.trim()) {
+        setInlineActionState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        if (!autofocus) return;
         notificationContext?.showNotification(
           'Please highlight non-empty code to trigger AI Code Action',
           'info'
@@ -215,11 +320,23 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
       const pos = ed.getScrolledVisiblePosition
         ? ed.getScrolledVisiblePosition(selection.getEndPosition())
         : null;
-      const top = pos ? pos.top + (pos.height ?? 20) + 6 : 80;
+      const start = ed.getScrolledVisiblePosition?.({
+        lineNumber: selection.startLineNumber,
+        column: selection.startColumn,
+      });
+      const height = editorContainerRef.current?.clientHeight || 600;
+      const top =
+        pos && pos.top + 160 > height && start && start.top > 160
+          ? start.top - 150
+          : pos
+            ? pos.top + (pos.height ?? 20) + 6
+            : 80;
       const left = pos ? Math.max(16, Math.min(pos.left, 500)) : 40;
 
       setInlineActionState({
         visible: true,
+        filePath: useEditorStore.getState().activeFilePath || undefined,
+        autofocus,
         selectedText,
         startLine: selection.startLineNumber,
         endLine: selection.endLineNumber,
@@ -331,22 +448,47 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
     setInlineActionState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
   }, [activeFilePath]);
 
-  // Dismiss inline action bubble when clicking in Monaco editor
+  // Selections made by keyboard or mouse show actions without stealing editor focus.
   useEffect(() => {
     if (!editorInstance) return;
-    const disposable = editorInstance.onMouseDown?.(() => {
+    const selected = editorInstance.onDidChangeCursorSelection?.(() =>
+      triggerInlineAction(editorInstance, false)
+    );
+    const scroll = editorInstance.onDidScrollChange?.(() => {
       setInlineActionState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
     });
+    let frame = 0;
+    const blur = editorInstance.onDidBlurEditorWidget?.(() => {
+      frame = requestAnimationFrame(() => {
+        if (!document.activeElement?.closest('.ed-inline') && !editorInstance.hasWidgetFocus?.()) {
+          setInlineActionState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        }
+      });
+    });
     return () => {
-      disposable?.dispose?.();
+      cancelAnimationFrame(frame);
+      blur?.dispose();
+      selected?.dispose();
+      scroll?.dispose();
     };
-  }, [editorInstance]);
+  }, [editorInstance, triggerInlineAction]);
 
   const handleInlineBubbleSubmit = (
     prompt: string,
     actionType?: 'explain' | 'refactor' | 'test' | 'custom'
   ) => {
-    const currentPath = useEditorStore.getState().activeFilePath || activeFilePath || 'untitled';
+    const currentPath = inlineActionState.filePath;
+    if (!currentPath || currentPath !== useEditorStore.getState().activeFilePath) return;
+    const selected = editorInstance?.getSelection();
+    const text = selected && editorInstance?.getModel()?.getValueInRange(selected);
+    if (
+      text !== inlineActionState.selectedText ||
+      selected?.startLineNumber !== inlineActionState.startLine ||
+      selected?.endLineNumber !== inlineActionState.endLine
+    ) {
+      setInlineActionState((prev) => ({ ...prev, visible: false }));
+      return;
+    }
     const snippet: CodeSnippetAttachment = {
       filePath: currentPath,
       startLine: inlineActionState.startLine,
@@ -354,14 +496,15 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
       code: inlineActionState.selectedText,
     };
     setInlineActionState((prev) => ({ ...prev, visible: false }));
-    onTriggerCodeAction?.({ snippet, prompt, actionType });
+    if (!readOnly) onTriggerCodeAction?.({ snippet, prompt, actionType });
   };
 
-  const handleInlineBubbleClose = () => {
+  const handleInlineBubbleClose = (restoreFocus = true) => {
     setInlineActionState((prev) => ({ ...prev, visible: false }));
+    if (restoreFocus) editorInstance?.focus?.();
   };
 
-  const effectiveBranch = branchName?.trim() || fetchedBranch || 'main';
+  const effectiveBranch = branchName?.trim() || fetchedBranch || '—';
   const effectiveDirty = isGitDirty !== undefined ? isGitDirty : fetchedDirty;
 
   return (
@@ -380,7 +523,12 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
       }}
     >
       {/* Editor Tab Bar */}
-      <TabManager />
+      <TabManager readOnly={readOnly} />
+      {activeFilePath && (
+        <div className="ed-breadcrumb" aria-label="Current file path">
+          {activeFilePath.split('/').join(' / ')}
+        </div>
+      )}
 
       {/* Main Code Editor Surface */}
       <div
@@ -390,7 +538,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
           minWidth: 0,
           minHeight: 0,
           display: 'flex',
-          backgroundColor: '#1e1e1e',
+          backgroundColor: 'var(--bg-app)',
           overflow: 'hidden',
           position: 'relative',
         }}
@@ -404,45 +552,78 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
             theme="vs-dark"
             onChange={onChange}
             onMount={handleMount}
-            readOnly={readOnly}
+            readOnly={readOnly || (value === undefined && fileStatus?.state !== 'ready')}
+            keepCurrentModel
           />
         ) : (
-          <div
-            data-testid="empty-editor-state"
-            style={{
-              flex: 1,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--text-muted)',
-              fontSize: '13px',
-              gap: '8px',
-            }}
-          >
-            <span>No file open</span>
-            <span style={{ fontSize: '11px', color: 'var(--text-disabled)' }}>
-              Select a file from the explorer sidebar to begin editing
-            </span>
+          <div data-testid="empty-editor-state" className="ed-empty">
+            <div className="ed-empty-mark">
+              <ProjectIcon name="code" />
+            </div>
+            <h2>No file open</h2>
+            <p>Open a file from your workspace to start coding.</p>
+            {onOpenExplorer && (
+              <button onClick={onOpenExplorer}>
+                Open File <ProjectIcon name="folder" />
+              </button>
+            )}
+            {onOpenQuickOpen && (
+              <button onClick={onOpenQuickOpen}>
+                Quick Open <kbd>{/Mac/.test(navigator.platform) ? '⌘ P' : 'Ctrl + P'}</kbd>
+              </button>
+            )}
           </div>
         )}
 
-        {/* Floating Glassmorphic Inline Action Bubble */}
-        {inlineActionState.visible && activeFilePath && (
-          <InlineActionBubble
-            filePath={activeFilePath}
-            selectedText={inlineActionState.selectedText}
-            startLine={inlineActionState.startLine}
-            endLine={inlineActionState.endLine}
-            position={{ top: inlineActionState.top, left: inlineActionState.left }}
-            onSubmit={handleInlineBubbleSubmit}
-            onClose={handleInlineBubbleClose}
-          />
+        {activeFilePath && value === undefined && fileStatus?.state !== 'ready' && (
+          <div className="ed-load" role="status">
+            {fileStatus?.state === 'error' ? (
+              <>
+                <p>{fileStatus.error}</p>
+                <button onClick={() => setRetry((n) => n + 1)}>Retry file load</button>
+              </>
+            ) : (
+              <p>{'Loading file…'}</p>
+            )}
+          </div>
         )}
+        {fileStatus?.state === 'ready' && (fileStatus.error || fileStatus.syncError) && (
+          <div className="ed-save-error">
+            {fileStatus.error && (
+              <div role="alert">
+                {fileStatus.error}
+                <button onClick={() => void performSave()}>Retry save</button>
+              </div>
+            )}
+            {fileStatus.syncError && (
+              <div role="alert">
+                {fileStatus.syncError}
+                <button onClick={() => setRetry((n) => n + 1)}>Retry sync</button>
+              </div>
+            )}
+          </div>
+        )}
+        {/* Contextual AI actions */}
+        {!readOnly &&
+          inlineActionState.visible &&
+          activeFilePath &&
+          inlineActionState.filePath === activeFilePath && (
+            <InlineActionBubble
+              filePath={activeFilePath}
+              autofocus={inlineActionState.autofocus}
+              selectedText={inlineActionState.selectedText}
+              startLine={inlineActionState.startLine}
+              endLine={inlineActionState.endLine}
+              position={{ top: inlineActionState.top, left: inlineActionState.left }}
+              onSubmit={handleInlineBubbleSubmit}
+              onClose={handleInlineBubbleClose}
+            />
+          )}
       </div>
 
       {/* Bottom Status Bar */}
       <footer
+        className="ws-status"
         style={{
           height: 'var(--statusbar-height)',
           backgroundColor: 'var(--bg-panel-solid)',
@@ -488,13 +669,25 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {runtimeStatus &&
+            (onOpenRuntime ? (
+              <button type="button" onClick={onOpenRuntime} title="Manage local runtime">
+                Runtime {runtimeStatus}
+              </button>
+            ) : (
+              <span>Runtime {runtimeStatus}</span>
+            ))}
           <span>UTF-8</span>
           <span>{displayLanguage}</span>
-          <span
-            style={{ color: connected ? 'var(--success)' : 'var(--text-muted)', fontWeight: 600 }}
-          >
-            {connected ? '● Yjs Synced' : '○ Offline'}
-          </span>
+          {fileStatus?.syncError && (
+            <span style={{ color: 'var(--warning)' }}>File sync paused</span>
+          )}
+          {readOnly && <span className="cv-read-only">Read-only</span>}
+          <CollaborationBadge
+            state={connectionState || collaboration?.state || 'offline'}
+            onRetry={onRetryCollaboration}
+            compact
+          />
         </div>
       </footer>
     </main>

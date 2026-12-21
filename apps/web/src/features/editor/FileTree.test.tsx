@@ -6,6 +6,8 @@ import { FileTree, type FileItem } from './FileTree.js';
 
 const mockState = {
   fileTree: [] as FileItem[],
+  isLoading: false,
+  error: null as string | null,
   fetchTree: vi.fn(),
   createFileOrFolder: vi.fn().mockResolvedValue(undefined),
   deleteFileOrFolder: vi.fn().mockResolvedValue(undefined),
@@ -31,6 +33,8 @@ describe('FileTree Workspace Header & Interactions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.fileTree = [];
+    mockState.isLoading = false;
+    mockState.error = null;
   });
 
   it('displays active workspaceName in header instead of hardcoded Co-Vibe Monorepo', () => {
@@ -48,6 +52,15 @@ describe('FileTree Workspace Header & Interactions', () => {
     expect(screen.getByTestId('filetree-workspace-header').textContent).toBe('Workspace');
   });
 
+  it('distinguishes loading and empty file lists', () => {
+    mockState.isLoading = true;
+    const view = render(<FileTree />);
+    expect(screen.getByText('Loading workspace files…')).toBeDefined();
+    expect(screen.queryByText('No files in workspace')).toBeNull();
+    mockState.isLoading = false;
+    view.rerender(<FileTree />);
+    expect(screen.getByText('No files in workspace')).toBeDefined();
+  });
   it('renders folders/files, toggles folder expansion, opens files, and creates/deletes entries', async () => {
     mockState.fileTree = [
       {
@@ -63,7 +76,11 @@ describe('FileTree Workspace Header & Interactions', () => {
     render(<FileTree workspaceId="ws-1" workspaceName="Demo" />);
 
     // Expand folder and open nested file
-    fireEvent.click(screen.getByText('src'));
+    const folder = screen.getByRole('button', { name: 'src' });
+    expect(folder.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(folder);
+    expect(screen.queryByText('index.ts')).toBeNull();
+    fireEvent.keyDown(folder, { key: 'ArrowRight' });
     const nestedFile = screen.getByText('index.ts');
     fireEvent.click(nestedFile);
     expect(mockOpenFile).toHaveBeenCalledWith('src/index.ts');
@@ -91,8 +108,9 @@ describe('FileTree Workspace Header & Interactions', () => {
 
     // Hover and delete README.md
     const readmeLabel = screen.getByText('README.md');
-    fireEvent.mouseEnter(readmeLabel);
-    fireEvent.click(within(readmeLabel.parentElement!).getByTitle('Delete file'));
+    fireEvent.click(
+      within(readmeLabel.closest('.ed-tree-row') as HTMLElement).getByTitle('Delete file')
+    );
     await waitFor(() => {
       expect(mockState.deleteFileOrFolder).toHaveBeenCalledWith('README.md');
       expect(mockCloseFile).toHaveBeenCalledWith('README.md');

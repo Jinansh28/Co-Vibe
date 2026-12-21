@@ -103,7 +103,7 @@ describe('EditorPane Integration with MonacoEditor', () => {
 
     expect(screen.getByTestId('editor-pane')).toBeDefined();
     expect(screen.getByTestId('editor-tab-bar')).toBeDefined();
-    expect(screen.getByText('LoginPage.tsx')).toBeDefined();
+    expect(screen.getByText('LoginPage.tsx', { exact: true })).toBeDefined();
     expect(screen.getByTestId('monaco-editor-container')).toBeDefined();
     expect(screen.getByText('TypeScript React')).toBeDefined();
   });

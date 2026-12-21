@@ -832,28 +832,23 @@ Your local runtime runs:
 
 Pairing code
 
-       X7K-29P
+       123456
 
 Waiting for runtime...
 
-[Cancel]
+[Cancel pairing]
 ```
+
+The code is returned by the authenticated Worker and expires after five minutes. Start the daemon from the repository root with `pnpm --filter @co-vibe/runtime exec tsx src/index.ts` and enter the six-digit code in its terminal prompt. Copy actions are available for both the launch command and the pairing code.
 
 ## 15.3 Runtime ready
 
 ```text
 Runtime
 ● Connected
-
-Docker
-● Available
-
-Project container
-● Ready
 ```
 
-Primary:
-`Open Workspace`
+The browser confirms the workspace grant through the daemon's pairing-status endpoint before displaying Connected. Display the daemon version and grant expiry when available. Disconnect removes the browser grant for the current workspace. Closing the connection dialog keeps the grant and any active pairing request. The status endpoint does not expose Docker, container, or outbound Worker WebSocket health.
 
 ## 15.4 Offline
 
@@ -1285,6 +1280,8 @@ Example:
 Dirty indicator:
 `●`
 
+The tab and Explorer mark a document dirty when its current Monaco text differs from the last successful local file read or save. The tab shows saving progress until the runtime confirms the write. Closing a dirty tab presents Save and close, Close without saving, and Cancel. Closing without saving leaves any edits already shared through collaboration in the shared document.
+
 Close:
 
 - middle click;
@@ -1373,27 +1370,13 @@ The PRD explicitly requires multiple users, presence, live cursors, selections, 
 
 ## 21.1 Presence bar
 
-Top bar:
+The top bar shows the current identity, active participant avatars, an overflow count and the synchronized participant count. Selecting this control or the Collaborators activity opens the contextual participant panel. On narrow screens, the avatar control remains near the workspace identity and the activity rail exposes the count.
 
-```text
-[ A ] [ B ] [+2]
-```
-
-Hover:
-
-```text
-Alice
-Online
-Editing Dashboard.tsx
-```
+The panel displays sanitized public profile names, the current account's verified workspace role, and the file each cursor is viewing when available. Peer names and roles originate from the room's awareness data. Peer roles are marked as reported by the participant.
 
 ## 21.2 User status
 
-```text
-● Online
-◐ Away
-○ Offline
-```
+The online count and participant list reflect actual synchronized room awareness. The local identity remains visible when disconnected, with an explicit connection state. Remote presence is removed by awareness departure or expiry. The current room supplies no authoritative away or editing activity signal.
 
 Use accessible text in addition to color.
 
@@ -1410,7 +1393,7 @@ Do not show names permanently for every cursor.
 
 ## 21.4 Active file
 
-Presence tooltip:
+Presence tooltip and Explorer indicators display the file being viewed when it is associated with the active document binding.
 
 `Bob · Dashboard.tsx`
 
@@ -1426,19 +1409,9 @@ Instead:
 
 ## 21.6 Reconnect
 
-Top banner:
+The top bar and editor status show a non-blocking reconnecting indicator while the existing room and editor remain mounted.
 
-```text
-↻ Reconnecting collaboration...
-```
-
-After recovery:
-
-```text
-✓ Collaboration reconnected
-```
-
-Success toast should disappear quickly.
+After transport reconnection and Yjs synchronization, both surfaces show Synchronized. Connection failures offer a retry action in the participant panel and status controls. The browser re-announces awareness when a peer connects again so active participants can be rediscovered promptly.
 
 ## 21.7 Offline
 
@@ -1450,6 +1423,12 @@ Changes will sync when connection returns.
 ```
 
 Do not imply runtime offline if only collaboration is offline.
+
+The collaboration indicator reflects connecting, synchronized, reconnecting, offline or failed. A retry operates on the existing room and document. Access denial is distinguished from transport failure using the authenticated project-details response.
+
+## 21.8 Read-only participation
+
+A verified viewer sees the read-only indicator and can navigate files available in the synchronized Yjs document. Editing, file writes, runtime pairing and execution, and AI mutation actions require edit access. The existing backend membership and workspace-room authorization enforce permissions.
 
 ---
 
@@ -4200,22 +4179,22 @@ This is an implementation recommendation, not a requirement to split the applica
 
 # 79. UX-to-System State Mapping
 
-| UI state                  | System meaning                                      |
-| ------------------------- | --------------------------------------------------- |
-| Runtime ● Ready           | Local runtime authenticated and available           |
-| Runtime ○ Offline         | Runtime unavailable                                 |
-| Collaboration ● Connected | Browser has active collaboration connection         |
-| Agent Planning            | Agent task in planning state                        |
-| Waiting for Approval      | User action required                                |
-| AI Working                | Agent executing tools in isolated worktree          |
-| Testing                   | Runtime executing validation                        |
-| Fixing                    | Agent repair loop active                            |
-| Review Ready              | Change set generated                                |
-| Stale                     | Shared revision changed since agent base            |
-| Conflict                  | Safe patch application cannot proceed automatically |
-| Applied                   | Accepted changes merged into shared workspace       |
-| Git Dirty                 | Working tree has uncommitted changes                |
-| Push Approval             | User must explicitly authorize remote update        |
+| UI state                     | System meaning                                      |
+| ---------------------------- | --------------------------------------------------- |
+| Runtime ● Ready              | Local runtime authenticated and available           |
+| Runtime ○ Offline            | Runtime unavailable                                 |
+| Collaboration ● Synchronized | Collaboration transport and Yjs initial sync ready  |
+| Agent Planning               | Agent task in planning state                        |
+| Waiting for Approval         | User action required                                |
+| AI Working                   | Agent executing tools in isolated worktree          |
+| Testing                      | Runtime executing validation                        |
+| Fixing                       | Agent repair loop active                            |
+| Review Ready                 | Change set generated                                |
+| Stale                        | Shared revision changed since agent base            |
+| Conflict                     | Safe patch application cannot proceed automatically |
+| Applied                      | Accepted changes merged into shared workspace       |
+| Git Dirty                    | Working tree has uncommitted changes                |
+| Push Approval                | User must explicitly authorize remote update        |
 
 ---
 

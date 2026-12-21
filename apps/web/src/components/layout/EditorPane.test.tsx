@@ -49,6 +49,7 @@ describe('EditorPane Inline Code Action Integration', () => {
     vi.clearAllMocks();
     capturedOnMount = null;
     useEditorStore.setState({
+      files: {},
       activeFilePath: 'src/auth/service.ts',
       openFiles: ['src/auth/service.ts'],
     });
@@ -61,6 +62,7 @@ describe('EditorPane Inline Code Action Integration', () => {
       (e: { position: { lineNumber: number; column: number } }) => void
     > = [];
     const cursorDispose = vi.fn();
+    const selectionListeners: Array<() => void> = [];
     let currentSelection = {
       startLineNumber: 10,
       startColumn: 1,
@@ -90,6 +92,10 @@ describe('EditorPane Inline Code Action Integration', () => {
       getModel: vi.fn(() => mockModel),
       getScrolledVisiblePosition: vi.fn(() => ({ top: 150, left: 100, height: 20 })),
       getValue: vi.fn(() => '// file content'),
+      onDidChangeCursorSelection: vi.fn((listener) => {
+        selectionListeners.push(listener);
+        return { dispose: vi.fn() };
+      }),
       onMouseDown: vi.fn(() => ({ dispose: vi.fn() })),
       onDidChangeCursorPosition: vi.fn((cb) => {
         cursorListeners.push(cb);
@@ -97,7 +103,15 @@ describe('EditorPane Inline Code Action Integration', () => {
       }),
     };
 
-    return { mockEditor, actions, commands, mockModel, cursorListeners, cursorDispose };
+    return {
+      mockEditor,
+      actions,
+      commands,
+      mockModel,
+      cursorListeners,
+      cursorDispose,
+      selectionListeners,
+    };
   }
 
   it('registers inline-code-action with Ctrl+K shortcut on Monaco mount', () => {
@@ -163,6 +177,57 @@ describe('EditorPane Inline Code Action Integration', () => {
     // Verify setSelection was called to select the line
     expect(mockEditor.setSelection).toHaveBeenCalled();
     expect(screen.getByTestId('inline-action-bubble')).toBeDefined();
+  });
+
+  it('shows contextual actions on a selection without stealing focus and dismisses on clearing', () => {
+    render(<EditorPane />);
+    const { mockEditor, selectionListeners } = setupMockEditor();
+    act(() => capturedOnMount!(mockEditor, monaco));
+    act(() => selectionListeners[0]());
+    const input = screen.getByTestId('inline-action-input');
+    expect(document.activeElement).not.toBe(input);
+    mockEditor.getSelection.mockReturnValueOnce({ isEmpty: () => true } as any);
+    act(() => selectionListeners[0]());
+    expect(screen.queryByTestId('inline-action-bubble')).toBeNull();
+  });
+  it('saves the captured model contents and keeps further edits dirty', async () => {
+    const path = 'src/auth/service.ts';
+    const model = monaco.editor.createModel('initial', 'typescript', monaco.Uri.parse(path));
+    const { mockEditor } = setupMockEditor();
+    mockEditor.getModel.mockReturnValue(model as any);
+    useEditorStore
+      .getState()
+      .setFileStatus(path, { state: 'ready', savedContent: 'initial', dirty: true });
+    let finish!: () => void;
+    mockSaveFileContent.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    render(<EditorPane />);
+    act(() => capturedOnMount!(mockEditor, monaco));
+    let save!: Promise<boolean>;
+    act(() => {
+      save = useEditorStore.getState().saveFile!(path);
+    });
+    expect(useEditorStore.getState().files[path].saving).toBe(true);
+    expect(mockSaveFileContent).toHaveBeenCalledWith(path, 'initial');
+    model.setValue('newer edit');
+    await act(async () => {
+      finish();
+      expect(await save).toBe(true);
+    });
+    expect(useEditorStore.getState().files[path]).toMatchObject({
+      dirty: true,
+      saving: false,
+      savedContent: 'initial',
+    });
+    mockSaveFileContent.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => {
+      expect(await useEditorStore.getState().saveFile!(path)).toBe(false);
+    });
+    expect(useEditorStore.getState().files[path].dirty).toBe(true);
   });
 
   it('calls onTriggerCodeAction callback when preset action pill is clicked in bubble', () => {

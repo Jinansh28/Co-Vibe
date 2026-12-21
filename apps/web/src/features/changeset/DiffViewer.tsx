@@ -7,6 +7,7 @@ import { fetchRuntime } from '../../lib/runtimeConfig.js';
 import { apiUrl } from '../../lib/apiConfig.js';
 
 export interface DiffViewerProps {
+  readOnly?: boolean;
   changeSetId: string;
   originalContent: string;
   modifiedContent: string;
@@ -76,6 +77,7 @@ export function deriveDiffHunkLabels(
 
 export const DiffViewer: React.FC<DiffViewerProps> = ({
   changeSetId,
+  readOnly = false,
   originalContent,
   modifiedContent,
   filePath,
@@ -140,6 +142,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   };
 
   const handleAccept = async () => {
+    if (readOnly) return;
     setErrorMsg(null);
     try {
       const res = await postChangeSetAction('accept', {
@@ -165,6 +168,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   };
 
   const handleReject = async () => {
+    if (readOnly) return;
     try {
       const res = await postChangeSetAction('reject', { method: 'POST' });
       if (res.ok) {
@@ -203,6 +207,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
         <div style={{ display: 'flex', gap: '8px' }}>
           <button
             onClick={handleReject}
+            disabled={readOnly}
             data-testid="reject-button"
             style={{
               padding: '6px 12px',
@@ -219,6 +224,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
           </button>
           <button
             onClick={handleAccept}
+            disabled={readOnly}
             data-testid="accept-button"
             style={{
               padding: '6px 12px',

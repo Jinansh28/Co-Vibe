@@ -106,6 +106,7 @@ export interface CodeSnippetAttachment {
 }
 
 export interface AgentPanelProps {
+  readOnly?: boolean;
   isOpen: boolean;
   workspaceId?: string | null;
   onClose?: () => void;
@@ -134,6 +135,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   onClearSnippet,
   initialPrompt,
   autoExecute = false,
+  readOnly = false,
   width,
   minWidth = DEFAULT_AGENT_MIN_WIDTH,
   maxWidth = DEFAULT_AGENT_MAX_WIDTH,
@@ -193,7 +195,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || readOnly) return;
     fetch(`${RUNTIME_URL}/api/v1/agent/info`)
       .then((res) => res.json())
       .then((data) => {
@@ -209,6 +211,10 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   const effectiveWsId = workspaceId || 'default-workspace';
 
   const fetchWorkspaceTasks = useCallback(async () => {
+    if (readOnly) {
+      setSavedTasks([]);
+      return;
+    }
     const localTasks = getLocalTaskHistory(effectiveWsId);
     try {
       if (workspaceId) {
@@ -234,7 +240,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
       // Ignore if offline / mock
     }
     setSavedTasks(localTasks);
-  }, [workspaceId, effectiveWsId, token]);
+  }, [workspaceId, effectiveWsId, token, readOnly]);
 
   useEffect(() => {
     if (isOpen) {
@@ -243,6 +249,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   }, [isOpen, fetchWorkspaceTasks]);
 
   const loadTaskDetails = async (taskId: string) => {
+    if (readOnly) return;
     setSelectedTaskId(taskId);
     let details: AgentTaskDetailsRecord | null = null;
 
@@ -341,7 +348,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   const executeTask = useCallback(
     async (textToSend: string, snippetToSend?: CodeSnippetAttachment | null) => {
       const text = textToSend.trim();
-      if (!text || isExecuting) return;
+      if (readOnly || !text || isExecuting) return;
 
       const attachmentToSend = localAttachment;
       const snippet = snippetToSend !== undefined ? snippetToSend : localSnippet;
@@ -581,6 +588,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
       }
     },
     [
+      readOnly,
       isExecuting,
       localAttachment,
       localSnippet,
@@ -599,19 +607,17 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
 
   // Trigger auto execution when initialPrompt and autoExecute are provided
   useEffect(() => {
-    if (autoExecute && initialPrompt && executedPromptRef.current !== initialPrompt) {
+    if (!readOnly && autoExecute && initialPrompt && executedPromptRef.current !== initialPrompt) {
       executedPromptRef.current = initialPrompt;
       executeTask(initialPrompt, attachedSnippet || localSnippet);
     }
-  }, [autoExecute, initialPrompt, attachedSnippet, localSnippet, executeTask]);
+  }, [autoExecute, initialPrompt, attachedSnippet, localSnippet, executeTask, readOnly]);
 
   const handleSend = async () => {
     const text = prompt.trim();
-    if (!text || isExecuting) return;
+    if (readOnly || !text || isExecuting) return;
     await executeTask(text, localSnippet);
   };
-
-  if (!isOpen) return null;
 
   const effectiveWidth = clampSize(width ?? internalWidth, minWidth, maxWidth);
   const handleResize = onResize ?? setInternalWidth;
@@ -619,6 +625,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
 
   return (
     <aside
+      hidden={!isOpen}
+      className="ws-agent"
       data-testid="agent-panel"
       style={{
         position: 'relative',
@@ -627,7 +635,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
         height: '100%',
         backgroundColor: 'var(--bg-panel-solid)',
         borderLeft: '1px solid var(--border-subtle)',
-        display: 'flex',
+        display: isOpen ? 'flex' : 'none',
         flexDirection: 'column',
         userSelect: 'none',
         zIndex: 10,
@@ -672,14 +680,16 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
               fontWeight: 600,
               padding: '1px 6px',
               borderRadius: 'var(--radius-xs)',
-              backgroundColor: isExecuting ? 'rgba(234, 179, 8, 0.15)' : 'var(--success-subtle)',
-              color: isExecuting ? 'rgb(234, 179, 8)' : 'var(--success)',
-              border: isExecuting
-                ? '1px solid rgba(234, 179, 8, 0.3)'
-                : '1px solid rgba(63, 185, 80, 0.3)',
+              backgroundColor:
+                isExecuting || readOnly ? 'rgba(234, 179, 8, 0.15)' : 'var(--success-subtle)',
+              color: isExecuting || readOnly ? 'rgb(234, 179, 8)' : 'var(--success)',
+              border:
+                isExecuting || readOnly
+                  ? '1px solid rgba(234, 179, 8, 0.3)'
+                  : '1px solid rgba(63, 185, 80, 0.3)',
             }}
           >
-            {isExecuting ? 'Running...' : 'Ready'}
+            {readOnly ? 'Read-only' : isExecuting ? 'Running...' : 'Ready'}
           </span>
         </div>
 
@@ -940,15 +950,19 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                 marginTop: '4px',
               }}
             >
-              {activeGoal
-                ? selectedTaskId
-                  ? `Task: ${activeGoal}`
-                  : 'Current Task'
-                : 'Idle — Ready for prompt'}
+              {readOnly
+                ? 'Edit access required'
+                : activeGoal
+                  ? selectedTaskId
+                    ? `Task: ${activeGoal}`
+                    : 'Current Task'
+                  : 'Idle — Ready for prompt'}
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-              {activeGoal ||
-                'Enter instructions below to have the agent analyze files, write code, or execute tests.'}
+              {readOnly
+                ? 'AI actions require workspace edit access.'
+                : activeGoal ||
+                  'Enter instructions below to have the agent analyze files, write code, or execute tests.'}
             </div>
             {selectedTaskDetails?.changeSet && (
               <button
@@ -986,7 +1000,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
           </div>
 
           {/* Agent Activity Stream */}
-          <ToolTimeline events={timelineEvents} onReviewDiff={onReviewDiff} />
+          {!readOnly && <ToolTimeline events={timelineEvents} onReviewDiff={onReviewDiff} />}
         </div>
       )}
 
@@ -1137,7 +1151,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            disabled={isExecuting}
+            disabled={readOnly || isExecuting}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -1145,9 +1159,11 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
               }
             }}
             placeholder={
-              isExecuting
-                ? 'Agent is working on current task...'
-                : 'Ask agent to generate, modify, or run tests...'
+              readOnly
+                ? 'Read-only workspace access'
+                : isExecuting
+                  ? 'Agent is working on current task...'
+                  : 'Ask agent to generate, modify, or run tests...'
             }
             rows={3}
             style={{
@@ -1168,7 +1184,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
             onClick={handleSend}
             title="Send prompt to agent"
             aria-label="Send prompt"
-            disabled={!prompt.trim() || isExecuting}
+            disabled={readOnly || !prompt.trim() || isExecuting}
             style={{
               position: 'absolute',
               bottom: '8px',

@@ -7,7 +7,20 @@ export interface CursorNavigationTarget {
   timestamp: number;
 }
 
+export interface FileStatus {
+  state: 'loading' | 'ready' | 'error';
+  dirty: boolean;
+  saving: boolean;
+  savedContent?: string;
+  error?: string;
+  syncError?: string;
+}
+
 interface EditorState {
+  files: Record<string, FileStatus>;
+  setFileStatus: (path: string, status: Partial<FileStatus>) => void;
+  saveFile: ((path: string) => Promise<boolean>) | null;
+  registerFileSaver: (saver: ((path: string) => Promise<boolean>) | null) => void;
   openFiles: string[];
   activeFilePath: string | null;
   openFile: (filePath: string) => void;
@@ -25,6 +38,19 @@ interface EditorState {
 }
 
 export const useEditorStore = create<EditorState>((set) => ({
+  files: {},
+  setFileStatus: (path, status) =>
+    set((state) => ({
+      files: {
+        ...state.files,
+        [path]: {
+          ...(state.files[path] ?? { state: 'loading' as const, dirty: false, saving: false }),
+          ...status,
+        },
+      },
+    })),
+  saveFile: null,
+  registerFileSaver: (saver) => set({ saveFile: saver }),
   openFiles: [],
   activeFilePath: null,
   openFile: (filePath) =>
@@ -46,6 +72,9 @@ export const useEditorStore = create<EditorState>((set) => ({
       return {
         openFiles: newOpenFiles,
         activeFilePath: newActiveFilePath,
+        files: Object.fromEntries(
+          Object.entries(state.files).filter(([path]) => path !== filePath)
+        ),
       };
     }),
   setActiveFile: (filePath) => set({ activeFilePath: filePath }),
