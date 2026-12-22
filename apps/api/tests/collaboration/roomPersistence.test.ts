@@ -5,7 +5,8 @@ import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
 import { ROOM_SAVE_STATUS_MESSAGE } from '@co-vibe/protocol';
 import { WorkspaceRoom } from '../../src/durable-objects/WorkspaceRoom.js';
-import { WORKSPACE_ROLE_HEADER } from '../../src/routes/workspaceWs.js';
+import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../../src/routes/workspaceWs.js';
+import { inMemoryProjectService } from '../../src/services/projectService.js';
 import { installWorkerSockets } from '../helpers/supabaseStub.js';
 
 /**
@@ -21,8 +22,19 @@ describe('Room document persistence (BUG-029)', () => {
   let stored: Map<string, Uint8Array>;
   let put: ReturnType<typeof vi.fn>;
   let log: ReturnType<typeof vi.spyOn>;
+  let workspaceId: string;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    inMemoryProjectService.reset();
+    const { project } = await inMemoryProjectService.createProject('editor', 'editor@test.dev', {
+      name: 'Fixture',
+    });
+    await inMemoryProjectService.addMember(project.id, 'viewer', 'viewer@test.dev', 'viewer');
+    const created = await inMemoryProjectService.createWorkspace(project.id, 'editor', {
+      name: 'Fixture',
+    });
+    if (created.status !== 'ok') throw new Error('Failed to seed workspace');
+    workspaceId = created.workspace.id;
     sockets = installWorkerSockets();
     stored = new Map();
     log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -43,16 +55,25 @@ describe('Room document persistence (BUG-029)', () => {
       {
         id: { toString: () => 'fixture-room' },
         blockConcurrencyWhile: async (fn: () => Promise<void>) => fn(),
-        storage: { get: async (key: string) => stored.get(key), put },
+        storage: {
+          get: async (key: string) => stored.get(key),
+          put,
+          getAlarm: async () => null,
+          setAlarm: async () => {},
+        },
         acceptWebSocket: (socket: WebSocket) => accepted.push(socket),
         getWebSockets: () => accepted,
       } as unknown as DurableObjectState,
       {}
     );
-    const join = async (role = 'editor') => {
+    const join = async (userId = 'editor') => {
       const res = await room.fetch(
         new Request('https://room.test/room', {
-          headers: { Upgrade: 'websocket', [WORKSPACE_ROLE_HEADER]: role },
+          headers: {
+            Upgrade: 'websocket',
+            [ROOM_USER_HEADER]: userId,
+            [ROOM_WORKSPACE_HEADER]: workspaceId,
+          },
         })
       );
       expect(res.status).toBe(101);
@@ -165,7 +186,7 @@ describe('Room document persistence (BUG-029)', () => {
     expect(statuses(await join())).toEqual([]);
   });
 
-  it('does not let an older save hide a newer failure', async () => {
+  it('never overlaps saves, so the last status describes the newest document', async () => {
     let finishFirst!: () => void;
     put
       .mockImplementationOnce(() => new Promise<void>((resolve) => (finishFirst = resolve)))
@@ -173,9 +194,13 @@ describe('Room document persistence (BUG-029)', () => {
     const { room, join } = createRoom();
     const editor = await join();
     const first = send(room, editor, Y.encodeStateAsUpdate(documentOf(100)));
-    await send(room, editor, Y.encodeStateAsUpdate(documentOf(200)));
+    await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    const second = send(room, editor, Y.encodeStateAsUpdate(documentOf(200)));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(put).toHaveBeenCalledTimes(1);
     finishFirst();
-    await first;
+    await Promise.all([first, second]);
+    expect(put).toHaveBeenCalledTimes(2);
     expect(statuses(editor)).toEqual([NOT_SAVED]);
   });
 

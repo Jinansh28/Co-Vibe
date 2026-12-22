@@ -2978,6 +2978,8 @@ The signed runtime credential includes the pairing account, runtime identity and
 
 The Worker closes a runtime WebSocket with 1008 when access is revoked, which the daemon treats as final, and with 1013 when authorization is unavailable, which the daemon retries. Workspace UUIDs are lowercased before they are used as a room, grant or runtime key. A room reports failed document saves to its clients with message type 64 (`ROOM_SAVE_STATUS_MESSAGE`).
 
+A collaboration room closes with 4403 when current membership does not permit the operation. The client reads its role again before it reconnects. The room closes with 1013 when membership cannot be read or the room is overloaded, and the client reconnects by itself. See ADR-015 in [architecture.md](architecture.md).
+
 **RT-002 — Docker lifecycle**  
 P0, L. Start/stop/recreate.
 

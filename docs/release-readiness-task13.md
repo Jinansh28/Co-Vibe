@@ -90,3 +90,7 @@ On Windows, this run selected `DOCKER_HOST=npipe:////./pipe/dockerDesktopLinuxEn
 ## 8. Addendum — TASK-063, 2026-12-23
 
 BUG-027 (outages reported as denials) and BUG-028 (workspace ID spelling) are fixed locally. BUG-029 (room documents above the hosted storage limit) now warns collaborators but remains open. None has been verified on a deployed Worker. The blockers in section 6 are unchanged and the recommendation remains **NO-GO**.
+
+## 9. Addendum — TASK-064, 2026-12-23
+
+BUG-026 is implemented. The unchanged hosted regression passes against the hosted development Supabase project with a local Worker. Against a local stand-in it also passes, and fails on the previous commit. No deployed Worker has been tested, and authorization overhead has not been measured in staging. BUG-026 therefore remains a blocker and the recommendation remains **NO-GO**.

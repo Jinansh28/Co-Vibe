@@ -6,7 +6,7 @@ import type {
   CreateWorkspaceInput,
   ProjectMemberRole,
 } from '@co-vibe/protocol';
-import { canonicalWorkspaceId, isValidUuid } from '@co-vibe/protocol';
+import { canonicalWorkspaceId, isValidUuid, ProjectMemberRoleSchema } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import { assertQueryAvailable, ServiceUnavailableError } from './serviceErrors.js';
 
@@ -84,6 +84,15 @@ export interface IProjectService {
     workspaceId: string,
     authUserId: string
   ): Promise<WorkspaceMembershipResult>;
+  /**
+   * Current roles of the given auth users in one workspace, from a single database snapshot.
+   * Users without access are absent. Throws when membership cannot be read.
+   */
+  getWorkspaceRoles(
+    workspaceId: string,
+    authUserIds: string[],
+    signal?: AbortSignal
+  ): Promise<Map<string, ProjectMemberRole>>;
   updateWorkspaceBranch(workspaceId: string, branchName: string): Promise<void>;
   addMember(
     projectId: string,
@@ -697,6 +706,47 @@ export class SupabaseProjectService implements IProjectService {
     };
   }
 
+  public async getWorkspaceRoles(
+    requestedId: string,
+    authUserIds: string[],
+    signal?: AbortSignal
+  ): Promise<Map<string, ProjectMemberRole>> {
+    const roles = new Map<string, ProjectMemberRole>();
+    const workspaceId = canonicalWorkspaceId(requestedId);
+    if (!workspaceId || authUserIds.length === 0) return roles;
+
+    let query = this.client
+      .from('project_members')
+      .select('role, users!inner(auth_user_id), projects!inner(workspaces!inner(id))')
+      .eq('projects.workspaces.id', workspaceId)
+      .in('users.auth_user_id', authUserIds)
+      // The room has its own deadline. The client's retries would outlast it.
+      .retry(false);
+    if (signal) query = query.abortSignal(signal);
+    const { data, error } = await query;
+
+    if (isTableMissingError(error)) {
+      for (const userId of authUserIds) {
+        const member = await this.fallbackMembership(workspaceId, userId);
+        if (member.status === 'ok') roles.set(userId, member.role);
+      }
+      return roles;
+    }
+    assertQueryAvailable('read workspace roles', error);
+
+    // Check each row again, so a filter that did not apply can only deny access.
+    const one = (value: any) => (Array.isArray(value) ? value[0] : value);
+    for (const row of (data ?? []) as any[]) {
+      const userId = one(row.users)?.auth_user_id;
+      const role = ProjectMemberRoleSchema.safeParse(row.role);
+      const inWorkspace = [one(row.projects)?.workspaces]
+        .flat()
+        .some((workspace) => canonicalWorkspaceId(workspace?.id) === workspaceId);
+      if (role.success && inWorkspace && authUserIds.includes(userId)) roles.set(userId, role.data);
+    }
+    return roles;
+  }
+
   public async updateWorkspaceBranch(requestedId: string, branchName: string): Promise<void> {
     const workspaceId = canonicalWorkspaceId(requestedId);
     if (!workspaceId) {
@@ -1097,6 +1147,18 @@ export class InMemoryProjectService implements IProjectService {
       workspaceId,
       role: member.role,
     };
+  }
+
+  public async getWorkspaceRoles(
+    workspaceId: string,
+    authUserIds: string[]
+  ): Promise<Map<string, ProjectMemberRole>> {
+    const roles = new Map<string, ProjectMemberRole>();
+    for (const userId of authUserIds) {
+      const member = await this.checkWorkspaceMembership(workspaceId, userId);
+      if (member.status === 'ok') roles.set(userId, member.role);
+    }
+    return roles;
   }
 
   public async updateWorkspaceBranch(workspaceId: string, branchName: string): Promise<void> {

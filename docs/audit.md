@@ -955,17 +955,17 @@ The previously open global dashboard cache finding is fixed locally. Authenticat
 
 This entry supersedes earlier tables where they differ. Full Task 13 evidence is in the [release-readiness report](release-readiness-task13.md).
 
-| Area                              | Current finding                                                                                                                           | Tracking |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| Shared-browser project cache      | Fixed. Passed with two hosted identities                                                                                                  | BUG-024  |
-| Runtime grant after downgrade     | Fixed. Passed against hosted Auth and PostgreSQL                                                                                          | BUG-025  |
-| Open room after downgrade         | **Open, release blocker.** Also affects removed members, who can still read and write                                                     | BUG-026  |
-| Outage reported as denial         | Fixed locally by TASK-063. A database error could end a valid pairing or look like an empty list                                          | BUG-027  |
-| Workspace ID spelling             | Fixed locally by TASK-063. One UUID in two letter cases opened two documents                                                              | BUG-028  |
-| Large room documents              | **Open.** Collaborators are now warned. The storage limit itself remains                                                                  | BUG-029  |
-| Worker to runtime RPC             | **Open, release blocker.** The socket belongs to the request that opened it. Later requests fail and the bridge then drops the connection | TASK-061 |
-| Review outcomes and agent control | **Open, release blocker.** Scope now covers replay, base revisions, approval and cancellation                                             | TASK-062 |
-| Production dependencies           | **Open, release blocker.** Zero critical and one high (Zod)                                                                               | Task 13  |
-| Dedicated staging                 | **Missing, release blocker**                                                                                                              | TASK-059 |
+| Area                              | Current finding                                                                                                                                  | Tracking |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| Shared-browser project cache      | Fixed. Passed with two hosted identities                                                                                                         | BUG-024  |
+| Runtime grant after downgrade     | Fixed. Passed against hosted Auth and PostgreSQL                                                                                                 | BUG-025  |
+| Open room after downgrade         | **Open, release blocker.** Implemented by TASK-064. The hosted regression passes. Staging latency and deployed Worker acceptance are outstanding | BUG-026  |
+| Outage reported as denial         | Fixed locally by TASK-063. A database error could end a valid pairing or look like an empty list                                                 | BUG-027  |
+| Workspace ID spelling             | Fixed locally by TASK-063. One UUID in two letter cases opened two documents                                                                     | BUG-028  |
+| Large room documents              | **Open.** Collaborators are now warned. The storage limit itself remains                                                                         | BUG-029  |
+| Worker to runtime RPC             | **Open, release blocker.** The socket belongs to the request that opened it. Later requests fail and the bridge then drops the connection        | TASK-061 |
+| Review outcomes and agent control | **Open, release blocker.** Scope now covers replay, base revisions, approval and cancellation                                                    | TASK-062 |
+| Production dependencies           | **Open, release blocker.** Zero critical and one high (Zod)                                                                                      | Task 13  |
+| Dedicated staging                 | **Missing, release blocker**                                                                                                                     | TASK-059 |
 
 The local audit used the real Worker code in `wrangler dev` with a stub database and synthetic users. It is not hosted evidence. The release decision remains **NO-GO**.

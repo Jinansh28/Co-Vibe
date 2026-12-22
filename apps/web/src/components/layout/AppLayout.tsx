@@ -197,6 +197,11 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     }
     previousConnection.current = collaboration.state;
   }, [collaboration.state, access.state, access.retry]);
+  const { accessDenied } = collaboration;
+  useEffect(() => {
+    // The room enforces the current role. Reading it again switches this view to match.
+    if (accessDenied) access.retry();
+  }, [accessDenied, access.retry]);
   const shownCollaboration =
     access.state === 'checking'
       ? { ...emptyCollaboration, state: 'connecting' as const }

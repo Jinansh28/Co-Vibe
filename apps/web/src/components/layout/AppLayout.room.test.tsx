@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import React, { useEffect } from 'react';
 import { NotificationProvider } from '../../context/NotificationContext.js';
 import {
@@ -11,7 +11,12 @@ import { AppLayout } from './AppLayout.js';
 
 const editor = vi.hoisted(() => ({
   mounts: 0,
-  props: {} as { workspaceId?: string; onPresence?: (snapshot: unknown) => void },
+  props: {} as {
+    workspaceId?: string;
+    readOnly?: boolean;
+    roomAllowed?: boolean;
+    onPresence?: (snapshot: unknown) => void;
+  },
 }));
 vi.mock('./EditorPane.js', () => ({
   EditorPane: (props: typeof editor.props) => {
@@ -21,7 +26,10 @@ vi.mock('./EditorPane.js', () => ({
   },
 }));
 vi.mock('../../features/auth/useAuth.js', () => ({
-  useAuth: () => ({ user: { id: 'user-1', email: 'dev@example.com' } }),
+  useAuth: () => ({
+    user: { id: 'user-1', email: 'dev@example.com' },
+    session: { access_token: 'fixture-token' },
+  }),
 }));
 
 const id = 'abcdef01-1111-4111-8111-abcdefabcdef';
@@ -53,6 +61,39 @@ describe('workspace room in the IDE shell', () => {
     // Malformed IDs are passed on unchanged, for the server to reject.
     view.rerender(shell(id.toUpperCase() + '0'));
     expect(editor.props.workspaceId).toBe(id.toUpperCase() + '0');
+  });
+
+  it.each([
+    ['viewer', { readOnly: true, roomAllowed: true }],
+    [undefined, { readOnly: true, roomAllowed: false }],
+  ])('reads the role again when the room denies access (now %s)', async (next, expected) => {
+    const projectId = '22222222-2222-4222-8222-222222222222';
+    let role: string | undefined = 'editor';
+    let reads = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (!String(input).endsWith('/projects/' + projectId))
+          return Response.json({ ok: true, files: [], tasks: [] });
+        reads++;
+        return role
+          ? Response.json({ project: { id: projectId }, workspaces: [{ id }], role })
+          : Response.json({ error: 'Forbidden' }, { status: 403 });
+      })
+    );
+    render(
+      <NotificationProvider>
+        <AppLayout projectId={projectId} workspaceId={id} />
+      </NotificationProvider>
+    );
+    await waitFor(() => expect(editor.props).toMatchObject({ readOnly: false, roomAllowed: true }));
+    const before = reads;
+    role = next;
+    act(() =>
+      editor.props.onPresence!({ ...emptyCollaboration, state: 'failed', accessDenied: true })
+    );
+    await waitFor(() => expect(editor.props).toMatchObject(expected));
+    expect(reads).toBe(before + 1);
   });
 
   it('keeps one warning on screen until the room saves again', () => {

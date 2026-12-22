@@ -330,7 +330,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-023** | Opening a project could create a workspace after an unsuccessful list request                                                               | S1       | Frontend / Projects                        | **FIXED** | 2026-12-16 | None                                                                  |
 | **BUG-024** | Dashboard project cache carries data across accounts on a shared browser                                                                    | S1       | Frontend / Privacy                         | **FIXED** | 2026-12-22 | Task 12, Task 13                                                      |
 | **BUG-025** | Previously paired runtime grant retained access after a membership downgrade                                                                | S1       | API Worker / Runtime / AuthZ               | **FIXED** | 2026-12-22 | Task 13                                                               |
-| **BUG-026** | An already-open collaboration socket retains its former editing role, or access after removal                                               | S1       | API Worker / Collaboration / AuthZ         | **OPEN**  | 2026-12-22 | Release blocker                                                       |
+| **BUG-026** | An already-open collaboration socket retains its former editing role, or access after removal                                               | S1       | API Worker / Collaboration / AuthZ         | **OPEN**  | 2026-12-22 | TASK-064. Staging checks due                                          |
 | **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED** | 2026-12-23 | TASK-063                                                              |
 | **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED** | 2026-12-23 | TASK-063                                                              |
 | **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **OPEN**  | 2026-12-23 | TASK-063                                                              |
@@ -997,7 +997,7 @@ The mandatory same-browser acceptance also passed using actual hosted Supabase A
 
 ## BUG-026 — An already-open collaboration socket retains its former editing role
 
-**Status:** Open, release blocker.
+**Status:** Open, release blocker. Implemented by TASK-064. The hosted regression passes. Staging latency and deployed Worker acceptance are outstanding.
 
 **Severity:** S1 (High)
 
@@ -1007,7 +1007,13 @@ A real hosted editor account joined a workspace and delivered a synthetic Yjs up
 
 The new `hosted room denies document writes from a connection opened before role downgrade` regression reproduces this on real hosted Auth and the local Durable Object. No production records were used. A coordinated active-session revocation design is required to enforce changes for senders and recipients while preserving the approved collaboration latency. Production release remains blocked.
 
-**Release-blocker audit, 2026-12-23.** The defect is wider than first recorded. A local `wrangler dev` reproduction with synthetic users showed that a downgraded editor's write reached the owner, was persisted and triggered no membership query. A member who had been removed entirely could still write and still received the owner's later edits. No API changes or removes a role, so a notification sent from an API route cannot be the only remedy. A design was proposed on 2026-12-23. Implementation has not started.
+**Release-blocker audit, 2026-12-23.** The defect is wider than first recorded. A local `wrangler dev` reproduction with synthetic users showed that a downgraded editor's write reached the owner, was persisted and triggered no membership query. A member who had been removed entirely could still write and still received the owner's later edits. No API changes or removes a role, so a notification sent from an API route cannot be the only remedy. A design was proposed on 2026-12-23 and approved.
+
+**Implementation, TASK-064, 2026-12-23.** Sockets now store the verified user and workspace, never a role. The room checks current membership in the database for every batch of writes, document requests and joins, in a query that starts after the batch arrived. Denied writes are not applied, saved or sent. Removed members and stale editors are closed with 4403. An unavailable database closes only the waiting sockets, with the retryable code 1013. The ordering rule is in [ADR-015](architecture.md).
+
+The unchanged hosted regression fails on commit `6997de0` and passes on this change when both run against a local Worker, a Supabase stand-in and real PostgreSQL.
+
+**Hosted acceptance, 2026-12-23.** The same unchanged test passed against the hosted development Supabase project with a local Worker. The editor's first write arrived, and its write after the downgrade did not. The fixture accounts and project were confirmed deleted. Close this bug only after authorization overhead is measured below 300 ms p95 in dedicated staging and the acceptance tests pass on a deployed Worker.
 
 ## BUG-027 — Database and authentication outages are reported as access denials, missing records or empty lists
 

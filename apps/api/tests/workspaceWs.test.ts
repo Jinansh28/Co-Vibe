@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { sign } from 'hono/jwt';
 import app from '../src/index.js';
 import { inMemoryProjectService } from '../src/services/projectService.js';
-import { WORKSPACE_ROLE_HEADER } from '../src/routes/workspaceWs.js';
+import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../src/routes/workspaceWs.js';
 
 const SECRET = 'dev-secret-key-change-in-prod';
 
@@ -111,17 +111,18 @@ describe('Workspace WebSocket Route Auth & RBAC (/api/v1/workspaces/:id/room)', 
     expect(mockDo.idFromName).toHaveBeenCalledWith(workspaceId);
     expect(stubFetch).toHaveBeenCalledTimes(1);
     const ownerRequest = stubFetch.mock.calls[0][0];
-    expect(ownerRequest.headers.get(WORKSPACE_ROLE_HEADER)).toBe('owner');
+    expect(ownerRequest.headers.get(ROOM_USER_HEADER)).toBe(memberSub);
+    expect(ownerRequest.headers.get(ROOM_WORKSPACE_HEADER)).toBe(workspaceId);
     expect(new URL(ownerRequest.url).search).toBe('');
 
     const viewer = await app.request(
       `/api/v1/workspaces/${workspaceId}/room?token=${viewerToken}`,
-      { headers: { Upgrade: 'websocket', [WORKSPACE_ROLE_HEADER]: 'owner' } },
+      { headers: { Upgrade: 'websocket', [ROOM_USER_HEADER]: memberSub } },
       { WORKSPACE_ROOM: mockDo } as any
     );
     expect(viewer.status).toBe(200);
     const viewerRequest = stubFetch.mock.calls[1][0];
-    expect(viewerRequest.headers.get(WORKSPACE_ROLE_HEADER)).toBe('viewer');
+    expect(viewerRequest.headers.get(ROOM_USER_HEADER)).toBe('viewer');
   });
 
   it('verifies user identity via Supabase /auth/v1/user introspection and enforces membership', async () => {

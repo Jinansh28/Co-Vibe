@@ -44,7 +44,7 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          BUG-026 active-room revocation after TASK-063 is reviewed, then TASK-061 live Worker RPC, then TASK-062 durable outcomes, approval and cancellation, then the remaining TASK-059 staged release checks. The Zod remediation and staging prerequisites can proceed in parallel.
+Next Task:          TASK-061 live Worker RPC, then TASK-062 durable outcomes, approval and cancellation, then the remaining TASK-059 staged release checks. The Zod remediation and staging prerequisites can proceed in parallel.
 Blocked Tasks:      - `pnpm db:migrate` (`DATABASE_URL`/`POSTGRES_URL` unset), Cloudflare Worker/Pages deploy (`wrangler whoami` unauthenticated), `pnpm verify:staging` (`STAGING_API_URL`/`STAGING_*`/`RUNTIME_URL` unset), and live Playwright E2E (`E2E_BASE_URL`/`E2E_USER_EMAIL`/`E2E_USER_PASSWORD` unset).
                     - TASK-061 live RPC for Git and change sets uses a WebSocket opened by a separate Worker request. Local Wrangler reproduced the cross-request I/O restriction and a 503.
 Known Risks:        - Long-lived 24h DO memory soak (`SOAK_DURATION_MS=86400000`) remains to be executed on staging Worker environment (local 60s soak `60159ms`/`894` cycles/`45849` persistedBytes/`70.88MB` peakHeapDelta and simulated-network CRDT bench `CRDT_NETWORK_DELAY_MS=50 CRDT_JITTER_MS=20` `p95=195.3ms` pass).
@@ -2707,6 +2707,14 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Done:** outages return 503 and keep runtime pairings, one canonical workspace ID, and visible room save failures. Root causes and evidence are in [bugs.md](bugs.md).
 - **Validation:** 629 tests in 91 files, typecheck, lint and build passed. Results are in [testing.md](testing.md).
 - **Not done:** BUG-029 stays open because rooms above the hosted value limit still cannot be saved. Choosing a storage format needs approval. Nothing was verified on a deployed Worker.
+
+### TASK-064 — Fresh authorization for open collaboration rooms (Priority P0)
+
+- **Status:** IMPLEMENTED, HOSTED REGRESSION PASSED, APPROVED FOR COMMIT, AWAITING STAGING (2026-12-23)
+- **Depends on:** TASK-063. Tracks BUG-026 ("Task 14"). The approved design is ADR-015 in [architecture.md](architecture.md).
+- **Done:** `roomAuthorization.ts` (queue and membership checks), `WorkspaceRoom.ts` (enforcement), `workspaceWs.ts` (verified identity headers), `projectService.ts` (`getWorkspaceRoles`). The web client reads its role again after close code 4403. No migration or UI redesign.
+- **Validation:** 665 tests in 92 files, two-Worker acceptance, the browser presence spec, typecheck, lint and build passed. Results and measurements are in [testing.md](testing.md).
+- **Not done:** p95 overhead below 300 ms in dedicated staging, and acceptance on a deployed Worker. BUG-026 stays open until both pass.
 
 ### Engineering audit follow-up — 2026-12-16
 
