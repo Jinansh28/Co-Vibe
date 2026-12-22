@@ -1,0 +1,6 @@
+/**
+ * Room-to-client message reporting whether the shared document is stored on the server.
+ * The payload is one varuint: 1 when saved, 0 when the latest save failed. y-protocols uses
+ * types 0 to 3. Clients that do not know this type ignore it, and the room never relays it.
+ */
+export const ROOM_SAVE_STATUS_MESSAGE = 64;

@@ -8,3 +8,8 @@ allowBuilds:
   sharp: true
   ssh2: true
   workerd: true
+
+overrides:
+  cross-spawn: 7.1.1
+  "@grpc/grpc-js": 1.14.5
+  dompurify: 3.5.0

@@ -97,11 +97,16 @@ describe('Database Initial Migration (TASK-006)', () => {
       };
     });
 
-    it('loads all migration files (001 through 008) in order', () => {
+    it('loads all migration files (001 through 009) in order', () => {
       const files = loadMigrationFiles(migrationsDir);
-      expect(files.length).toBeGreaterThanOrEqual(8);
+      expect(files.length).toBeGreaterThanOrEqual(9);
       expect(files[0]?.name).toBe('001_initial_schema.sql');
       expect(files.some((f) => f.name === '008_github_oauth_tokens.sql')).toBe(true);
+      const security = files.find((f) => f.name === '009_enable_row_level_security.sql');
+      expect(security?.sql).toContain('ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY');
+      expect(security?.sql).toContain(
+        'ALTER TABLE public.github_oauth_tokens ENABLE ROW LEVEL SECURITY'
+      );
     });
 
     it('executes unapplied migrations and records them via parameterized insert', async () => {
@@ -110,6 +115,7 @@ describe('Database Initial Migration (TASK-006)', () => {
       expect(result.applied).toContain('001_initial_schema.sql');
       expect(result.applied).toContain('002_workspaces_repos.sql');
       expect(result.applied).toContain('008_github_oauth_tokens.sql');
+      expect(result.applied).toContain('009_enable_row_level_security.sql');
       expect(result.skipped).toHaveLength(0);
 
       const insertQuery = executedQueries.find((q) =>

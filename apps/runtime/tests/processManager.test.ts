@@ -387,7 +387,7 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     try {
       const pingPromise = dockerManager.getDockerInstance().ping();
       const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('timeout')), 1500)
+        setTimeout(() => reject(new Error('timeout')), 5000)
       );
       await Promise.race([pingPromise, timeoutPromise]);
 
@@ -415,7 +415,7 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
       });
       await dockerManager.startContainer(containerId);
     }
-  });
+  }, 30000);
 
   afterAll(async () => {
     if (containerId && isDockerAvailable) {
@@ -428,9 +428,11 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     }
   });
 
-  it('TEST-RUN-001: executes command and captures separate stdout and stderr chunks', async () => {
+  it('TEST-RUN-001: executes command and captures separate stdout and stderr chunks', async ({
+    skip,
+  }) => {
     if (!isDockerAvailable || !containerId) {
-      console.warn('Docker daemon not reachable; skipping live container integration test.');
+      skip();
       return;
     }
 
@@ -454,9 +456,11 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     expect(stderrChunks.join('')).toContain('stderr_msg\n');
   });
 
-  it('TEST-RUN-002 (RT-04): execution timeout & forced SIGKILL cleanup triggers within < 1500ms and kills process tree', async () => {
+  it('TEST-RUN-002 (RT-04): execution timeout & forced SIGKILL cleanup triggers within < 1500ms and kills process tree', async ({
+    skip,
+  }) => {
     if (!isDockerAvailable || !containerId) {
-      console.warn('Docker daemon not reachable; skipping live container integration test.');
+      skip();
       return;
     }
 

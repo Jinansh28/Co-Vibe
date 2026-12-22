@@ -1,5 +1,10 @@
 import { Hono, type Context } from 'hono';
-import { GitBranchBodySchema, GitCloneBodySchema, GitCommitBodySchema } from '@co-vibe/protocol';
+import {
+  GitBranchBodySchema,
+  GitCloneBodySchema,
+  GitCommitBodySchema,
+  normalizeWorkspaceId,
+} from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import { getProjectService } from '../services/projectService.js';
 import { getGithubTokenService } from '../services/githubTokenService.js';
@@ -73,7 +78,7 @@ function handleGitRpcError(c: Context<Env>, err: unknown): Response {
 }
 
 gitRoutes.get('/:workspaceId/status', async (c) => {
-  const workspaceId = c.req.param('workspaceId');
+  const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, false);
   if (authError) return authError;
 
@@ -86,7 +91,7 @@ gitRoutes.get('/:workspaceId/status', async (c) => {
 });
 
 gitRoutes.get('/:workspaceId/diff', async (c) => {
-  const workspaceId = c.req.param('workspaceId');
+  const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, false);
   if (authError) return authError;
 
@@ -100,7 +105,7 @@ gitRoutes.get('/:workspaceId/diff', async (c) => {
 });
 
 gitRoutes.post('/:workspaceId/branch', async (c) => {
-  const workspaceId = c.req.param('workspaceId');
+  const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, true);
   if (authError) return authError;
 
@@ -139,7 +144,7 @@ gitRoutes.post('/:workspaceId/branch', async (c) => {
 });
 
 gitRoutes.post('/:workspaceId/commit', async (c) => {
-  const workspaceId = c.req.param('workspaceId');
+  const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, true);
   if (authError) return authError;
 
@@ -183,7 +188,7 @@ gitRoutes.post('/:workspaceId/commit', async (c) => {
 });
 
 gitRoutes.post('/:workspaceId/clone', async (c) => {
-  const workspaceId = c.req.param('workspaceId');
+  const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, true);
   if (authError) return authError;
 

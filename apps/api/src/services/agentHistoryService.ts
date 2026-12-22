@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Env } from '../middleware/auth.js';
+import { assertQueryAvailable } from './serviceErrors.js';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -94,6 +95,14 @@ export interface IAgentHistoryService {
 // Supabase PostgreSQL Service
 // ---------------------------------------------------------------------------
 
+/** A failed detail query must not look like a task without runs or changes. Missing tables stay empty. */
+function assertDetailAvailable(
+  operation: string,
+  error: Parameters<typeof assertQueryAvailable>[1]
+): void {
+  if (!isTableMissingError(error)) assertQueryAvailable(operation, error);
+}
+
 export class SupabaseAgentHistoryService implements IAgentHistoryService {
   private fallback: InMemoryAgentHistoryService = inMemoryAgentHistoryService;
 
@@ -113,7 +122,8 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
     if (isTableMissingError(error)) {
       return this.fallback.getTaskWorkspaceId(taskId);
     }
-    if (error || !task) {
+    assertQueryAvailable('find agent task', error);
+    if (!task) {
       return null;
     }
     return task.workspace_id ?? null;
@@ -129,7 +139,8 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
     if (isTableMissingError(error)) {
       return this.fallback.getChangeSetById(changeSetId);
     }
-    if (error || !cs) {
+    assertQueryAvailable('find change set', error);
+    if (!cs) {
       return null;
     }
 
@@ -186,17 +197,20 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
     if (isTableMissingError(error)) {
       return this.fallback.listWorkspaceTasks(workspaceId);
     }
-    if (error || !tasks || tasks.length === 0) return [];
+    assertQueryAvailable('list agent tasks', error);
+    if (!tasks || tasks.length === 0) return [];
 
     const taskIds = tasks.map((t: any) => t.id);
-    const { data: runs } = await this.client
+    const { data: runs, error: runsErr } = await this.client
       .from('agent_runs')
       .select('id, task_id')
       .in('task_id', taskIds);
-    const { data: changeSets } = await this.client
+    assertDetailAvailable('list agent runs', runsErr);
+    const { data: changeSets, error: changesErr } = await this.client
       .from('change_sets')
       .select('id, task_id, patch, changed_files')
       .in('task_id', taskIds);
+    assertDetailAvailable('list change sets', changesErr);
 
     return tasks.map((t: any) => {
       const taskRuns = (runs || []).filter((r: any) => r.task_id === t.id);
@@ -236,27 +250,32 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       .maybeSingle();
 
     if (isTableMissingError(tErr)) return this.fallback.getTaskDetails(taskId);
-    if (tErr || !task) return null;
+    assertQueryAvailable('read agent task', tErr);
+    if (!task) return null;
 
-    const { data: runs } = await this.client
+    const { data: runs, error: runsErr } = await this.client
       .from('agent_runs')
       .select('*')
       .eq('task_id', taskId)
       .order('started_at');
+    assertDetailAvailable('list agent runs', runsErr);
     const runIds = (runs || []).map((r: any) => r.id);
-    const { data: toolCalls } = runIds.length
+    const { data: toolCalls, error: toolsErr } = runIds.length
       ? await this.client.from('tool_calls').select('*').in('run_id', runIds).order('started_at')
-      : { data: [] };
-    const { data: convos } = await this.client
+      : { data: [], error: null };
+    assertDetailAvailable('list tool calls', toolsErr);
+    const { data: convos, error: convosErr } = await this.client
       .from('ai_conversations')
       .select('*')
       .eq('task_id', taskId)
       .order('created_at');
-    const { data: changeSets } = await this.client
+    assertDetailAvailable('list agent conversations', convosErr);
+    const { data: changeSets, error: changesErr } = await this.client
       .from('change_sets')
       .select('*')
       .eq('task_id', taskId)
       .order('created_at', { ascending: false });
+    assertDetailAvailable('list change sets', changesErr);
 
     const latestCS = changeSets?.[0] || null;
     let parsedDiffData: any = undefined;

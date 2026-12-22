@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { sign } from 'hono/jwt';
 import app from '../src/index.js';
+import { inMemoryProjectService } from '../src/services/projectService.js';
 import {
   runtimeBridge,
   RuntimeOfflineError,
@@ -16,6 +17,7 @@ function runtimeClaims(overrides: Record<string, unknown> = {}) {
     iss: 'co-vibe-worker',
     aud: 'co-vibe-runtime-bridge',
     sub: 'rt-test',
+    userId: 'fixture-account',
     role: 'runtime',
     workspaceId: 'ws-test',
     iat,
@@ -27,8 +29,19 @@ function runtimeClaims(overrides: Record<string, unknown> = {}) {
 describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
   beforeEach(() => {
     runtimeBridge.reset();
+    vi.spyOn(inMemoryProjectService, 'checkWorkspaceMembership').mockImplementation(
+      async (workspaceId) => ({
+        status: 'ok',
+        role: 'owner',
+        projectId: 'fixture-project',
+        workspaceId,
+      })
+    );
   });
-  afterEach(() => runtimeBridge.reset());
+  afterEach(() => {
+    runtimeBridge.reset();
+    vi.restoreAllMocks();
+  });
 
   it('returns 401 Unauthorized when no token is provided', async () => {
     const res = await app.request('/ws/runtime');
@@ -156,6 +169,7 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
       { iss: 'supabase' },
       { aud: 'co-vibe-loopback' },
       { sub: '' },
+      { userId: undefined },
       { iat: undefined },
       { iat: iat + 60 },
       { exp: undefined },
@@ -314,6 +328,7 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
 
     class FakeWebSocket {
       accept() {}
+      close() {}
       send(msg: string) {
         sentMessages.push(msg);
       }
@@ -357,7 +372,7 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
 
       // Ping -> Pong
       for (const h of messageHandlers) {
-        h({ data: JSON.stringify({ type: 'ping', id: 'p-1' }) });
+        await h({ data: JSON.stringify({ type: 'ping', id: 'p-1' }) });
       }
       expect(sentMessages).toHaveLength(1);
       expect(JSON.parse(sentMessages[0])).toMatchObject({ type: 'pong', replyTo: 'p-1' });
@@ -374,11 +389,18 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
         })
       );
       for (const h of messageHandlers) {
-        h({ data: encoded });
+        await h({ data: encoded });
         h({ data: 'not-valid-json{' });
       }
       await expect(rpcPromise).resolves.toEqual({ branch: 'main' });
 
+      vi.mocked(inMemoryProjectService.checkWorkspaceMembership).mockResolvedValue({
+        status: 'forbidden',
+      });
+      for (const h of messageHandlers)
+        await h({ data: JSON.stringify({ type: 'ping', id: 'revoked' }) });
+      expect(runtimeBridge.hasConnection('ws-upgrade-1')).toBe(false);
+      expect((await app.request(`/ws/runtime?token=${token}`)).status).toBe(403);
       // Close event cleans up runtime registration
       for (const h of listeners.get('close') ?? []) {
         h({});

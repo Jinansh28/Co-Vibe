@@ -186,4 +186,33 @@ describe('ToolRegistry', () => {
       await fs.rm(tempWs, { recursive: true, force: true });
     }
   });
+  it('blocks environment files from model tools and redacts credentials in ordinary tool output', async () => {
+    vi.useRealTimers();
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'covibe-model-fs-'));
+    try {
+      await fs.writeFile(path.join(root, '.env'), 'FIXTURE_SECRET=hidden-fixture-value');
+      await fs.writeFile(
+        path.join(root, 'source.txt'),
+        'FIXTURE_API_KEY=known-fixture-value\npublic line'
+      );
+      const tools = createFilesystemTools(root);
+      const registry = new ToolRegistry();
+      registry.register(tools.readFileTool);
+      registry.register(tools.listDirTool);
+      registry.register(tools.writeFileTool);
+      expect(await registry.executeTool('read_file', { path: '.env' })).toContain(
+        'PROTECTED_WORKSPACE_FILE'
+      );
+      expect(await registry.executeTool('read_file', { path: 'source.txt' })).toBe(
+        'FIXTURE_API_KEY=[REDACTED_SECRET]\npublic line'
+      );
+      expect(await registry.executeTool('list_dir', { path: '.' })).not.toContain('.env');
+      expect(
+        await registry.executeTool('write_file', { path: '.env', content: 'changed' })
+      ).toContain('PROTECTED_WORKSPACE_FILE');
+      expect(await fs.readFile(path.join(root, '.env'), 'utf8')).toContain('hidden-fixture-value');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
 });

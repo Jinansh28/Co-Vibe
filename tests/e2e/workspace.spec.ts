@@ -40,17 +40,16 @@ async function pairRuntimeInBrowser(page: Page): Promise<void> {
   const statusBadge = page.getByTestId('runtime-status-badge');
   await expect(statusBadge).toBeVisible();
   await expect
-    .poll(() => statusBadge.getAttribute('data-status'), { timeout: 15_000 })
-    .toMatch(/^(paired|unpaired)$/);
-  if ((await statusBadge.getAttribute('data-status')) === 'unpaired') {
+    .poll(() => statusBadge.getAttribute('data-connection-state'), { timeout: 15_000 })
+    .toMatch(/^(connected|disconnected|lost|error)$/);
+  if ((await statusBadge.getAttribute('data-connection-state')) !== 'connected') {
     await statusBadge.click();
     await page.getByRole('button', { name: 'Connect Runtime', exact: true }).click();
   }
   await expect(
     statusBadge,
     'Enter the code shown in the browser into the local runtime terminal'
-  ).toHaveAttribute('data-status', 'paired', { timeout: 60_000 });
-  await expect(statusBadge).toContainText('Runtime Connected');
+  ).toHaveAttribute('data-connection-state', 'connected', { timeout: 60_000 });
   const dialog = page.getByTestId('runtime-connection-dialog');
   if (await dialog.isVisible())
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
@@ -64,10 +63,17 @@ test.describe('End-to-End Workspace Lifecycle (BUG-021)', () => {
     browser,
   }) => {
     test.setTimeout(240_000);
+    test.skip(
+      !['E2E_USER_EMAIL', 'E2E_USER_PASSWORD', 'E2E_USER_B_EMAIL', 'E2E_USER_B_PASSWORD'].every(
+        (name) => process.env[name]?.trim()
+      ),
+      'Dedicated two-account staged environment is required.'
+    );
     const email = requireEnv('E2E_USER_EMAIL');
     const password = requireEnv('E2E_USER_PASSWORD');
-    const userBEmail = process.env.E2E_USER_B_EMAIL?.trim() || email;
-    const userBPassword = process.env.E2E_USER_B_PASSWORD?.trim() || password;
+    const userBEmail = requireEnv('E2E_USER_B_EMAIL');
+    const userBPassword = requireEnv('E2E_USER_B_PASSWORD');
+    expect(userBEmail.toLowerCase()).not.toBe(email.toLowerCase());
     const diffAction = process.env.E2E_DIFF_ACTION === 'reject' ? 'reject' : 'accept';
 
     const projectName = `E2E Project ${Date.now()}`;
@@ -134,7 +140,9 @@ test.describe('End-to-End Workspace Lifecycle (BUG-021)', () => {
     });
 
     await test.step('5. Perform concurrent Yjs edits across two browser contexts and assert convergence', async () => {
-      await expect(page.getByTestId('editor-pane').getByText('● Yjs Synced')).toBeVisible({
+      await expect(
+        page.getByTestId('editor-pane').getByText('Synchronized', { exact: true })
+      ).toBeVisible({
         timeout: 15_000,
       });
 
@@ -144,16 +152,11 @@ test.describe('End-to-End Workspace Lifecycle (BUG-021)', () => {
       try {
         await signInUser(pageB, userBEmail, userBPassword);
 
-        if (userBEmail !== email && joinCode) {
-          await pageB.getByTestId('join-project-btn').click();
-          await expect(pageB.getByTestId('join-project-modal')).toBeVisible();
-          await pageB.locator('#joinCode').fill(joinCode);
-          await pageB.getByTestId('join-project-submit-btn').click();
-        } else {
-          const cardB = pageB.locator('[data-testid^="project-card-"]', { hasText: projectName });
-          await expect(cardB).toBeVisible({ timeout: 15_000 });
-          await cardB.getByRole('button', { name: `Open workspace for ${projectName}` }).click();
-        }
+        if (!joinCode) throw new Error('Owner did not receive a collaboration code');
+        await pageB.getByTestId('join-project-btn').click();
+        await expect(pageB.getByTestId('join-project-modal')).toBeVisible();
+        await pageB.locator('#joinCode').fill(joinCode);
+        await pageB.getByTestId('join-project-submit-btn').click();
 
         await expect(pageB.getByTestId('app-layout')).toBeVisible({ timeout: 15_000 });
         await pairRuntimeInBrowser(pageB);
@@ -164,7 +167,9 @@ test.describe('End-to-End Workspace Lifecycle (BUG-021)', () => {
         await sidebarB.getByText(targetFileName, { exact: true }).click();
 
         await expect(pageB.locator('.monaco-editor').first()).toBeVisible({ timeout: 20_000 });
-        await expect(pageB.getByTestId('editor-pane').getByText('● Yjs Synced')).toBeVisible({
+        await expect(
+          pageB.getByTestId('editor-pane').getByText('Synchronized', { exact: true })
+        ).toBeVisible({
           timeout: 15_000,
         });
 

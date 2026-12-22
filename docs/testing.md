@@ -819,3 +819,18 @@ Use `pnpm test --maxWorkers=2 --minWorkers=1` and `pnpm test:coverage --maxWorke
 - `projectCacheIsolation.test.tsx` covers legacy-cache deletion, sequential authentication, direct identity changes, pending list and stale initial authentication responses, same-account reload/offline fallback, authoritative empty results, access denial, non-owner join-code omission and late create/join completion after an account switch. All ten regressions passed after correcting a test selector.
 - `apps/api/tests/projects.test.ts` verifies that the API lists only the authenticated account’s memberships and that project-list responses use `Cache-Control: private, no-store`. All 16 project API tests passed.
 - `tests/e2e/project-cache-isolation.spec.ts` runs in Chromium against a production build. The real Supabase SDK signs two local fixture identities in and out using controlled token responses. Their signed JWTs are validated by the actual Hono auth middleware and project routes using isolated in-memory data. The test records A’s online and offline cache, B’s controlled outage with DOM/storage exposure observation, B’s successful retry, A’s reauthentication and a direct SDK identity event, all in one browser tab. The account switches keep the same document. The acceptance scenario passed with zero exposure events and no browser page errors. It does not exercise hosted Supabase or deployed infrastructure.
+
+## Task 13 verification — 2026-12-22
+
+- The recorded suite passed 594 tests in 87 files with two live Docker cases skipped. A separate Docker run passed 17 tests, including all three live cases.
+- Browser and room acceptance recorded 12 passes, two failures and one skip across 15 cases. The failures are the hosted runtime RPC case (TASK-061) and the hosted role-downgrade case (BUG-026), both in `tests/e2e/hosted-release.spec.ts`. The skip is the staged lifecycle in `tests/e2e/workspace.spec.ts`.
+- Hosted cases create real accounts. They need an explicitly authorized development or staging project and the variables listed in the [release-readiness report](release-readiness-task13.md). Never point them at production.
+- Hosted development evidence used a local Wrangler Worker. It does not demonstrate a deployed Worker.
+
+## TASK-063 verification — 2026-12-23
+
+- All 629 non-browser tests in 91 files passed: 302 web, 141 API, 63 runtime, 109 package and 14 root tests. Three live Docker cases skipped while suites ran in parallel, because the Docker check timed out. They passed when run alone.
+- Typecheck, lint and build passed. `format:check` reports only the untracked handoff files `docs/CLAUDE.md` and `docs/CLAUDE_CODE_HANDOFF.md`.
+- `apps/api/tests/helpers/supabaseStub.ts` runs the real Supabase client against a stubbed HTTP boundary. Use it for outage and authorization tests instead of mocking services.
+- Run suites with one `--project` flag per suite. The path filter `tests/` also matches every package's test folder and runs the runtime pairing suite twice on one port.
+- Local `wrangler dev` checks used a stub database and synthetic users. Browser and hosted suites were not rerun. This is not hosted evidence.

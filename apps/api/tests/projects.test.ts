@@ -64,6 +64,34 @@ describe('Projects & Workspaces API Endpoints (TASK-010)', () => {
     });
   });
 
+  it('keeps collaboration invitation codes owner-only in list and detail responses', async () => {
+    const created = await app.request('/api/v1/projects', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Invitation permissions' }),
+    });
+    const { project } = (await created.json()) as { project: { id: string; joinCode: string } };
+    expect(project.joinCode).toBeTruthy();
+    projectService.addMember(project.id, viewerSub, viewerEmail, 'viewer');
+    projectService.addMember(project.id, memberSub, memberEmail, 'editor');
+    for (const token of [viewerToken, memberToken]) {
+      const listed = await app.request('/api/v1/projects', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(listed.status).toBe(200);
+      expect(await listed.text()).not.toContain(project.joinCode);
+      const detail = await app.request(`/api/v1/projects/${project.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(detail.status).toBe(200);
+      expect(await detail.text()).not.toContain(project.joinCode);
+    }
+    const owned = await app.request(`/api/v1/projects/${project.id}`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    expect(await owned.text()).toContain(project.joinCode);
+  });
+
   describe('POST /api/v1/projects', () => {
     it('returns 401 Unauthorized if no token provided', async () => {
       const res = await app.request('/api/v1/projects', {

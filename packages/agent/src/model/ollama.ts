@@ -1,4 +1,10 @@
-import { AIProvider, GenerateOptions, GenerateResponse } from './interface.js';
+import { randomUUID } from 'node:crypto';
+import { AIProvider, GenerateOptions, GenerateResponse, AIMessage } from './interface.js';
+
+interface OllamaToolCall {
+  id?: string;
+  function: { name: string; arguments: string | Record<string, unknown> };
+}
 
 export class OllamaProvider implements AIProvider {
   public supportsToolCalling = true;
@@ -13,7 +19,7 @@ export class OllamaProvider implements AIProvider {
     this.defaultModel = defaultModel;
   }
 
-  private formatMessages(messages: any[], model: string): any[] {
+  private formatMessages(messages: AIMessage[], model: string): any[] {
     const isMultimodal = /llava|vision|vl|moondream|minicpm-v|bakllava/i.test(model);
     let hasImages = false;
 
@@ -29,8 +35,14 @@ export class OllamaProvider implements AIProvider {
         );
       }
       if (msg.tool_calls) {
-        formattedMsg.tool_calls = msg.tool_calls;
+        formattedMsg.tool_calls = msg.tool_calls.map((call) => ({
+          function: {
+            name: call.function.name,
+            arguments: JSON.parse(call.function.arguments),
+          },
+        }));
       }
+      if (msg.role === 'tool' && msg.name) formattedMsg.tool_name = msg.name;
       return formattedMsg;
     });
 
@@ -67,10 +79,22 @@ export class OllamaProvider implements AIProvider {
     }
 
     const data = await response.json();
-    return {
-      message: data.message,
-      finishReason: data.done_reason || (data.message.tool_calls ? 'tool_calls' : 'stop'),
-    };
+    const calls: OllamaToolCall[] = data.message.tool_calls || [];
+    const message: AIMessage = { role: 'assistant', content: data.message.content || '' };
+    if (calls.length > 0) {
+      message.tool_calls = calls.map((call) => ({
+        id: call.id || randomUUID(),
+        type: 'function',
+        function: {
+          name: call.function.name,
+          arguments:
+            typeof call.function.arguments === 'string'
+              ? call.function.arguments
+              : JSON.stringify(call.function.arguments),
+        },
+      }));
+    }
+    return { message, finishReason: calls.length > 0 ? 'tool_calls' : data.done_reason || 'stop' };
   }
 
   async *stream(options: GenerateOptions): AsyncGenerator<string, void, unknown> {

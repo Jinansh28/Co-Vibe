@@ -6,7 +6,9 @@ import type {
   CreateWorkspaceInput,
   ProjectMemberRole,
 } from '@co-vibe/protocol';
+import { canonicalWorkspaceId, isValidUuid } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
+import { assertQueryAvailable, ServiceUnavailableError } from './serviceErrors.js';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -19,11 +21,7 @@ function generateUUID(): string {
   });
 }
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-export function isValidUuid(id: string): boolean {
-  return UUID_REGEX.test(id);
-}
+export { isValidUuid };
 
 export type GetProjectResult =
   | {
@@ -211,6 +209,15 @@ export class SupabaseProjectService implements IProjectService {
 
   constructor(private client: SupabaseClient) {}
 
+  /** With tables missing, the in-memory store can only answer for workspaces it holds. */
+  private async fallbackMembership(workspaceId: string, authUserId: string) {
+    const result = await this.fallback.checkWorkspaceMembership(workspaceId, authUserId);
+    if (result.status === 'not_found') {
+      throw new ServiceUnavailableError('check workspace membership');
+    }
+    return result;
+  }
+
   public reset(): void {
     this.fallback.reset();
   }
@@ -225,6 +232,7 @@ export class SupabaseProjectService implements IProjectService {
     if (isTableMissingError(findErr)) {
       return this.fallback.getOrCreateUser(authUserId, email);
     }
+    assertQueryAvailable('find user', findErr);
 
     if (existingUser) {
       return mapUser(existingUser);
@@ -385,16 +393,18 @@ export class SupabaseProjectService implements IProjectService {
     if (isTableMissingError(pErr)) {
       return this.fallback.getProject(projectId, authUserId);
     }
+    assertQueryAvailable('read project', pErr);
 
-    if (pErr || !projectRow) {
+    if (!projectRow) {
       return { status: 'not_found' };
     }
 
-    const { data: userRow } = await this.client
+    const { data: userRow, error: uErr } = await this.client
       .from('users')
       .select('id')
       .eq('auth_user_id', authUserId)
       .maybeSingle();
+    assertQueryAvailable('find user', uErr);
 
     if (!userRow) {
       return { status: 'forbidden' };
@@ -428,6 +438,7 @@ export class SupabaseProjectService implements IProjectService {
     if (isTableMissingError(uErr)) {
       return this.fallback.listUserProjects(authUserId, email);
     }
+    assertQueryAvailable('find user', uErr);
 
     let userId = userRow?.id;
     if (!userId) {
@@ -453,8 +464,9 @@ export class SupabaseProjectService implements IProjectService {
     if (isTableMissingError(mErr)) {
       return this.fallback.listUserProjects(authUserId, email);
     }
+    assertQueryAvailable('list projects', mErr);
 
-    if (mErr || !memberRows) {
+    if (!memberRows) {
       return [];
     }
 
@@ -499,27 +511,30 @@ export class SupabaseProjectService implements IProjectService {
     if (isTableMissingError(pErr)) {
       return this.fallback.createWorkspace(projectId, authUserId, input);
     }
+    assertQueryAvailable('read project', pErr);
 
     if (!projectRow) {
       return { status: 'not_found' };
     }
 
-    const { data: userRow } = await this.client
+    const { data: userRow, error: uErr } = await this.client
       .from('users')
       .select('id')
       .eq('auth_user_id', authUserId)
       .maybeSingle();
+    assertQueryAvailable('find user', uErr);
 
     if (!userRow) {
       return { status: 'forbidden', message: 'User is not a member of this project' };
     }
 
-    const { data: memberRow } = await this.client
+    const { data: memberRow, error: mErr } = await this.client
       .from('project_members')
       .select('role')
       .eq('project_id', projectId)
       .eq('user_id', userRow.id)
       .maybeSingle();
+    assertQueryAvailable('read project membership', mErr);
 
     if (!memberRow) {
       return { status: 'forbidden', message: 'User is not a member of this project' };
@@ -572,27 +587,30 @@ export class SupabaseProjectService implements IProjectService {
     if (isTableMissingError(pErr)) {
       return this.fallback.listWorkspaces(projectId, authUserId);
     }
+    assertQueryAvailable('read project', pErr);
 
     if (!projectRow) {
       return { status: 'not_found' };
     }
 
-    const { data: userRow } = await this.client
+    const { data: userRow, error: uErr } = await this.client
       .from('users')
       .select('id')
       .eq('auth_user_id', authUserId)
       .maybeSingle();
+    assertQueryAvailable('find user', uErr);
 
     if (!userRow) {
       return { status: 'forbidden' };
     }
 
-    const { data: memberRow } = await this.client
+    const { data: memberRow, error: mErr } = await this.client
       .from('project_members')
       .select('role')
       .eq('project_id', projectId)
       .eq('user_id', userRow.id)
       .maybeSingle();
+    assertQueryAvailable('read project membership', mErr);
 
     if (!memberRow) {
       return { status: 'forbidden' };
@@ -607,18 +625,18 @@ export class SupabaseProjectService implements IProjectService {
       return this.fallback.listWorkspaces(projectId, authUserId);
     }
 
-    if (wsErr || !wsRows) {
-      return { status: 'ok', workspaces: [] };
-    }
+    // An empty list lets the dashboard create a workspace, so a failure must not look like one.
+    assertQueryAvailable('list workspaces', wsErr);
 
-    return { status: 'ok', workspaces: wsRows.map(mapWorkspace) };
+    return { status: 'ok', workspaces: (wsRows ?? []).map(mapWorkspace) };
   }
 
   public async checkWorkspaceMembership(
-    workspaceId: string,
+    requestedId: string,
     authUserId: string
   ): Promise<WorkspaceMembershipResult> {
-    if (!isValidUuid(workspaceId)) {
+    const workspaceId = canonicalWorkspaceId(requestedId);
+    if (!workspaceId) {
       return { status: 'invalid_id' };
     }
 
@@ -629,10 +647,12 @@ export class SupabaseProjectService implements IProjectService {
       .maybeSingle();
 
     if (isTableMissingError(wsErr)) {
-      return this.fallback.checkWorkspaceMembership(workspaceId, authUserId);
+      return this.fallbackMembership(workspaceId, authUserId);
     }
 
-    if (wsErr || !wsRow) {
+    assertQueryAvailable('read workspace', wsErr);
+
+    if (!wsRow) {
       return { status: 'not_found' };
     }
 
@@ -643,10 +663,12 @@ export class SupabaseProjectService implements IProjectService {
       .maybeSingle();
 
     if (isTableMissingError(uErr)) {
-      return this.fallback.checkWorkspaceMembership(workspaceId, authUserId);
+      return this.fallbackMembership(workspaceId, authUserId);
     }
 
-    if (uErr || !userRow) {
+    assertQueryAvailable('find user', uErr);
+
+    if (!userRow) {
       return { status: 'forbidden' };
     }
 
@@ -658,10 +680,12 @@ export class SupabaseProjectService implements IProjectService {
       .maybeSingle();
 
     if (isTableMissingError(mErr)) {
-      return this.fallback.checkWorkspaceMembership(workspaceId, authUserId);
+      return this.fallbackMembership(workspaceId, authUserId);
     }
 
-    if (mErr || !memberRow) {
+    assertQueryAvailable('read project membership', mErr);
+
+    if (!memberRow) {
       return { status: 'forbidden' };
     }
 
@@ -673,8 +697,9 @@ export class SupabaseProjectService implements IProjectService {
     };
   }
 
-  public async updateWorkspaceBranch(workspaceId: string, branchName: string): Promise<void> {
-    if (!isValidUuid(workspaceId)) {
+  public async updateWorkspaceBranch(requestedId: string, branchName: string): Promise<void> {
+    const workspaceId = canonicalWorkspaceId(requestedId);
+    if (!workspaceId) {
       return;
     }
 
@@ -735,19 +760,21 @@ export class SupabaseProjectService implements IProjectService {
     if (isTableMissingError(pErr)) {
       return this.fallback.joinProjectByCode(joinCode, authUserId, email);
     }
+    assertQueryAvailable('find project by join code', pErr);
 
-    if (pErr || !projectRow) {
+    if (!projectRow) {
       return { status: 'not_found' };
     }
 
     const user = await this.getOrCreateUser(authUserId, email);
 
-    const { data: existingMember } = await this.client
+    const { data: existingMember, error: existingErr } = await this.client
       .from('project_members')
       .select('*')
       .eq('project_id', projectRow.id)
       .eq('user_id', user.id)
       .maybeSingle();
+    assertQueryAvailable('read project membership', existingErr);
 
     if (existingMember) {
       return { status: 'already_member' };
@@ -1041,10 +1068,11 @@ export class InMemoryProjectService implements IProjectService {
   }
 
   public async checkWorkspaceMembership(
-    workspaceId: string,
+    requestedId: string,
     authUserId: string
   ): Promise<WorkspaceMembershipResult> {
-    if (!isValidUuid(workspaceId)) {
+    const workspaceId = canonicalWorkspaceId(requestedId);
+    if (!workspaceId) {
       return { status: 'invalid_id' };
     }
 

@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
+import { normalizeWorkspaceId } from '@co-vibe/protocol';
 import { resolveJwtSecret, verifyAuthToken, type Env } from '../middleware/auth.js';
 import { getProjectService } from '../services/projectService.js';
+import { ServiceUnavailableError } from '../services/serviceErrors.js';
 
 export const workspaceWsRoutes = new Hono<Env>();
 export const WORKSPACE_ROLE_HEADER = 'X-Co-Vibe-Workspace-Role';
@@ -38,6 +40,10 @@ workspaceWsRoutes.get('/:id/room', async (c) => {
       return c.text('Authentication service unavailable', 503);
     }
 
+    if (userRes.status >= 500 || userRes.status === 429) {
+      return c.text('Authentication service unavailable', 503);
+    }
+
     if (!userRes.ok) {
       return c.text('Invalid or expired token', 401);
     }
@@ -61,7 +67,8 @@ workspaceWsRoutes.get('/:id/room', async (c) => {
     try {
       const payload = await verifyAuthToken(token, supabaseUrl, secretResolution.secret);
       authUserId = payload?.sub;
-    } catch {
+    } catch (err) {
+      if (err instanceof ServiceUnavailableError) throw err;
       return c.text('Invalid or expired token', 401);
     }
 
@@ -70,7 +77,7 @@ workspaceWsRoutes.get('/:id/room', async (c) => {
     }
   }
 
-  const id = c.req.param('id');
+  const id = normalizeWorkspaceId(c.req.param('id'));
   const membership = await getProjectService(c.env).checkWorkspaceMembership(id, authUserId);
 
   if (membership.status === 'invalid_id') {

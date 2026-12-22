@@ -3,6 +3,7 @@ import { ToolRegistry } from './tools/registry.js';
 import { AgentStateMachine } from './state-machine.js';
 import { ContextRetriever } from '@co-vibe/context';
 import { AgentTaskProgressPayload } from '@co-vibe/protocol';
+import { isSensitiveWorkspacePath, redactSecrets } from '@co-vibe/security';
 import { TestResult } from './validation.js';
 import { runRepairLoop } from './repair.js';
 
@@ -37,7 +38,11 @@ export class AgentOrchestrator {
     this.onProgress = options.onProgress;
     this.taskId = options.taskId;
     this.runId = options.runId;
-    this.workspaceFiles = options.workspaceFiles;
+    this.workspaceFiles = new Map(
+      Array.from(options.workspaceFiles)
+        .filter(([file]) => !isSensitiveWorkspacePath(file))
+        .map(([file, content]) => [file, redactSecrets(content)])
+    );
     this.validateTask = options.validateTask;
   }
 
@@ -75,7 +80,8 @@ export class AgentOrchestrator {
         10
       );
 
-      const contextChunks = this.contextRetriever.query(prompt, this.workspaceFiles);
+      const safePrompt = redactSecrets(prompt);
+      const contextChunks = this.contextRetriever.query(safePrompt, this.workspaceFiles);
       const contextString = contextChunks.map((c) => `File: ${c.file}\n${c.content}`).join('\n\n');
 
       let userImages: Array<{ mimeType: string; data: string }> | undefined;
@@ -90,7 +96,7 @@ export class AgentOrchestrator {
         },
         {
           role: 'user',
-          content: prompt,
+          content: safePrompt,
           images: userImages,
         },
       ];
@@ -186,13 +192,13 @@ export class AgentOrchestrator {
       await this.stateMachine.transition('awaiting_review');
 
       const lastMessage = messages[messages.length - 1];
-      return lastMessage.content || 'Task completed with tool execution.';
+      return redactSecrets(lastMessage.content) || 'Task completed with tool execution.';
     } catch (error) {
       await this.stateMachine.transition('failed');
       this.sendProgress(
         'FAILED',
         'Error',
-        error instanceof Error ? error.message : String(error),
+        redactSecrets(error instanceof Error ? error.message : String(error)),
         100
       );
       throw error;

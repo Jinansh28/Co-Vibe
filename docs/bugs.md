@@ -326,6 +326,14 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-019** | Worker `/api/v1/git/*` and `/changesets/*` routes are stubs, `ProjectsPage` drops `repoUrl`, and worktree 3-way patch manager is unwired    | S1       | API Worker / Git / Runtime                 | **FIXED** | 2026-11-27 | `TASK-057`                                                            |
 | **BUG-020** | Missing workspace/project membership RBAC checks on `workspaceWs.ts` and `agentHistory.ts`, plus in-memory-only `auditService.ts`           | S1       | API Worker / AuthZ / Audit                 | **FIXED** | —          | `TASK-056`                                                            |
 | **BUG-021** | `tests/e2e/workspace.spec.ts` (`TASK-040`) contains only commented-out workflow steps and `expect(true).toBe(true)` placeholders            | S2       | QA / Playwright E2E                        | **FIXED** | 2026-11-30 | `TASK-059` (`tests/e2e/workspace.spec.ts`, `tests/e2e/tsconfig.json`) |
+| **BUG-022** | Change-set acceptance reported success without an applied patch                                                                             | S1       | API Worker / Runtime                       | **FIXED** | 2026-12-01 | TASK-060                                                              |
+| **BUG-023** | Opening a project could create a workspace after an unsuccessful list request                                                               | S1       | Frontend / Projects                        | **FIXED** | 2026-12-16 | None                                                                  |
+| **BUG-024** | Dashboard project cache carries data across accounts on a shared browser                                                                    | S1       | Frontend / Privacy                         | **FIXED** | 2026-12-22 | Task 12, Task 13                                                      |
+| **BUG-025** | Previously paired runtime grant retained access after a membership downgrade                                                                | S1       | API Worker / Runtime / AuthZ               | **FIXED** | 2026-12-22 | Task 13                                                               |
+| **BUG-026** | An already-open collaboration socket retains its former editing role, or access after removal                                               | S1       | API Worker / Collaboration / AuthZ         | **OPEN**  | 2026-12-22 | Release blocker                                                       |
+| **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED** | 2026-12-23 | TASK-063                                                              |
+| **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED** | 2026-12-23 | TASK-063                                                              |
+| **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **OPEN**  | 2026-12-23 | TASK-063                                                              |
 
 ---
 
@@ -970,3 +978,85 @@ The dashboard now uses an authenticated, account-keyed cache in sessionStorage f
 The mandatory Chromium acceptance scenario passed against the production build using two distinct local signed fixture identities, the actual Supabase client and the real Hono project-list authorization middleware and in-memory service. User A's project and code were cached, survived a same-account offline reload, and were removed on sign-out. User B's pending and forced-failure states contained zero A cards, code controls or project/code values in browser storage, including checks during DOM changes and across all dashboard project views. B retrieved its own project on retry, A retrieved its project after signing back in, and an SDK identity event switched directly to B without a page reload. All ten focused cache-isolation tests and 16 project API tests passed. The hosted staging release scenario remains separate.
 
 The December 1 runtime/room row above is historical. Scoped local grants, RPC sender checks and viewer restrictions have since been implemented and tested. TASK-061 remains blocked on live Worker cross-request RPC ownership. [Current audit](audit.md#186-security)
+
+### Task 13 hosted integration evidence
+
+The mandatory same-browser acceptance also passed using actual hosted Supabase Auth and PostgreSQL, a local Wrangler Worker, and disposable A/B identities. The hosted project rows were confirmed, A's join code and cached card were removed on logout, B's project-list failure produced the intended error, and an observer recorded zero A-data exposures in the DOM or browser storage. B's direct database query for A's exact fixture row and the anonymous query returned zero rows. A reauthenticated successfully. All fixture accounts were removed and their project rows were confirmed deleted. A deployed staging Worker is still outside this verification environment.
+
+## BUG-025 — Previously paired runtime grant retained access after a membership downgrade
+
+**Severity:** S1 (High)
+
+**Component:** Worker runtime pairing and WebSocket authorization, runtime local grant handling.
+
+**Observed:** Two actual hosted accounts paired with the same local runtime. After B's membership was downgraded from editor to viewer, the previously issued local grant still returned HTTP 200 for protected workspace files. A new pairing attempt was correctly rejected.
+
+**Fix:** The Worker-signed runtime grant now includes the account that paired it. Protected runtime HTTP requests recheck current write membership through the Worker; revoked grants are discarded and an unavailable authorization service fails closed. Runtime WebSocket registration and heartbeat also recheck membership. Existing running processes retain their existing cancellation/lifetime behavior. Worker and runtime require a coordinated release and re-pairing. See the [Task 13 release-readiness report](release-readiness-task13.md) for current acceptance results and deployment status.
+
+**Hosted retest:** B's previous grant returned HTTP 403 after the membership downgrade, a replay returned 401, and a new Worker runtime registration with B's grant returned 403. A retained protected access. The scoped runtime defect is fixed in the tested development environment.
+
+## BUG-026 — An already-open collaboration socket retains its former editing role
+
+**Status:** Open, release blocker.
+
+**Severity:** S1 (High)
+
+**Component:** `apps/api/src/routes/workspaceWs.ts`, `apps/api/src/durable-objects/WorkspaceRoom.ts`.
+
+A real hosted editor account joined a workspace and delivered a synthetic Yjs update. After its hosted membership was downgraded to viewer, its existing room socket successfully delivered another update to the owner's client. A new viewer socket could not deliver a write. `workspaceWs.ts` checks membership on upgrade, while `WorkspaceRoom` serializes only the role and authorizes subsequent frames from that snapshot. The room has no authoritative account-bound invalidation mechanism for existing connections.
+
+The new `hosted room denies document writes from a connection opened before role downgrade` regression reproduces this on real hosted Auth and the local Durable Object. No production records were used. A coordinated active-session revocation design is required to enforce changes for senders and recipients while preserving the approved collaboration latency. Production release remains blocked.
+
+**Release-blocker audit, 2026-12-23.** The defect is wider than first recorded. A local `wrangler dev` reproduction with synthetic users showed that a downgraded editor's write reached the owner, was persisted and triggered no membership query. A member who had been removed entirely could still write and still received the owner's later edits. No API changes or removes a role, so a notification sent from an API route cannot be the only remedy. A design was proposed on 2026-12-23. Implementation has not started.
+
+## BUG-027 — Database and authentication outages are reported as access denials, missing records or empty lists
+
+**Status:** Fixed locally on 2026-12-23. Not verified on a deployed Worker.
+
+**Severity:** S1 (High)
+
+**Component:** `apps/api` project, history and authentication services, Worker runtime routes, runtime pairing.
+
+Service methods treated a query error the same as an empty result. During a database outage an authorized member received 403 or 404. `POST /api/v1/runtime/pairing/validate` returned 403 instead of its documented 503, and the daemon discards a pairing on 403. Workspace and project lists returned an empty success, which is the condition the dashboard uses before creating a workspace or replacing its cached list. A failed heartbeat check closed the runtime socket with code 1008, which the daemon treats as permanent. An unreachable token-verification service returned 401.
+
+No case granted access. The harm is lost pairings, misleading denials and a possible duplicate workspace.
+
+**Fix.** Services raise `ServiceUnavailableError` when a query fails, and one error handler in `apps/api/src/index.ts` returns 503 with `Cache-Control: no-store` and no internal detail. Unreachable signing keys and token verification also return 503. Confirmed results keep 401, 403 and 404. When tables are missing, the in-memory fallback answers only for workspaces it holds. A heartbeat that cannot be authorized closes with 1013, so the daemon reconnects. Confirmed revocation still closes with 1008.
+
+**Evidence.** `apps/api/tests/outage.test.ts` fails each lookup on 13 routes with both an HTTP 500 and a network error, using the real Supabase client over a stubbed HTTP boundary. A local `wrangler dev` run confirmed 503 with CORS headers, close code 1013, 204 after recovery and 403 after removal.
+
+**Remaining.** A failed insert returns 500. Agent-history and branch-name writes still ignore some database errors. The history writes belong to TASK-062.
+
+## BUG-028 — Uppercase and lowercase forms of one workspace UUID open separate rooms and documents
+
+**Status:** Fixed locally on 2026-12-23. Not verified on a deployed Worker.
+
+**Severity:** S1 (High)
+
+**Component:** `apps/api/src/routes/workspaceWs.ts`, runtime bridge and client workspace references.
+
+PostgreSQL compares UUIDs without case, so both spellings pass authorization. `workspaceWs.ts` then named the Durable Object from the raw URL value. Two members using different spellings were each authorized but edited different documents. Reproduced locally on 2026-12-23. The database always returns lowercase IDs, so normal navigation does not trigger it.
+
+**Fix.** `packages/protocol/src/workspaceId.ts` holds the only canonical form. HTTP routes, room upgrades, runtime pairing, RPC, runtime headers and the IDE shell use it before the ID becomes a key. Only exact UUIDs are lowercased. Malformed values pass through unchanged and are rejected. Pairing exchange now rejects a non-UUID workspace before it names a Durable Object.
+
+**Evidence.** `apps/api/tests/workspaceIdentity.test.ts` checks one room, one document and one runtime across three spellings, and nine malformed forms. The local `wrangler dev` reproduction that failed before the fix now sees the existing document.
+
+**Rollout.** Content in a room previously opened through a hand-typed uppercase URL is not merged into the canonical room.
+
+## BUG-029 — Room documents above the hosted Durable Object value limit stop being saved, with only a server log
+
+**Status:** Open. Failures are now visible. The size limit remains.
+
+**Severity:** S1 (High), potential loss of shared edits.
+
+**Component:** `apps/api/src/durable-objects/WorkspaceRoom.ts`.
+
+The room stores the complete document as one value under `docState`. Cloudflare documents a 128 KiB value limit for key-value-backed Durable Objects, which is what `wrangler.toml` requests, and a 2 MB limit for SQLite-backed ones. A failed save is caught and logged. Collaborators keep editing without any sign that the server copy is stale.
+
+**Layer.** The limit is Durable Object storage. Local runs with documents from 128 KiB to 2.5 MB were delivered to peers, kept the socket open and survived a restart on both storage types, so application validation, Worker handling, WebSocket transport and Yjs encoding are not the cause. PostgreSQL does not store room documents. Local workerd does not enforce the hosted limit, so the hosted failure itself has not been observed.
+
+**Change.** The room logs the size and error without content, and sends collaborators a save-status message. The IDE shows a persistent notice until a save succeeds. New collaborators receive the current status. The last saved copy is kept.
+
+**Evidence.** `apps/api/tests/collaboration/roomPersistence.test.ts` applies the documented limit at the storage boundary. 131,072 bytes saves, and 131,073 bytes warns everyone and is lost on restart.
+
+**Remaining.** Storing larger documents needs an approved change: split the document across keys, or move the class to SQLite-backed storage. Either needs a hosted test.

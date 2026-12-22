@@ -41,6 +41,7 @@ import {
   type CollaborationSnapshot,
 } from '../../features/collaboration/presence.js';
 import { signedInName } from '../../features/collaboration/PresencePanel.js';
+import { normalizeWorkspaceId } from '@co-vibe/protocol';
 import { useWorkspaceAccess } from '../../features/collaboration/useWorkspaceAccess.js';
 
 const DEFAULT_SIDEBAR_WIDTH = 240;
@@ -75,11 +76,14 @@ interface AppLayoutProps {
 
 export function AppLayout(props: AppLayoutProps) {
   const { user } = useAuth();
+  // Rooms, runtime grants and local history are all keyed on this value.
+  const workspaceId = props.workspaceId && normalizeWorkspaceId(props.workspaceId);
   return (
     <WorkspaceLayout
-      key={JSON.stringify([user?.id, props.projectId, props.workspaceId])}
+      key={JSON.stringify([user?.id, props.projectId, workspaceId])}
       ownerId={user?.id}
       {...props}
+      workspaceId={workspaceId}
     />
   );
 }
@@ -263,6 +267,18 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     if (!readOnly) fetchTree();
   }, [fetchTree, runtimeStatus, readOnly]);
   const notificationContext = useOptionalNotification();
+  const notify = notificationContext?.showNotification;
+  const dismissNotice = notificationContext?.dismissNotification;
+  const saveFailed = Boolean(collaboration.saveFailed);
+  useEffect(() => {
+    if (!saveFailed || !notify) return;
+    const id = notify(
+      'Recent shared edits are not saved on the server. Keep this workspace open, and save your files to keep a local copy.',
+      'error',
+      0
+    );
+    return () => dismissNotice?.(id);
+  }, [saveFailed, notify, dismissNotice]);
   const [activeDiff, setActiveDiff] = useState<DiffData | null>(null);
   const [reviewContext, setReviewContext] = useState<ReviewContext>();
   const reviewSelections = useRef(new Map<string, ReviewSelection>());

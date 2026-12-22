@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { ToolDefinition } from './registry.js';
 import * as fs from 'fs/promises';
-import { assertWorkspacePath } from '@co-vibe/security';
+import {
+  assertModelWorkspacePath,
+  isSensitiveWorkspacePath,
+  redactSecrets,
+} from '@co-vibe/security';
 
 function getWorkspaceRoot() {
   return process.env.WORKSPACE_ROOT || process.cwd();
@@ -18,9 +22,9 @@ export function createFilesystemTools(workspaceRoot?: string) {
     }),
     timeoutMs: 5000,
     execute: async ({ path }) => {
-      const safePath = assertWorkspacePath(resolveRoot(), path);
+      const safePath = assertModelWorkspacePath(resolveRoot(), path);
       const content = await fs.readFile(safePath, 'utf8');
-      return content;
+      return redactSecrets(content);
     },
   };
 
@@ -33,7 +37,8 @@ export function createFilesystemTools(workspaceRoot?: string) {
     }),
     timeoutMs: 10000,
     execute: async ({ path, content }) => {
-      const safePath = assertWorkspacePath(resolveRoot(), path);
+      const safePath = assertModelWorkspacePath(resolveRoot(), path);
+      if (redactSecrets(content) !== content) throw new Error('PROTECTED_WORKSPACE_CONTENT');
       await fs.writeFile(safePath, content, 'utf8');
       return `Successfully wrote to ${path}`;
     },
@@ -47,9 +52,9 @@ export function createFilesystemTools(workspaceRoot?: string) {
     }),
     timeoutMs: 5000,
     execute: async ({ path }) => {
-      const safePath = assertWorkspacePath(resolveRoot(), path);
+      const safePath = assertModelWorkspacePath(resolveRoot(), path);
       const files = await fs.readdir(safePath);
-      return files.join('\n');
+      return files.filter((file) => !isSensitiveWorkspacePath(file)).join('\n');
     },
   };
 

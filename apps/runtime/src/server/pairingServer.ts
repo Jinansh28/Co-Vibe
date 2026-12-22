@@ -10,6 +10,7 @@ import {
   ChangeSetAcceptBodySchema,
   PairingVerifySchema,
   RuntimeWorkspaceIdSchema,
+  normalizeWorkspaceId,
   type AgentTaskProgressPayload,
 } from '@co-vibe/protocol';
 import { TokenManager } from '../auth/tokenManager.js';
@@ -17,7 +18,13 @@ import type { ApproveRuntimePairing } from './runtimePairing.js';
 import { DockerManager } from '../docker/DockerManager.js';
 import { ProcessManager } from '../process/ProcessManager.js';
 import { TestRunner } from '../process/TestRunner.js';
-import { assertWorkspacePath, redactSecrets, validateCommandPolicy } from '@co-vibe/security';
+import {
+  assertWorkspacePath,
+  assertModelWorkspacePath,
+  isSensitiveWorkspacePath,
+  redactSecrets,
+  validateCommandPolicy,
+} from '@co-vibe/security';
 import { GitWorktreeManager, extractPatchHunkIds } from '@co-vibe/git';
 import {
   AgentOrchestrator,
@@ -69,7 +76,7 @@ export interface PendingChangeSet {
 
 function protectedReviewContent(filePath: string, original: string, proposed: string) {
   return (
-    /(?:^|[\\/])\.env(?:\.|$)/i.test(filePath) ||
+    isSensitiveWorkspacePath(filePath) ||
     redactSecrets(original) !== original ||
     redactSecrets(proposed) !== proposed
   );
@@ -272,10 +279,16 @@ export class InvalidWorkspaceIdError extends Error {
 }
 
 export function validateWorkspaceId(rawWorkspaceId: string): string {
-  if (!RuntimeWorkspaceIdSchema.safeParse(rawWorkspaceId).success) {
+  const parsed = RuntimeWorkspaceIdSchema.safeParse(rawWorkspaceId);
+  if (!parsed.success) {
     throw new InvalidWorkspaceIdError();
   }
-  return rawWorkspaceId;
+  return parsed.data;
+}
+
+function requestedWorkspaceId(req: http.IncomingMessage): string | undefined {
+  const header = req.headers['x-workspace-id'];
+  return typeof header === 'string' ? normalizeWorkspaceId(header) : undefined;
 }
 
 export function resolveWorkspaceRoot(workspaceId: string): string {
@@ -402,8 +415,7 @@ export function createPairingRequestHandler(
         return;
       }
 
-      const requestedWorkspace = req.headers['x-workspace-id'];
-      if (requestedWorkspace !== grant.workspaceId) {
+      if (requestedWorkspaceId(req) !== grant.workspaceId) {
         res.writeHead(403);
         res.end(
           JSON.stringify({
@@ -414,6 +426,20 @@ export function createPairingRequestHandler(
         return;
       }
 
+      const authorization = await tokenManager.authorizeLocalGrant(token!);
+      if (authorization !== 'allowed') {
+        res.writeHead(authorization === 'revoked' ? 403 : 503);
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error:
+              authorization === 'revoked'
+                ? 'Runtime access revoked'
+                : 'Runtime authorization unavailable',
+          })
+        );
+        return;
+      }
       workspaceId = grant.workspaceId;
       try {
         workspaceRoot = resolveWorkspaceRoot(workspaceId);
@@ -489,9 +515,11 @@ export function createPairingRequestHandler(
       const controller = new AbortController();
       res.once('close', () => controller.abort());
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5 * 60 * 1000)]);
-      const grant = await deps?.approvePairing?.(parsed.data, signal).catch(() => null);
+      const approval = await deps?.approvePairing?.(parsed.data, signal).catch(() => null);
+      const grant = approval?.grant;
       if (controller.signal.aborted) return;
       if (
+        !approval ||
         !grant ||
         grant.workspaceId !== parsed.data.workspaceId ||
         grant.exp * 1000 <= Date.now()
@@ -506,7 +534,11 @@ export function createPairingRequestHandler(
         return;
       }
 
-      const tokenInfo = tokenManager.createLocalGrant(grant.workspaceId, grant.exp * 1000);
+      const tokenInfo = tokenManager.createLocalGrant(
+        grant.workspaceId,
+        grant.exp * 1000,
+        approval.checkAccess
+      );
       res.setHeader('Cache-Control', 'no-store');
       res.writeHead(200);
       res.end(
@@ -526,12 +558,16 @@ export function createPairingRequestHandler(
     ) {
       const token = extractBearerToken(req);
       const grant = token ? tokenManager.verifyLocalGrant(token) : null;
+      const access =
+        token && grant && grant.workspaceId === requestedWorkspaceId(req)
+          ? await tokenManager.authorizeLocalGrant(token)
+          : 'revoked';
       res.setHeader('Cache-Control', 'no-store');
-      res.writeHead(200);
+      res.writeHead(access === 'unavailable' ? 503 : 200);
       res.end(
         JSON.stringify({
-          ok: true,
-          paired: Boolean(grant && grant.workspaceId === req.headers['x-workspace-id']),
+          ok: access !== 'unavailable',
+          paired: access === 'allowed',
           ...tokenManager.getIdentity(),
         })
       );
@@ -774,7 +810,7 @@ export function createPairingRequestHandler(
 
       const writeProgress = (payload: AgentTaskProgressPayload) => {
         try {
-          res.write(JSON.stringify(payload) + '\n');
+          res.write(JSON.stringify({ ...payload, message: redactSecrets(payload.message) }) + '\n');
         } catch {
           // Client stream connection closed or write error
         }
@@ -795,8 +831,10 @@ export function createPairingRequestHandler(
         });
       }
 
+      const isolationId = crypto.randomUUID();
       let worktreePath: string | null = null;
       let worktreeManager: GitWorktreeManager | null = null;
+      let isolatedContainerId: string | undefined;
       let baseRevision: string | null = null;
       let executionRoot = workspaceRoot;
 
@@ -811,7 +849,11 @@ export function createPairingRequestHandler(
           if (trimmedSha) {
             baseRevision = trimmedSha;
             worktreeManager = new GitWorktreeManager(workspaceRoot);
-            worktreePath = path.join(os.tmpdir(), 'co-vibe-worktrees', `${workspaceId}-${runId}`);
+            worktreePath = path.join(
+              os.tmpdir(),
+              'co-vibe-worktrees',
+              `${workspaceId}-${isolationId}`
+            );
             await fs.mkdir(path.dirname(worktreePath), { recursive: true });
             await worktreeManager.createWorktree(baseRevision, worktreePath);
             executionRoot = worktreePath;
@@ -826,6 +868,7 @@ export function createPairingRequestHandler(
 
         // Collect existing workspace files for context retrieval
         const workspaceFiles = new Map<string, string>();
+        let containsProtectedContent = false;
         const readFilesRecursively = async (dir: string, relative: string) => {
           try {
             const entries = await fs.readdir(dir, { withFileTypes: true });
@@ -836,6 +879,10 @@ export function createPairingRequestHandler(
                 entry.name === '.workspaces'
               )
                 continue;
+              if (isSensitiveWorkspacePath(entry.name)) {
+                containsProtectedContent = true;
+                continue;
+              }
               const fullPath = path.join(dir, entry.name);
               const relPath = relative ? `${relative}/${entry.name}` : entry.name;
               if (entry.isDirectory()) {
@@ -843,7 +890,9 @@ export function createPairingRequestHandler(
               } else if (entry.isFile()) {
                 try {
                   const content = await fs.readFile(fullPath, 'utf8');
-                  workspaceFiles.set(relPath, content);
+                  const sanitized = redactSecrets(content);
+                  if (sanitized !== content) containsProtectedContent = true;
+                  workspaceFiles.set(relPath, sanitized);
                 } catch {
                   // Ignore unreadable binary or permission-restricted files
                 }
@@ -857,14 +906,19 @@ export function createPairingRequestHandler(
         await readFilesRecursively(executionRoot, '');
 
         // Initialize tool registry with worktree-scoped filesystem & sandboxed shell execution tools
-        const sandboxContainerKey = worktreePath
-          ? `${workspaceId}-wt-${runId.slice(0, 8)}`
-          : workspaceId;
+        const sandboxContainerKey = worktreePath ? `${workspaceId}-wt-${isolationId}` : workspaceId;
         const sandboxExecutor: ShellCommandExecutor = async (command, args, opts) => {
+          if (!worktreePath)
+            throw new Error('AGENT_ISOLATION_REQUIRED: commands require an isolated Git worktree');
+          if (containsProtectedContent)
+            throw new Error(
+              'AGENT_PROTECTED_CONTEXT: commands require a workspace snapshot without protected files or recognized secrets'
+            );
           const containerId = await dockerManager.ensureWorkspaceContainer(
             sandboxContainerKey,
             executionRoot
           );
+          isolatedContainerId = containerId;
           const requestedCwd = opts?.cwd
             ? assertWorkspacePath(executionRoot, opts.cwd)
             : executionRoot;
@@ -890,7 +944,7 @@ export function createPairingRequestHandler(
         const stagingWriteFileTool = {
           ...writeFileTool,
           execute: async ({ path: targetPath, content }: { path: string; content: string }) => {
-            const safeExecPath = assertWorkspacePath(executionRoot, targetPath);
+            const safeExecPath = assertModelWorkspacePath(executionRoot, targetPath);
             let originalContent = '';
             let originalExists = true;
             const relPath = path.relative(executionRoot, safeExecPath).replace(/\\/g, '/');
@@ -992,13 +1046,14 @@ export function createPairingRequestHandler(
           const pkg = JSON.parse(pkgRaw);
           const deps = { ...pkg.dependencies, ...pkg.devDependencies };
           const hasTestRunner = Boolean(deps['vitest'] || deps['jest'] || deps['mocha']);
-          if (hasTestRunner) {
+          if (hasTestRunner && worktreePath && !containsProtectedContent) {
             const runner = new TestRunner(processManager);
             validateTask = async () => {
               const containerId = await dockerManager.ensureWorkspaceContainer(
                 sandboxContainerKey,
                 executionRoot
               );
+              isolatedContainerId = containerId;
               return runner.runTests(containerId, '/workspace');
             };
           }
@@ -1031,7 +1086,7 @@ export function createPairingRequestHandler(
           runId,
           state: 'SUCCESS',
           stepName: 'Task Complete',
-          message: result || 'Agent completed task successfully.',
+          message: redactSecrets(result) || 'Agent completed task successfully.',
           percentage: 100,
         });
       } catch (err: any) {
@@ -1044,6 +1099,8 @@ export function createPairingRequestHandler(
           percentage: 100,
         });
       } finally {
+        if (isolatedContainerId)
+          await dockerManager.removeContainer(isolatedContainerId).catch(() => {});
         if (worktreeManager && worktreePath) {
           await worktreeManager.removeWorktree(worktreePath).catch(() => {});
           await fs.rm(worktreePath, { recursive: true, force: true }).catch(() => {});

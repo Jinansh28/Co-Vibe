@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertWorkspacePath } from '../src/path-policy.js';
+import { assertWorkspacePath, assertModelWorkspacePath } from '../src/path-policy.js';
 
 describe('assertWorkspacePath', () => {
   it('throws PATH_NOT_ALLOWED on path traversal outside root', () => {
@@ -59,6 +59,46 @@ describe('assertWorkspacePath', () => {
       );
     } finally {
       fs.rmSync(tempParent, { recursive: true, force: true });
+    }
+  });
+  it('fails closed for a dangling link whose nonexistent target is outside the workspace', () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'covibe-dangling-'));
+    const workspace = path.join(parent, 'workspace');
+    const outside = path.join(parent, 'outside');
+    fs.mkdirSync(workspace);
+    fs.mkdirSync(outside);
+    try {
+      fs.symlinkSync(
+        outside,
+        path.join(workspace, 'link'),
+        process.platform === 'win32' ? 'junction' : 'dir'
+      );
+      fs.rmdirSync(outside);
+      expect(() => assertWorkspacePath(workspace, 'link/file.txt')).toThrow('PATH_NOT_ALLOWED');
+      expect(() => assertWorkspacePath(workspace, 'link')).toThrow('PATH_NOT_ALLOWED');
+    } finally {
+      fs.rmSync(parent, { recursive: true, force: true });
+    }
+  });
+  it('protects sensitive files even through a link within the workspace', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'covibe-protected-'));
+    try {
+      fs.mkdirSync(path.join(root, '.git'));
+      fs.writeFileSync(path.join(root, '.git', 'config'), 'fixture');
+      fs.symlinkSync(
+        path.join(root, '.git'),
+        path.join(root, 'alias'),
+        process.platform === 'win32' ? 'junction' : 'dir'
+      );
+      expect(() => assertModelWorkspacePath(root, 'alias/config')).toThrow(
+        'PROTECTED_WORKSPACE_FILE'
+      );
+      expect(() => assertModelWorkspacePath(root, '.env.local')).toThrow(
+        'PROTECTED_WORKSPACE_FILE'
+      );
+      expect(assertModelWorkspacePath(root, 'source.ts')).toBe(path.join(root, 'source.ts'));
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

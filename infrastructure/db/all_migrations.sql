@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Co-Vibe Complete Database Schema Migration (001 - 007)
+-- Co-Vibe Complete Database Schema Migration (001 - 009)
 -- Target: Supabase PostgreSQL (SQL Editor)
 -- Instructions: Copy and run this entire script in Supabase SQL Editor
 -- Note: auth.users is already provided and managed by Supabase Auth
@@ -301,7 +301,29 @@ CREATE OR REPLACE TRIGGER set_github_oauth_tokens_updated_at
   EXECUTE FUNCTION set_updated_at();
 
 -- ------------------------------------------------------------------------------
--- 10. Record All Migrations as Applied
+-- 10. Migration 009: Enable Row Level Security
+-- ------------------------------------------------------------------------------
+
+-- The Worker uses a server-only service role. Direct client access must be denied
+-- by default, including on freshly provisioned Supabase databases.
+ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.project_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.workspaces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.repositories ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.collaboration_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.agents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.agent_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.agent_runs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tool_calls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.change_sets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ai_conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.github_oauth_tokens ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------------------------------------
+-- 11. Record All Migrations as Applied
 -- ------------------------------------------------------------------------------
 
 INSERT INTO public.schema_migrations (name) VALUES
@@ -312,5 +334,6 @@ INSERT INTO public.schema_migrations (name) VALUES
   ('005_changesets_conversations.sql'),
   ('006_runtimes_git_audit.sql'),
   ('007_project_join_code.sql'),
-  ('008_github_oauth_tokens.sql')
+  ('008_github_oauth_tokens.sql'),
+  ('009_enable_row_level_security.sql')
 ON CONFLICT (name) DO NOTHING;

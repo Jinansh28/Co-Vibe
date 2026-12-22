@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { redactSecrets } from '@co-vibe/security';
 import type { AITool } from '../model/interface.js';
 
 export interface ToolDefinition<T extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -179,14 +180,16 @@ export class ToolRegistry {
           if (!isSettled) {
             isSettled = true;
             clearTimeout(timer);
-            resolve(result);
+            resolve(redactSecrets(result));
           }
         },
         (error) => {
           if (!isSettled) {
             isSettled = true;
             clearTimeout(timer);
-            resolve(`Error: ${error instanceof Error ? error.message : String(error)}`);
+            resolve(
+              redactSecrets(`Error: ${error instanceof Error ? error.message : String(error)}`)
+            );
           }
         }
       );

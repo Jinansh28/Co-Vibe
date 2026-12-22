@@ -135,6 +135,9 @@ export class DockerManager {
         throw err;
       }
     }
+    for (const [workspaceId, id] of this.workspaceContainers) {
+      if (id === containerId) this.workspaceContainers.delete(workspaceId);
+    }
   }
 
   public async inspectContainer(containerId: string): Promise<Docker.ContainerInspectInfo> {
