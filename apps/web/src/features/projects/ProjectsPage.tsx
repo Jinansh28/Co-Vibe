@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import type { Session, User } from '@supabase/supabase-js';
 import { ProjectMemberRoleSchema, type CreateProjectInput } from '@co-vibe/protocol';
 import { useAuth } from '../auth/useAuth.js';
 import { useNotification } from '../../context/NotificationContext.js';
@@ -8,67 +9,24 @@ import { rememberOpenedProject } from './recentProjects.js';
 import { CreateProjectModal } from './CreateProjectModal.js';
 import { InvalidJoinCodeError, JoinProjectModal } from './JoinProjectModal.js';
 import { apiUrl } from '../../lib/apiConfig.js';
-
-const LOCAL_STORAGE_PROJECTS_KEY = 'co_vibe_projects_cache';
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-function isValidUuid(id?: string | null): id is string {
-  return Boolean(id && UUID_REGEX.test(id));
-}
-
-const DEFAULT_STARTER_PROJECT: ProjectCardData = {
-  id: 'starter-playground',
-  name: 'Co-Vibe Playground',
-  description:
-    'Default collaborative starter workspace with Monaco editor, terminal execution, and AI agent.',
-  createdAt: new Date().toISOString(),
-  role: 'owner',
-  workspaceCount: 1,
-};
-
-function sanitizeCachedProjects(projects: ProjectCardData[]): {
-  sanitized: ProjectCardData[];
-  changed: boolean;
-} {
-  let changed = false;
-  const sanitized = projects.map((project) => {
-    if (project.activeWorkspaceId && !isValidUuid(project.activeWorkspaceId)) {
-      changed = true;
-      const { activeWorkspaceId: _stale, ...rest } = project;
-      return rest;
-    }
-    return project;
-  });
-  return { sanitized, changed };
-}
-
-function getLocalCachedProjects(): ProjectCardData[] {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const cached = localStorage.getItem(LOCAL_STORAGE_PROJECTS_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const { sanitized, changed } = sanitizeCachedProjects(parsed);
-          if (changed) {
-            saveLocalCachedProjects(sanitized);
-          }
-          return sanitized;
-        }
-      }
-    }
-  } catch {
-    /* ignore localStorage errors */
-  }
-  return [DEFAULT_STARTER_PROJECT];
-}
+import {
+  clearProjectCache,
+  getProjectCacheScope,
+  isCurrentProjectCacheScope,
+  isValidUuid,
+  parseProjectCards,
+  readProjectCache,
+  writeProjectCache,
+  type ProjectCacheScope,
+} from './projectCache.js';
 
 async function resolveProjectWorkspaceId(
   projectId: string,
-  role?: 'owner' | 'editor' | 'viewer',
-  accessToken?: string
+  role: 'owner' | 'editor' | 'viewer' | undefined,
+  accessToken: string,
+  isCurrent: () => boolean
 ): Promise<{ workspaceId?: string; workspaceCount?: number }> {
-  if (!isValidUuid(projectId)) {
+  if (!isCurrent() || !isValidUuid(projectId)) {
     return {};
   }
 
@@ -81,7 +39,7 @@ async function resolveProjectWorkspaceId(
     apiUrl(`/api/v1/projects/${encodeURIComponent(projectId)}/workspaces`),
     { headers }
   ).catch(() => null);
-  if (!listRes?.ok) return {};
+  if (!isCurrent() || !listRes?.ok) return {};
 
   const listData = await listRes.json().catch(() => null);
   const workspaces = listData?.workspaces;
@@ -90,7 +48,7 @@ async function resolveProjectWorkspaceId(
     const workspace = workspaces.find((item) => isValidUuid(item?.id));
     return { workspaceId: workspace?.id, workspaceCount: workspaces.length };
   }
-  if (role !== 'owner' && role !== 'editor') return {};
+  if (!isCurrent() || (role !== 'owner' && role !== 'editor')) return {};
 
   const createRes = await fetch(
     apiUrl(`/api/v1/projects/${encodeURIComponent(projectId)}/workspaces`),
@@ -111,16 +69,6 @@ async function resolveProjectWorkspaceId(
   return {};
 }
 
-function saveLocalCachedProjects(projects: ProjectCardData[]): void {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      localStorage.setItem(LOCAL_STORAGE_PROJECTS_KEY, JSON.stringify(projects));
-    }
-  } catch {
-    /* ignore localStorage errors */
-  }
-}
-
 export interface WorkspaceSelectionMeta {
   projectId: string;
   workspaceId?: string;
@@ -134,106 +82,124 @@ interface ProjectsPageProps {
   initialProjects?: ProjectCardData[];
 }
 
-export const ProjectsPage: React.FC<ProjectsPageProps> = ({
+export const ProjectsPage: React.FC<ProjectsPageProps> = (props) => {
+  const { user, session, isLoading, signOut } = useAuth();
+  if (isLoading || !user?.id || !session?.access_token || session.user?.id !== user.id) return null;
+  return (
+    <AccountProjectsPage key={user.id} {...props} user={user} session={session} signOut={signOut} />
+  );
+};
+
+function AccountProjectsPage({
   onOpenWorkspace: navigateToWorkspace,
   onOpenWorkspaceMeta,
   initialProjects,
-}) => {
-  const { user, session, signOut } = useAuth();
+  user,
+  session,
+  signOut,
+}: ProjectsPageProps & {
+  user: User;
+  session: Session;
+  signOut: ReturnType<typeof useAuth>['signOut'];
+}) {
   const { showNotification } = useNotification();
-
   const [projects, setProjects] = useState<ProjectCardData[]>(
-    () => initialProjects || getLocalCachedProjects()
+    () => initialProjects ?? readProjectCache(getProjectCacheScope(user.id)) ?? []
   );
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [offline, setOffline] = useState(false);
+  const projectsRef = useRef(projects);
+  const mounted = useRef(false);
+  const [isLoading, setIsLoading] = useState(!initialProjects);
+  const [listError, setListError] = useState<'offline' | 'denied' | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isJoinModalOpen, setIsJoinModalOpen] = useState(false);
 
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  function isCurrent(scope: ProjectCacheScope | null) {
+    return mounted.current && isCurrentProjectCacheScope(scope);
+  }
+
+  function publishProjects(
+    scope: ProjectCacheScope | null,
+    next: ProjectCardData[],
+    persist = true
+  ) {
+    if (!isCurrent(scope)) return;
+    projectsRef.current = next;
+    if (persist) writeProjectCache(scope, next);
+    setProjects(next);
+  }
+
   useEffect(() => {
     if (initialProjects) return;
-
-    let isMounted = true;
+    const scope = getProjectCacheScope(user.id);
+    const controller = new AbortController();
+    const current = () => !controller.signal.aborted && isCurrent(scope);
     const fetchProjects = async () => {
+      if (!current()) return;
+      setIsLoading(true);
       try {
-        setIsLoading(true);
         const res = await fetch(apiUrl('/api/v1/projects'), {
+          cache: 'no-store',
           headers: {
             'Content-Type': 'application/json',
-            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+            Authorization: `Bearer ${session.access_token}`,
           },
+          signal: controller.signal,
         });
-
-        if (res.ok) {
-          const data = await res.json();
-          if (isMounted) {
-            const mappedProjects: ProjectCardData[] = (data.projects || []).map((p: any) => {
-              const activeWorkspaceId = isValidUuid(p.activeWorkspaceId)
-                ? p.activeWorkspaceId
-                : undefined;
-              return {
-                id: p.id,
-                name: p.name,
-                description: p.description,
-                createdAt: p.createdAt,
-                role: p.role || 'owner',
-                workspaceCount:
-                  typeof p.workspaceCount === 'number'
-                    ? p.workspaceCount
-                    : activeWorkspaceId
-                      ? 1
-                      : 0,
-                activeWorkspaceId,
-                joinCode: p.joinCode,
-              };
-            });
-            setOffline(false);
-            setProjects(mappedProjects);
-            saveLocalCachedProjects(mappedProjects);
-          }
-        } else {
-          // If API fails or backend offline, retain local cached projects
-          if (isMounted) {
-            setOffline(true);
-            const cached = getLocalCachedProjects();
-            setProjects(cached);
-          }
+        if (!current()) return;
+        if (res.status === 401 || res.status === 403) {
+          clearProjectCache(scope);
+          publishProjects(scope, [], false);
+          setListError('denied');
+          return;
         }
-      } catch (err) {
-        if (isMounted) {
-          setOffline(true);
-          const cached = getLocalCachedProjects();
-          setProjects(cached);
+        if (!res.ok) throw new Error('Project service unavailable');
+        const data = await res.json();
+        if (!current()) return;
+        const listed = parseProjectCards(data?.projects);
+        if (listed === null) throw new Error('Invalid project list');
+        publishProjects(scope, listed);
+        setListError(null);
+      } catch {
+        if (current()) {
+          setListError('offline');
+          publishProjects(scope, readProjectCache(scope) ?? projectsRef.current, false);
         }
       } finally {
-        if (isMounted) setIsLoading(false);
+        if (current()) setIsLoading(false);
       }
     };
-
-    fetchProjects();
-    return () => {
-      isMounted = false;
-    };
-  }, [initialProjects, session?.access_token, refresh]);
+    void fetchProjects();
+    return () => controller.abort();
+  }, [initialProjects, user.id, session.access_token, refresh]);
 
   function onOpenWorkspace(projectId: string, workspaceId?: string) {
     if (navigateToWorkspace) {
-      rememberOpenedProject(user?.id, projectId);
+      rememberOpenedProject(user.id, projectId);
       navigateToWorkspace(projectId, workspaceId);
     }
   }
 
   const handleCreateProject = async (data: CreateProjectInput) => {
+    const scope = getProjectCacheScope(user.id);
+    if (!isCurrent(scope)) throw new Error('Your account changed. Sign in to continue.');
     const res = await fetch(apiUrl('/api/v1/projects'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        Authorization: `Bearer ${session.access_token}`,
       },
       body: JSON.stringify(data),
     });
     const response = await res.json().catch(() => null);
+    if (!isCurrent(scope)) throw new Error('Your account changed. Sign in to continue.');
     if (!res.ok)
       throw new Error(response?.message || response?.error || 'Failed to create project.');
     if (!isValidUuid(response?.project?.id))
@@ -252,15 +218,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       description: created.description ?? data.description,
       createdAt: created.createdAt,
       role: response.member?.role,
-      joinCode: created.joinCode,
+      ...(response.member?.role === 'owner' ? { joinCode: created.joinCode } : {}),
       activeWorkspaceId: workspaceId,
       workspaceCount: workspaceId ? 1 : 0,
     };
-    setProjects((prev) => {
-      const next = [project, ...prev.filter((item) => item.id !== project.id)];
-      saveLocalCachedProjects(next);
-      return next;
-    });
+    publishProjects(scope, [
+      project,
+      ...projectsRef.current.filter((item) => item.id !== project.id),
+    ]);
     return async () => {
       if (!(await handleOpen(project, false))) {
         throw new Error(
@@ -271,7 +236,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   };
 
   const handleJoinProject = async (joinCode: string) => {
-    const token = session?.access_token;
+    const scope = getProjectCacheScope(user.id);
+    if (!isCurrent(scope)) throw new Error('Your account changed. Sign in to continue.');
+    const token = session.access_token;
     if (!token) throw new Error('Sign in to join a project.');
     let res: Response;
     try {
@@ -284,6 +251,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       throw new Error('Could not reach the project service. Check your connection and try again.');
     }
     const data = await res.json().catch(() => null);
+    if (!isCurrent(scope)) throw new Error('Your account changed. Sign in to continue.');
     if (!res.ok) {
       if (res.status === 404)
         throw new InvalidJoinCodeError('Invalid or expired collaboration code.');
@@ -326,11 +294,10 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       workspaceCount: workspaceId ? 1 : 0,
       ...(role.data === 'owner' ? { joinCode: project.joinCode } : {}),
     };
-    setProjects((prev) => {
-      const next = [joined, ...prev.filter((item) => item.id !== joined.id)];
-      saveLocalCachedProjects(next);
-      return next;
-    });
+    publishProjects(scope, [
+      joined,
+      ...projectsRef.current.filter((item) => item.id !== joined.id),
+    ]);
     return async () => {
       if (!(await handleOpen(joined, false))) {
         throw new Error(
@@ -341,6 +308,8 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   };
 
   const handleOpen = async (project: ProjectCardData, notifyFailure = true) => {
+    const scope = getProjectCacheScope(user.id);
+    if (!isCurrent(scope)) return false;
     const projectId = project.id;
     let targetWorkspaceId = project.activeWorkspaceId;
     if (isValidUuid(projectId) && !isValidUuid(targetWorkspaceId)) {
@@ -348,12 +317,15 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         const resolved = await resolveProjectWorkspaceId(
           projectId,
           project.role,
-          session?.access_token
+          session.access_token,
+          () => isCurrent(scope)
         );
+        if (!isCurrent(scope)) return false;
         targetWorkspaceId = resolved.workspaceId;
         if (targetWorkspaceId) {
-          setProjects((prev) => {
-            const next = prev.map((item) =>
+          publishProjects(
+            scope,
+            projectsRef.current.map((item) =>
               item.id === projectId
                 ? {
                     ...item,
@@ -361,15 +333,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                     workspaceCount: resolved.workspaceCount ?? item.workspaceCount ?? 1,
                   }
                 : item
-            );
-            saveLocalCachedProjects(next);
-            return next;
-          });
+            )
+          );
         }
       } catch {
         targetWorkspaceId = undefined;
       }
 
+      if (!isCurrent(scope)) return false;
       if (!isValidUuid(targetWorkspaceId)) {
         if (notifyFailure)
           showNotification(
@@ -380,6 +351,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       }
     }
 
+    if (!isCurrent(scope)) return false;
     onOpenWorkspaceMeta?.({
       projectId,
       workspaceId: targetWorkspaceId,
@@ -403,7 +375,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         email={user?.email}
         projects={projects}
         loading={isLoading}
-        offline={offline}
+        listError={listError}
         dialogOpen={isModalOpen || isJoinModalOpen}
         onRetry={() => setRefresh((value) => value + 1)}
         onCreate={() => setIsModalOpen(true)}
@@ -425,6 +397,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       )}
     </>
   );
-};
+}
 
 export default ProjectsPage;

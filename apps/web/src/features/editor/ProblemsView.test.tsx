@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 import { ProblemsView } from './ProblemsView.js';
 import {
@@ -208,6 +208,25 @@ describe('ProblemsView Component & Diagnostics Aggregation', () => {
     // Click to expand again
     fireEvent.click(fileGroup);
     expect(screen.queryByText('Cannot find name "foo". Did you mean "for"?')).not.toBeNull();
+  });
+  it('expands details, retains diagnostic browsing in viewer mode, and reflects marker updates', () => {
+    const fix = vi.fn();
+    const navigate = vi.fn();
+    useDiagnosticsStore.getState().setDiagnostics(sampleDiagnostics);
+    render(<ProblemsView readOnly onFixWithAI={fix} onNavigateToFile={navigate} />);
+    expect(screen.queryAllByRole('button', { name: 'Fix with AI' })).toHaveLength(0);
+    const details = screen.getAllByRole('button', { name: 'Show diagnostic details' })[0];
+    fireEvent.click(details);
+    expect(screen.getByText('AI fixes require workspace edit access.')).toBeDefined();
+    fireEvent.click(screen.getByTestId('problem-row-' + sampleDiagnostics[0].id));
+    expect(navigate).toHaveBeenCalledWith(
+      sampleDiagnostics[0].filePath,
+      sampleDiagnostics[0].startLineNumber,
+      sampleDiagnostics[0].startColumn
+    );
+    act(() => useDiagnosticsStore.getState().setDiagnostics([sampleDiagnostics[1]]));
+    expect(screen.getByText('All (1)')).toBeDefined();
+    expect(fix).not.toHaveBeenCalled();
   });
 });
 

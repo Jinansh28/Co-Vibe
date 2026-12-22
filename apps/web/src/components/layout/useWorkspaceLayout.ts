@@ -9,6 +9,7 @@ const defaults = {
   sidebarWidth: 240,
   agentWidth: 350,
   terminalHeight: 220,
+  previewWidth: 440,
 };
 function restore(key: string | undefined) {
   const result = { ...defaults };
@@ -17,7 +18,7 @@ function restore(key: string | undefined) {
     const data = JSON.parse(localStorage.getItem(key) || '{}');
     for (const name of ['side', 'agent', 'terminal'] as const)
       if (typeof data?.[name] === 'boolean') result[name] = data[name];
-    for (const name of ['sidebarWidth', 'agentWidth', 'terminalHeight'] as const)
+    for (const name of ['sidebarWidth', 'agentWidth', 'terminalHeight', 'previewWidth'] as const)
       if (Number.isFinite(data?.[name])) result[name] = data[name];
   } catch {
     /* Browser storage is optional. */
@@ -35,7 +36,10 @@ export function useWorkspaceLayout(
   const band: Band = width < 900 ? 'mobile' : width < 1200 ? 'narrow' : 'desktop';
   const compact = height < 480;
   const [temporary, setTemporary] = useState<Partial<Record<Panel, boolean>>>({});
-  useEffect(() => setTemporary({}), [band, compact]);
+  useEffect(() => setTemporary({}), [band]);
+  useEffect(() => {
+    if (band !== 'mobile') setTemporary({});
+  }, [compact, band]);
   const current = useRef({ band, compact });
   current.current = { band, compact };
   useEffect(() => {
@@ -58,8 +62,10 @@ export function useWorkspaceLayout(
     (panel === 'terminal' && compact)
       ? temporary[panel] === true
       : prefs[panel];
-  const resize = (name: 'sidebarWidth' | 'agentWidth' | 'terminalHeight', size: number) =>
-    setPrefs((old) => ({ ...old, [name]: size }));
+  const resize = (
+    name: 'sidebarWidth' | 'agentWidth' | 'terminalHeight' | 'previewWidth',
+    size: number
+  ) => setPrefs((old) => ({ ...old, [name]: size }));
   return {
     prefs,
     visible,

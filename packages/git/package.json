@@ -14,5 +14,15 @@
   },
   "devDependencies": {
     "typescript": "^5.6.3"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./diffParser": {
+      "types": "./dist/diffParser.d.ts",
+      "default": "./dist/diffParser.js"
+    }
   }
 }

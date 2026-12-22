@@ -1,268 +1,536 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import React from 'react';
-import { AgentPanel, type CodeSnippetAttachment } from './AgentPanel.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { Session, User } from '@supabase/supabase-js';
+import { AuthContext, type AuthContextType } from '../auth/AuthProvider.js';
+import {
+  AgentPanel,
+  type AgentPanelProps,
+  type CodeSnippetAttachment,
+  type VisualAttachment,
+} from './AgentPanel.js';
+import { historyKey, type AgentTaskRecord, type DiffData } from './agentHistory.js';
 
-describe('AgentPanel Component with Code Snippet Context', () => {
-  const sampleSnippet: CodeSnippetAttachment = {
-    filePath: 'src/auth/jwt.ts',
-    startLine: 12,
-    endLine: 45,
-    code: 'export function verifyToken(token: string) { return jwt.verify(token); }',
+const workspace = 'ws-test';
+const pastId = 'task-past-1';
+const sampleSnippet: CodeSnippetAttachment = {
+  filePath: 'src/auth/jwt.ts',
+  startLine: 12,
+  endLine: 45,
+  code: 'export function verifyToken(token: string) { return jwt.verify(token); }',
+};
+const snapshot: VisualAttachment = {
+  filePath: 'index.html',
+  mimeType: 'image/png',
+  base64: 'aW1hZ2U=',
+};
+const diff: DiffData = {
+  changeSetId: 'cs-1',
+  filePath: 'src/button.ts',
+  originalContent: 'old',
+  modifiedContent: 'new',
+  changedFiles: ['src/button.ts'],
+};
+const past: AgentTaskRecord = {
+  id: pastId,
+  workspaceId: workspace,
+  prompt: 'Add login button',
+  status: 'completed',
+  createdAt: '2026-01-01T10:00:00Z',
+  runCount: 1,
+  hasDiff: true,
+  changeSet: {
+    id: diff.changeSetId,
+    status: 'pending',
+    diffData: diff,
+    changedFiles: diff.changedFiles,
+  },
+  runs: [{ id: 'past-run', status: 'completed' }],
+  toolCalls: [{ runId: 'past-run', toolName: 'read_file', result: 'Tool read_file finished' }],
+  conversations: [
+    { role: 'user', content: 'Add login button' },
+    { role: 'assistant', content: 'Login button proposed.' },
+  ],
+};
+
+function identity(id = 'user-a'): AuthContextType {
+  const user = { id } as User;
+  return {
+    user,
+    session: { user, access_token: 'test-token' } as Session,
+    isLoading: false,
+    signInWithEmail: vi.fn(),
+    signUpWithEmail: vi.fn(),
+    signOut: vi.fn(),
   };
+}
+function panel(props: Partial<AgentPanelProps> = {}, id = 'user-a') {
+  return (
+    <AuthContext.Provider value={identity(id)}>
+      <AgentPanel isOpen {...props} />
+    </AuthContext.Provider>
+  );
+}
+
+type RunPayload = {
+  taskId: string;
+  runId: string;
+  prompt: string;
+  snippet?: CodeSnippetAttachment;
+  image?: { base64: string; mimeType: string };
+};
+type EventFixture = { state: string; stepName: string; message: string; diffData?: DiffData };
+const events = (payload: RunPayload, list: EventFixture[]) =>
+  list
+    .map((event) => JSON.stringify({ taskId: payload.taskId, runId: payload.runId, ...event }))
+    .join('\n');
+const response = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+
+describe('AgentPanel', () => {
+  let runRequests: RunPayload[];
+  let calls: { url: string; method: string; body?: unknown }[];
+  let historyStatus: number;
+  let createStatus: number;
+  let detailStatus: number;
+  let serverTasks: AgentTaskRecord[];
+  let runHandler: (request: RunPayload) => Promise<Response>;
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    global.fetch = vi.fn().mockImplementation((url: string) => {
-      if (url.includes('/api/v1/agent/info')) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({ ok: true, provider: 'Gemini', model: 'gemini-3.5-flash-lite' }),
-        });
-      }
-      if (url.includes('/agent/tasks') && !url.includes('/task-past-1')) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              tasks: [
-                {
-                  id: 'task-past-1',
-                  workspaceId: 'ws-test',
-                  prompt: 'Add login button',
-                  status: 'completed',
-                  createdAt: new Date().toISOString(),
-                  runCount: 1,
-                  hasDiff: true,
-                  changedFiles: ['src/components/LoginButton.tsx'],
-                },
-              ],
-            }),
-        });
-      }
-      if (url.includes('/agent/tasks/task-past-1')) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              task: {
-                id: 'task-past-1',
-                workspaceId: 'ws-test',
-                prompt: 'Add login button',
-                status: 'completed',
-                createdAt: new Date().toISOString(),
-                runCount: 1,
-                hasDiff: true,
-                changedFiles: ['src/components/LoginButton.tsx'],
-                conversations: [
-                  { role: 'user', content: 'Add login button' },
-                  { role: 'assistant', content: 'Login button created successfully' },
-                ],
-                runs: [{ id: 'run-past-1', status: 'completed' }],
-                toolCalls: [],
-                changeSet: {
-                  id: 'cs-past-1',
-                  patch: 'diff --git a/src/components/LoginButton.tsx ...',
-                  changedFiles: ['src/components/LoginButton.tsx'],
-                  status: 'pending',
-                  diffData: {
-                    changeSetId: 'cs-past-1',
-                    filePath: 'src/components/LoginButton.tsx',
-                    originalContent: '',
-                    modifiedContent: '<button>Login</button>',
-                  },
-                },
-              },
-            }),
-        });
-      }
-      if (url.includes('/api/v1/agent/run')) {
-        const stream = new ReadableStream({
-          start(controller) {
-            controller.enqueue(
-              new TextEncoder().encode(
-                JSON.stringify({
-                  taskId: 'task-123',
-                  runId: 'run-123',
-                  state: 'SUCCESS',
-                  stepName: 'Explanation',
-                  message: 'This code verifies JWT tokens.',
-                  percentage: 100,
-                }) + '\n'
-              )
-            );
-            controller.close();
+    localStorage.clear();
+    runRequests = [];
+    calls = [];
+    historyStatus = createStatus = detailStatus = 200;
+    serverTasks = [past];
+    runHandler = async (payload) =>
+      new Response(
+        events(payload, [
+          {
+            state: 'SUCCESS',
+            stepName: 'Task Complete',
+            message: 'This code verifies JWT tokens.',
           },
-        });
-        return Promise.resolve({
-          ok: true,
-          body: stream,
-        });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-    });
-  });
-
-  it('renders code snippet chip when attachedSnippet prop is provided', () => {
-    render(<AgentPanel isOpen={true} attachedSnippet={sampleSnippet} />);
-
-    const badge = screen.getByTestId('agent-snippet-badge');
-    expect(badge).toBeDefined();
-
-    const badgeText = screen.getByTestId('agent-snippet-text');
-    expect(badgeText.textContent).toBe('[Code Snippet: src/auth/jwt.ts:L12-L45]');
-  });
-
-  it('removes code snippet chip and calls onClearSnippet when remove button is clicked', () => {
-    const handleClear = vi.fn();
-    render(
-      <AgentPanel isOpen={true} attachedSnippet={sampleSnippet} onClearSnippet={handleClear} />
-    );
-
-    expect(screen.getByTestId('agent-snippet-badge')).toBeDefined();
-
-    const removeBtn = screen.getByTestId('remove-snippet-btn');
-    fireEvent.click(removeBtn);
-
-    expect(handleClear).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('agent-snippet-badge')).toBeNull();
-  });
-
-  it('prepends code snippet context to prompt payload on submit', async () => {
-    render(<AgentPanel isOpen={true} attachedSnippet={sampleSnippet} />);
-
-    const input = screen.getByPlaceholderText(/Ask agent to generate, modify, or run tests.../i);
-    fireEvent.change(input, { target: { value: 'Explain error scenarios' } });
-
-    const sendBtn = screen.getByRole('button', { name: /Send prompt/i });
-    fireEvent.click(sendBtn);
-
-    await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith(
-        'http://127.0.0.1:7890/api/v1/agent/run',
-        expect.objectContaining({
-          method: 'POST',
-          body: expect.stringContaining('[Code Snippet: src/auth/jwt.ts:L12-L45]'),
-        })
+        ])
       );
-    });
-
-    // Check that body also includes the question and snippet code
-    const fetchCalls = vi.mocked(global.fetch).mock.calls;
-    const runCall = fetchCalls.find((c) => String(c[0]).includes('/api/v1/agent/run'));
-    expect(runCall).toBeDefined();
-    expect(new Headers(runCall?.[1]?.headers).get('Content-Type')).toBe('application/json');
-    const payload = JSON.parse(runCall![1]!.body as string);
-    expect(payload.prompt).toContain('Explain error scenarios');
-    expect(payload.prompt).toContain(sampleSnippet.code);
-    expect(payload.snippet).toEqual(sampleSnippet);
-  });
-
-  it('triggers execution automatically when autoExecute and initialPrompt are provided', async () => {
-    render(
-      <AgentPanel
-        isOpen={true}
-        attachedSnippet={sampleSnippet}
-        initialPrompt="Refactor this function to async/await"
-        autoExecute={true}
-      />
-    );
-
-    await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith(
-        'http://127.0.0.1:7890/api/v1/agent/run',
-        expect.objectContaining({
-          method: 'POST',
-          body: expect.stringContaining('Refactor this function to async/await'),
-        })
-      );
-    });
-  });
-
-  it('renders History tab and displays saved tasks list when clicked', async () => {
-    render(<AgentPanel isOpen={true} workspaceId="ws-test" />);
-
-    const historyTab = screen.getByTestId('agent-history-tab');
-    fireEvent.click(historyTab);
-
-    expect(await screen.findByText('Add login button')).toBeDefined();
-    expect(screen.getByText('DIFF')).toBeDefined();
-    expect(screen.getByText(/completed/i)).toBeDefined();
-  });
-
-  it('loads task details, updates active goal, and displays Review Staged Diff when past task is selected', async () => {
-    const handleReviewDiff = vi.fn();
-    render(<AgentPanel isOpen={true} workspaceId="ws-test" onReviewDiff={handleReviewDiff} />);
-
-    // Switch to history tab
-    fireEvent.click(screen.getByTestId('agent-history-tab'));
-
-    // Click past task
-    const taskItem = await screen.findByText('Add login button');
-    fireEvent.click(taskItem);
-
-    // Active goal and timeline should be updated
-    expect(await screen.findByText(/Task: Add login button/i)).toBeDefined();
-    expect(screen.getByText('Login button created successfully')).toBeDefined();
-
-    // Review Staged Diff button should be visible and clickable
-    const diffBtn = screen.getByTestId('review-past-diff-btn');
-    expect(diffBtn).toBeDefined();
-    fireEvent.click(diffBtn);
-
-    expect(handleReviewDiff).toHaveBeenCalledTimes(1);
-    expect(handleReviewDiff).toHaveBeenCalledWith(
-      expect.objectContaining({
-        changeSetId: 'cs-past-1',
-        filePath: 'src/components/LoginButton.tsx',
-        modifiedContent: '<button>Login</button>',
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method || 'GET';
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+        calls.push({ url, method, body });
+        if (url.includes('/api/v1/agent/info'))
+          return response({ ok: true, provider: 'Ollama', model: 'fixture-model' });
+        if (url.includes('/api/v1/agent/run')) {
+          runRequests.push(body as RunPayload);
+          return runHandler(body as RunPayload);
+        }
+        if (url.includes('/workspaces/') && url.endsWith('/agent/tasks')) {
+          if (method === 'GET') return response({ tasks: serverTasks }, historyStatus);
+          return response({ taskId: 'created-task', runId: 'created-run' }, createStatus);
+        }
+        if (url.endsWith('/agent/tasks/' + pastId)) return response({ task: past }, detailStatus);
+        return response({ ok: true });
       })
     );
   });
-
-  it('persists AI chat and timeline events in local history cache and restores them', async () => {
-    localStorage.clear();
-    render(<AgentPanel isOpen={true} workspaceId="ws-local-test" />);
-
-    const input = screen.getByPlaceholderText(/Ask agent to generate, modify, or run tests.../i);
-    fireEvent.change(input, { target: { value: 'Create auth module' } });
-
-    const sendBtn = screen.getByRole('button', { name: /Send prompt/i });
-    fireEvent.click(sendBtn);
-
-    // Wait for the agent run to complete
-    await waitFor(() => {
-      expect(screen.getByText('This code verifies JWT tokens.')).toBeDefined();
-    });
-
-    // Check localStorage cache
-    const raw = localStorage.getItem('co_vibe_agent_tasks_ws-local-test');
-    expect(raw).toBeTruthy();
-    const tasks = JSON.parse(raw!);
-    expect(tasks.length).toBeGreaterThan(0);
-    const moduleTask = tasks.find((t: any) => t.prompt === 'Create auth module');
-    expect(moduleTask).toBeDefined();
-    expect(moduleTask.conversations.length).toBe(2);
-    expect(moduleTask.conversations[1].content).toContain('This code verifies JWT tokens.');
-
-    // Switch to history tab and verify it renders
-    const historyTab = screen.getByTestId('agent-history-tab');
-    fireEvent.click(historyTab);
-    expect(await screen.findByText('Create auth module')).toBeDefined();
+  afterEach(async () => {
+    await act(async () => {});
+    vi.unstubAllGlobals();
   });
 
-  it('routes agent task history requests to VITE_API_URL when configured', async () => {
+  async function mount(props: Partial<AgentPanelProps> = {}, id = 'user-a') {
+    const view = render(panel(props, id));
+    if (!props.readOnly && props.historyAllowed !== false)
+      await screen.findByText('Ollama (fixture-model)');
+    await act(async () => {});
+    return view;
+  }
+  const input = () => screen.getByRole('textbox', { name: 'Agent prompt' }) as HTMLTextAreaElement;
+  const send = () => screen.getByRole('button', { name: 'Send prompt' }) as HTMLButtonElement;
+  async function submit(text: string) {
+    fireEvent.change(input(), { target: { value: text } });
+    await act(async () => {
+      fireEvent.click(send());
+    });
+  }
+
+  it('shows the idle composer and the single real agent mode, with removable code and snapshot context', async () => {
+    const clearCode = vi.fn(),
+      clearImage = vi.fn();
+    await mount({
+      attachedSnippet: sampleSnippet,
+      attachedImage: snapshot,
+      onClearSnippet: clearCode,
+      onClearAttachment: clearImage,
+    });
+    expect(screen.getByText('What would you like to build?')).toBeTruthy();
+    expect(input().value).toBe('');
+    expect(send().disabled).toBe(true);
+    expect(screen.getByTestId('agent-snippet-text').textContent).toContain('src/auth/jwt.ts');
+    expect(screen.getByTestId('agent-attachment-thumbnail').getAttribute('src')).toBe(
+      'data:image/png;base64,' + snapshot.base64
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Remove code snippet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove attachment' }));
+    expect(clearCode).toHaveBeenCalledOnce();
+    expect(clearImage).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('agent-snippet-badge')).toBeNull();
+    expect(screen.queryByTestId('agent-attachment-badge')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  });
+
+  it('submits with Enter, preserves Shift+Enter, and forwards code and image through the existing contract', async () => {
+    await mount({ attachedSnippet: sampleSnippet, attachedImage: snapshot });
+    fireEvent.change(input(), { target: { value: 'Explain scenarios\nwith examples' } });
+    expect(fireEvent.keyDown(input(), { key: 'Enter', shiftKey: true })).toBe(true);
+    expect(runRequests).toHaveLength(0);
+    await act(async () => {
+      fireEvent.keyDown(input(), { key: 'Enter' });
+    });
+    await screen.findByText('This code verifies JWT tokens.');
+    expect(runRequests).toHaveLength(1);
+    expect(runRequests[0].prompt).toContain('[Code Snippet: src/auth/jwt.ts:L12-L45]');
+    expect(runRequests[0].prompt).toContain('Explain scenarios\nwith examples');
+    expect(runRequests[0].snippet).toEqual(sampleSnippet);
+    expect(runRequests[0].image).toEqual({ mimeType: 'image/png', base64: snapshot.base64 });
+    await waitFor(() => expect(input().value).toBe(''));
+    expect(screen.queryByTestId('agent-attachment-badge')).toBeNull();
+  });
+
+  it('prevents duplicate submissions and preserves a running task while hidden, resized and in history', async () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    runHandler = async (payload) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(ctrl) {
+            controller = ctrl;
+            ctrl.enqueue(
+              new TextEncoder().encode(
+                events(payload, [
+                  {
+                    state: 'EXECUTING',
+                    stepName: 'Execute Tool',
+                    message: 'Executing tool read_file',
+                  },
+                ]) + '\n'
+              )
+            );
+          },
+        })
+      );
+    const view = await mount({ workspaceId: workspace });
+    fireEvent.change(input(), { target: { value: 'Inspect the source' } });
+    await act(async () => {
+      fireEvent.click(send());
+      fireEvent.keyDown(input(), { key: 'Enter' });
+    });
+    await screen.findByText('Executing tool read_file');
+    expect(runRequests).toHaveLength(1);
+    expect(send().disabled).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'New conversation' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    const live = screen.getByTestId('agent-panel');
+    await act(async () =>
+      view.rerender(panel({ workspaceId: workspace, isOpen: false, width: 280 }))
+    );
+    expect(live.hidden).toBe(true);
+    await act(async () =>
+      view.rerender(panel({ workspaceId: workspace, isOpen: true, width: 320 }))
+    );
+    expect(screen.getByTestId('agent-panel')).toBe(live);
+    expect(screen.getByText('Executing tool read_file')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('agent-history-tab'));
+    expect(((await screen.findByTestId('history-task-item')) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    fireEvent.click(screen.getByTestId('agent-stream-tab'));
+    await act(async () => {
+      controller.enqueue(
+        new TextEncoder().encode(
+          events(runRequests[0], [
+            { state: 'EXECUTING', stepName: 'Tool Result', message: 'Tool read_file finished' },
+            { state: 'SUCCESS', stepName: 'Task Complete', message: 'Read operation returned.' },
+          ])
+        )
+      );
+      controller.close();
+    });
+    await screen.findByText('Read operation returned.');
+    await waitFor(() => expect(input().value).toBe(''));
+    expect(runRequests).toHaveLength(1);
+  });
+
+  it('retains prompt and attachments after an HTTP failure and allows an explicit retry', async () => {
+    runHandler = async () => response({ error: 'Selected model cannot process images' }, 503);
+    await mount({ attachedSnippet: sampleSnippet, attachedImage: snapshot });
+    await submit('Analyze this preview');
+    await screen.findByText(/Selected model cannot process images.*draft/i);
+    expect(input().value).toBe('Analyze this preview');
+    expect(screen.getByTestId('agent-attachment-badge')).toBeTruthy();
+    expect(screen.getByTestId('agent-snippet-badge')).toBeTruthy();
+    expect(send().disabled).toBe(false);
+    runHandler = async (payload) =>
+      new Response(
+        events(payload, [
+          { state: 'SUCCESS', stepName: 'Task Complete', message: 'Retry succeeded.' },
+        ])
+      );
+    await act(async () => fireEvent.click(send()));
+    await screen.findByText('Retry succeeded.');
+    expect(runRequests).toHaveLength(2);
+    expect(runRequests[1].image).toEqual(runRequests[0].image);
+  });
+
+  it('reports an interrupted stream without claiming success', async () => {
+    runHandler = async (payload) =>
+      new Response(
+        events(payload, [
+          { state: 'EXECUTING', stepName: 'Model Query', message: 'Querying model' },
+        ])
+      );
+    await mount();
+    await submit('Inspect files');
+    await screen.findByText(/stream closed before a final result.*draft/i);
+    expect(screen.getByTestId('agent-outcome').textContent).toContain('Interrupted');
+    expect(input().value).toBe('Inspect files');
+  });
+
+  it('displays only the supplied activities, keeps pending approval after a successful response, and reflects review outcome', async () => {
+    const review = vi.fn();
+    runHandler = async (payload) =>
+      new Response(
+        events(payload, [
+          { state: 'PLANNING', stepName: 'Gather Context', message: 'Retrieving context' },
+          { state: 'EXECUTING', stepName: 'Execute Tool', message: 'Executing tool write_file' },
+          {
+            state: 'AWAITING_APPROVAL',
+            stepName: 'Diff Review',
+            message: 'Proposed modifications to src/button.ts',
+            diffData: diff,
+          },
+          { state: 'EXECUTING', stepName: 'Tool Result', message: 'Tool write_file finished' },
+          { state: 'EXECUTING', stepName: 'Run Tests', message: 'Running automated tests' },
+          { state: 'SUCCESS', stepName: 'Task Complete', message: 'Prepared the changes.' },
+        ])
+      );
+    const view = await mount({ workspaceId: workspace, onReviewDiff: review });
+    await submit('Update button');
+    await screen.findByText('Prepared the changes.');
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-outcome').textContent).toContain('Awaiting review')
+    );
+    expect(screen.getByText('Tool write_file finished')).toBeTruthy();
+    const startedTool = screen.getByText('Executing tool write_file').closest('li');
+    expect(startedTool?.textContent).toContain('Returned');
+
+    expect(screen.queryByText(/tests passed/i)).toBeNull();
+    expect(screen.getByTestId('agent-review-card').textContent).toContain('1 affected file');
+    expect(
+      calls.some(
+        (call) => call.method === 'PATCH' && JSON.stringify(call.body).includes('awaiting_review')
+      )
+    ).toBe(true);
+    fireEvent.click(screen.getByTestId('review-diff-button'));
+    expect(review).toHaveBeenCalledWith(diff, expect.objectContaining({ status: 'pending' }));
+    await act(async () =>
+      view.rerender(panel({ workspaceId: workspace, onReviewDiff: review, isOpen: false }))
+    );
+    await act(async () => view.rerender(panel({ workspaceId: workspace, onReviewDiff: review })));
+    expect(screen.getByTestId('review-diff-button')).toBeTruthy();
+    await act(async () =>
+      view.rerender(
+        panel({
+          workspaceId: workspace,
+          reviewOutcome: { changeSetId: diff.changeSetId, status: 'accepted' },
+        })
+      )
+    );
+    expect(screen.queryByTestId('review-diff-button')).toBeNull();
+    expect(screen.getByTestId('agent-outcome').textContent).toContain('Changes accepted');
+  });
+
+  it('restores the exact saved proposal and review failure after reopening the workspace', async () => {
+    const review = vi.fn();
+    const first = await mount({ workspaceId: workspace, onReviewDiff: review });
+    fireEvent.click(screen.getByTestId('agent-history-tab'));
+    await screen.findByText('Add login button');
+    await act(async () => fireEvent.click(screen.getByTestId('history-task-item')));
+    await act(async () =>
+      first.rerender(
+        panel({
+          workspaceId: workspace,
+          onReviewDiff: review,
+          reviewOutcome: {
+            changeSetId: diff.changeSetId,
+            status: 'conflicted',
+            message: 'Original changed',
+          },
+        })
+      )
+    );
+    expect(screen.getByTestId('agent-review-card').textContent).toContain('Conflicted');
+    first.unmount();
+    await mount({ workspaceId: workspace, onReviewDiff: review });
+    fireEvent.click(screen.getByTestId('agent-history-tab'));
+    await screen.findByText('Add login button');
+    await act(async () => fireEvent.click(screen.getByTestId('history-task-item')));
+    expect(screen.getByTestId('agent-review-card').textContent).toContain('Conflicted');
+    fireEvent.click(screen.getByTestId('review-diff-button'));
+    expect(review).toHaveBeenCalledWith(
+      diff,
+      expect.objectContaining({ status: 'conflicted', message: 'Original changed', taskId: pastId })
+    );
+  });
+
+  it('renders confirmed failure and cancellation events without fake controls', async () => {
+    runHandler = async (payload) =>
+      new Response(
+        events(payload, [
+          {
+            state: 'FAILED',
+            stepName: 'Execute Tool',
+            message: 'Tool failed: permission rejected',
+          },
+        ])
+      );
+    await mount();
+    await submit('Execute a tool');
+    expect(screen.getByTestId('agent-outcome').textContent).toContain('Failed');
+    expect(screen.getByTestId('agent-timeline').textContent).toContain(
+      'Tool failed: permission rejected'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+    runHandler = async (payload) =>
+      new Response(
+        events(payload, [
+          { state: 'CANCELLED', stepName: 'Task Cancelled', message: 'Task cancelled by runtime' },
+        ])
+      );
+    await submit('Another task');
+    expect(screen.getByTestId('agent-outcome').textContent).toContain('Cancelled');
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  });
+
+  it('loads authorized saved conversations and continues the original task with prior conversation context', async () => {
+    const review = vi.fn();
+    await mount({ workspaceId: workspace, onReviewDiff: review });
+    fireEvent.click(screen.getByTestId('agent-history-tab'));
+    await screen.findByText('Add login button');
+    await act(async () => fireEvent.click(screen.getByTestId('history-task-item')));
+    expect(screen.getByText('Login button proposed.')).toBeTruthy();
+    expect(screen.getByTestId('agent-review-card')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('review-diff-button'));
+    expect(review).toHaveBeenCalledWith(diff, expect.objectContaining({ status: 'pending' }));
+    await submit('Explain the proposed change');
+    expect(runRequests[0].taskId).toBe(pastId);
+    expect(runRequests[0].prompt).toContain('Login button proposed.');
+    expect(
+      calls.some((call) => call.url.endsWith('/conversations') && call.method === 'POST')
+    ).toBe(true);
+    expect(screen.getByText('This code verifies JWT tokens.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+    expect(screen.getByText('What would you like to build?')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('agent-history-tab'));
+    expect(await screen.findByText('Add login button')).toBeTruthy();
+  });
+
+  it('keeps local history scoped to the authenticated user and workspace, ignoring the old unscoped cache', async () => {
+    serverTasks = [];
+    historyStatus = 503;
+    localStorage.setItem(
+      'co_vibe_agent_tasks_' + workspace,
+      JSON.stringify([{ ...past, prompt: 'Unscoped private history' }])
+    );
+    const view = await mount({ workspaceId: workspace });
+    await submit('Private user A task');
+    await waitFor(() =>
+      expect(localStorage.getItem(historyKey('user-a', workspace)!)).toContain(
+        'Private user A task'
+      )
+    );
+    fireEvent.click(screen.getByTestId('agent-history-tab'));
+    expect(await screen.findByText('Private user A task')).toBeTruthy();
+    await act(async () => view.rerender(panel({ workspaceId: workspace }, 'user-b')));
+    fireEvent.click(screen.getByTestId('agent-history-tab'));
+    await screen.findByText('No saved conversations yet.');
+    expect(screen.queryByText('Private user A task')).toBeNull();
+    expect(screen.queryByText('Unscoped private history')).toBeNull();
+  });
+
+  it('blocks denied task creation and never falls back to runtime execution on an authorization error', async () => {
+    createStatus = 403;
+    await mount({ workspaceId: workspace });
+    await submit('Modify a file');
+    await screen.findByText(/Workspace agent access was denied.*draft/i);
+    expect(runRequests).toHaveLength(0);
+    expect(input().value).toBe('Modify a file');
+  });
+
+  it('allows a verified viewer to browse server history and inspect the saved proposal without mutation actions', async () => {
+    const viewDiff = vi.fn();
+    await mount({
+      onReviewDiff: viewDiff,
+      workspaceId: workspace,
+      readOnly: true,
+      historyAllowed: true,
+      initialPrompt: 'Run shell command',
+      autoExecute: true,
+    });
+    expect(send().disabled).toBe(true);
+    expect(input().disabled).toBe(true);
+    expect(runRequests).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('agent-history-tab'));
+    await screen.findByText('Add login button');
+    await act(async () => fireEvent.click(screen.getByTestId('history-task-item')));
+    expect(screen.getByText('Login button proposed.')).toBeTruthy();
+    expect(screen.queryByTestId('review-diff-button')).toBeNull();
+    fireEvent.click(screen.getByTestId('view-diff-button'));
+    expect(viewDiff).toHaveBeenCalledWith(diff, expect.objectContaining({ status: 'pending' }));
+    expect(runRequests).toHaveLength(0);
+  });
+
+  it('rejects unauthorized saved conversation detail even when locally cached', async () => {
+    detailStatus = 403;
+    await mount({ workspaceId: workspace });
+    fireEvent.click(screen.getByTestId('agent-history-tab'));
+    await screen.findByText('Add login button');
+    await act(async () => fireEvent.click(screen.getByTestId('history-task-item')));
+    expect(screen.getByText(/conversation is unavailable or access was denied/i)).toBeTruthy();
+    expect(screen.queryByText('Login button proposed.')).toBeNull();
+  });
+
+  it('executes explicit editor actions once and accepts a later identical action with a new request ID', async () => {
+    const props = {
+      initialPrompt: 'Refactor this function',
+      attachedSnippet: sampleSnippet,
+      autoExecute: true,
+      autoRequestId: 1,
+    };
+    const view = await mount(props);
+    await waitFor(() => expect(runRequests).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-outcome').textContent).toContain('Response complete')
+    );
+    await act(async () => view.rerender(panel(props)));
+    expect(runRequests).toHaveLength(1);
+    await act(async () => view.rerender(panel({ ...props, autoRequestId: 2 })));
+    await waitFor(() => expect(runRequests).toHaveLength(2));
+  });
+
+  it('uses the configured API origin for history requests', async () => {
     vi.stubEnv('VITE_API_URL', 'https://co-vibe-api.workers.dev/');
     try {
-      render(<AgentPanel isOpen={true} workspaceId="ws-prod" />);
-      await waitFor(() => {
-        expect(global.fetch).toHaveBeenCalledWith(
-          'https://co-vibe-api.workers.dev/api/v1/workspaces/ws-prod/agent/tasks',
-          expect.any(Object)
-        );
-      });
+      await mount({ workspaceId: workspace });
+      await waitFor(() =>
+        expect(
+          calls.some(
+            (call) =>
+              call.url === 'https://co-vibe-api.workers.dev/api/v1/workspaces/ws-test/agent/tasks'
+          )
+        ).toBe(true)
+      );
     } finally {
       vi.unstubAllEnvs();
     }

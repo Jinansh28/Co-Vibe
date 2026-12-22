@@ -228,4 +228,36 @@ describe('ChangeSetManager', { timeout: 45000 }, () => {
     expect(finalContent).toContain('line 10\n');
     expect(finalContent).not.toContain('line 10 agent');
   });
+  it('applies a selected file only and preserves dirty files when a diverged proposal cannot apply', async () => {
+    await fs.writeFile(path.join(workspacePath, 'one.txt'), 'one\n');
+    await fs.writeFile(path.join(workspacePath, 'two words.txt'), 'two\n');
+    await execGit(['add', '.']);
+    await execGit(['commit', '-m', 'base']);
+    const baseRevision = await execGit(['rev-parse', 'HEAD']);
+    await fs.writeFile(path.join(workspacePath, 'one.txt'), 'proposed one\n');
+    await fs.writeFile(path.join(workspacePath, 'two words.txt'), 'proposed two\n');
+    const patch = await execGitRaw(['diff']);
+    await execGit(['restore', '--', 'one.txt', 'two words.txt']);
+    const changeSet: ChangeSet = {
+      id: 'file-selection',
+      taskId: 'task',
+      baseRevision,
+      status: 'pending',
+      patch,
+      changedFiles: ['one.txt', 'two words.txt'],
+    };
+    expect(await manager.applyChangeSet(changeSet, ['one.txt #1 @@ -1 +1 @@'])).toBe('accepted');
+    expect(await fs.readFile(path.join(workspacePath, 'one.txt'), 'utf8')).toBe('proposed one\n');
+    expect(await fs.readFile(path.join(workspacePath, 'two words.txt'), 'utf8')).toBe('two\n');
+    await execGit(['add', 'one.txt']);
+    await execGit(['commit', '-m', 'advance HEAD']);
+    await fs.writeFile(path.join(workspacePath, 'two words.txt'), 'unsaved human disk edit\n');
+    expect(await manager.applyChangeSet(changeSet, ['two words.txt #1 @@ -1 +1 @@'])).toBe(
+      'conflicted'
+    );
+    expect(await fs.readFile(path.join(workspacePath, 'two words.txt'), 'utf8')).toBe(
+      'unsaved human disk edit\n'
+    );
+    expect(await fs.readFile(path.join(workspacePath, 'one.txt'), 'utf8')).toBe('proposed one\n');
+  });
 });

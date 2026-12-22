@@ -1,14 +1,29 @@
 import React, { useState, useMemo } from 'react';
-import { useDiagnosticsStore, DiagnosticItem } from './useDiagnosticsStore.js';
+import { useDiagnosticsStore, type DiagnosticItem } from './useDiagnosticsStore.js';
 import { useEditorStore } from './useEditorStore.js';
+import '../terminal/terminal.css';
 
 export interface ProblemsViewProps {
+  readOnly?: boolean;
   onNavigateToFile?: (filePath: string, line: number, column: number) => void;
   onFixWithAI?: (item: DiagnosticItem) => void;
   onFixAllWithAI?: (items: DiagnosticItem[]) => void;
 }
-
+function SeverityIcon({ severity }: { severity: DiagnosticItem['severity'] }) {
+  const label = severity === 'error' ? 'Error' : severity === 'warning' ? 'Warning' : 'Info';
+  return (
+    <span
+      data-testid={'severity-icon-' + severity}
+      title={label}
+      aria-label={label}
+      className={'td-severity td-' + severity}
+    >
+      {severity === 'error' ? '⊗' : severity === 'warning' ? '△' : 'ⓘ'}
+    </span>
+  );
+}
 export const ProblemsView: React.FC<ProblemsViewProps> = ({
+  readOnly = false,
   onNavigateToFile,
   onFixWithAI,
   onFixAllWithAI,
@@ -17,489 +32,232 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
   const [filterSeverity, setFilterSeverity] = useState<'all' | 'error' | 'warning' | 'info'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-
-  const totalCount = diagnostics.length;
-  const errorCount = useMemo(
-    () => diagnostics.filter((d) => d.severity === 'error').length,
+  const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
+  const counts = useMemo(
+    () => ({
+      all: diagnostics.length,
+      error: diagnostics.filter((item) => item.severity === 'error').length,
+      warning: diagnostics.filter((item) => item.severity === 'warning').length,
+      info: diagnostics.filter((item) => item.severity === 'info').length,
+    }),
     [diagnostics]
   );
-  const warningCount = useMemo(
-    () => diagnostics.filter((d) => d.severity === 'warning').length,
-    [diagnostics]
-  );
-  const infoCount = useMemo(
-    () => diagnostics.filter((d) => d.severity === 'info').length,
-    [diagnostics]
-  );
-
-  // Filter diagnostics based on severity and search query
-  const filteredDiagnostics = useMemo(() => {
-    return diagnostics.filter((item) => {
-      if (filterSeverity !== 'all' && item.severity !== filterSeverity) {
-        return false;
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesMsg = item.message.toLowerCase().includes(q);
-        const matchesFile = item.filePath.toLowerCase().includes(q);
-        const matchesCode = item.code ? item.code.toLowerCase().includes(q) : false;
-        return matchesMsg || matchesFile || matchesCode;
-      }
-      return true;
-    });
-  }, [diagnostics, filterSeverity, searchQuery]);
-
-  // Group filtered diagnostics by filePath
-  const groupedDiagnostics = useMemo(() => {
-    const groups: Record<string, DiagnosticItem[]> = {};
-    for (const item of filteredDiagnostics) {
-      if (!groups[item.filePath]) {
-        groups[item.filePath] = [];
-      }
-      groups[item.filePath].push(item);
+  const groups = useMemo(() => {
+    const result = new Map<string, DiagnosticItem[]>();
+    const query = searchQuery.trim().toLowerCase();
+    for (const item of diagnostics) {
+      if (filterSeverity !== 'all' && item.severity !== filterSeverity) continue;
+      if (
+        query &&
+        ![item.filePath, item.message, item.code, item.source].some((text) =>
+          text?.toLowerCase().includes(query)
+        )
+      )
+        continue;
+      const items = result.get(item.filePath) || [];
+      items.push(item);
+      result.set(item.filePath, items);
     }
-    return groups;
-  }, [filteredDiagnostics]);
-
-  const toggleGroupCollapse = (filePath: string) => {
-    setCollapsedGroups((prev) => ({
-      ...prev,
-      [filePath]: !prev[filePath],
-    }));
-  };
-
-  const handleRowClick = (item: DiagnosticItem) => {
-    if (onNavigateToFile) {
-      onNavigateToFile(item.filePath, item.startLineNumber, item.startColumn);
-    } else {
+    return result;
+  }, [diagnostics, filterSeverity, searchQuery]);
+  function navigate(item: DiagnosticItem) {
+    if (!item.filePath) return;
+    if (onNavigateToFile) onNavigateToFile(item.filePath, item.startLineNumber, item.startColumn);
+    else
       useEditorStore
         .getState()
         .navigateToPosition(item.filePath, item.startLineNumber, item.startColumn);
-    }
-  };
-
-  const handleFixAll = () => {
-    const errorItems = diagnostics.filter((d) => d.severity === 'error');
-    if (onFixAllWithAI) {
-      onFixAllWithAI(errorItems);
-    } else if (onFixWithAI && errorItems.length > 0) {
-      onFixWithAI(errorItems[0]);
-    }
-  };
-
-  // If no diagnostics exist at all across the workspace
-  if (totalCount === 0) {
+  }
+  const hasContext = (item: DiagnosticItem) =>
+    Boolean(item.filePath.trim() && item.message.trim() && item.startLineNumber > 0);
+  if (!counts.all)
     return (
-      <div
-        data-testid="problems-empty-state"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          height: '100%',
-          minHeight: '120px',
-          color: 'var(--success, #3fb950)',
-          fontSize: '12px',
-          fontFamily: 'var(--font-code, monospace)',
-          gap: '8px',
-        }}
-      >
-        <span style={{ fontSize: '14px', fontWeight: 'bold' }}>✓</span>
-        <span>No diagnostics or errors detected.</span>
+      <div className="td-problems-empty" data-testid="problems-empty-state">
+        <span aria-hidden="true">✓</span>
+        <div>
+          <strong>No diagnostics or errors detected.</strong>
+          <small>Editor diagnostics appear here when available.</small>
+        </div>
       </div>
     );
-  }
-
-  const renderSeverityIcon = (severity: DiagnosticItem['severity']) => {
-    switch (severity) {
-      case 'error':
-        return (
-          <span
-            data-testid="severity-icon-error"
-            title="Error"
-            style={{
-              color: 'var(--error, #f85149)',
-              fontWeight: 'bold',
-              fontSize: '13px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '16px',
-            }}
-          >
-            ✕
-          </span>
-        );
-      case 'warning':
-        return (
-          <span
-            data-testid="severity-icon-warning"
-            title="Warning"
-            style={{
-              color: 'var(--warning, #d29922)',
-              fontWeight: 'bold',
-              fontSize: '13px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '16px',
-            }}
-          >
-            ⚠
-          </span>
-        );
-      case 'info':
-      default:
-        return (
-          <span
-            data-testid="severity-icon-info"
-            title="Info"
-            style={{
-              color: 'var(--info, #58a6ff)',
-              fontWeight: 'bold',
-              fontSize: '13px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '16px',
-            }}
-          >
-            ℹ
-          </span>
-        );
-    }
-  };
-
   return (
-    <div
-      data-testid="problems-view"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        color: 'var(--text-primary, #c9d1d9)',
-        fontFamily: 'var(--font-code, monospace)',
-        fontSize: '12px',
-      }}
-    >
-      {/* Filter and Action Toolbar */}
-      <div
-        data-testid="problems-toolbar"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '6px 10px',
-          borderBottom: '1px solid var(--border-subtle, #30363d)',
-          backgroundColor: 'var(--bg-panel-raised, #161b22)',
-          gap: '8px',
-          flexWrap: 'wrap',
-        }}
-      >
-        {/* Severity Filter Toggles */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <button
-            data-testid="filter-all-btn"
-            onClick={() => setFilterSeverity('all')}
-            style={{
-              padding: '2px 8px',
-              borderRadius: 'var(--radius-xs, 3px)',
-              fontSize: '11px',
-              border: 'none',
-              cursor: 'pointer',
-              backgroundColor:
-                filterSeverity === 'all' ? 'var(--bg-panel-solid, #21262d)' : 'transparent',
-              color:
-                filterSeverity === 'all'
-                  ? 'var(--text-primary, #ffffff)'
-                  : 'var(--text-muted, #8b949e)',
-              fontWeight: filterSeverity === 'all' ? 600 : 400,
-            }}
-          >
-            All ({totalCount})
-          </button>
-          <button
-            data-testid="filter-errors-btn"
-            onClick={() => setFilterSeverity('error')}
-            style={{
-              padding: '2px 8px',
-              borderRadius: 'var(--radius-xs, 3px)',
-              fontSize: '11px',
-              border: 'none',
-              cursor: 'pointer',
-              backgroundColor:
-                filterSeverity === 'error' ? 'rgba(248, 81, 73, 0.15)' : 'transparent',
-              color:
-                filterSeverity === 'error' ? 'var(--error, #f85149)' : 'var(--text-muted, #8b949e)',
-              fontWeight: filterSeverity === 'error' ? 600 : 400,
-            }}
-          >
-            Errors ({errorCount})
-          </button>
-          <button
-            data-testid="filter-warnings-btn"
-            onClick={() => setFilterSeverity('warning')}
-            style={{
-              padding: '2px 8px',
-              borderRadius: 'var(--radius-xs, 3px)',
-              fontSize: '11px',
-              border: 'none',
-              cursor: 'pointer',
-              backgroundColor:
-                filterSeverity === 'warning' ? 'rgba(210, 153, 34, 0.15)' : 'transparent',
-              color:
-                filterSeverity === 'warning'
-                  ? 'var(--warning, #d29922)'
-                  : 'var(--text-muted, #8b949e)',
-              fontWeight: filterSeverity === 'warning' ? 600 : 400,
-            }}
-          >
-            Warnings ({warningCount})
-          </button>
-          {infoCount > 0 && (
-            <button
-              data-testid="filter-info-btn"
-              onClick={() => setFilterSeverity('info')}
-              style={{
-                padding: '2px 8px',
-                borderRadius: 'var(--radius-xs, 3px)',
-                fontSize: '11px',
-                border: 'none',
-                cursor: 'pointer',
-                backgroundColor:
-                  filterSeverity === 'info' ? 'rgba(88, 166, 255, 0.15)' : 'transparent',
-                color:
-                  filterSeverity === 'info' ? 'var(--info, #58a6ff)' : 'var(--text-muted, #8b949e)',
-                fontWeight: filterSeverity === 'info' ? 600 : 400,
-              }}
-            >
-              Info ({infoCount})
-            </button>
-          )}
+    <div className="td-problems" data-testid="problems-view">
+      <div className="td-problems-toolbar" data-testid="problems-toolbar">
+        <div className="td-filters" aria-label="Diagnostic severity">
+          {(['all', 'error', 'warning', 'info'] as const)
+            .filter((severity) => severity !== 'info' || counts.info > 0)
+            .map((severity) => (
+              <button
+                key={severity}
+                type="button"
+                data-testid={
+                  'filter-' +
+                  (severity === 'error'
+                    ? 'errors'
+                    : severity === 'warning'
+                      ? 'warnings'
+                      : severity) +
+                  '-btn'
+                }
+                aria-pressed={filterSeverity === severity}
+                className={'td-filter td-' + severity}
+                onClick={() => setFilterSeverity(severity)}
+              >
+                {severity === 'all'
+                  ? 'All'
+                  : severity === 'error'
+                    ? 'Errors'
+                    : severity === 'warning'
+                      ? 'Warnings'
+                      : 'Info'}{' '}
+                ({counts[severity]})
+              </button>
+            ))}
         </div>
-
-        {/* Search input & Fix All Action */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="td-problems-tools">
           <input
             data-testid="problems-search-input"
-            type="text"
+            aria-label="Filter problems"
+            type="search"
+            placeholder="Filter problems…"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter problems..."
-            style={{
-              background: '#0a0f14',
-              border: '1px solid var(--border-subtle, #30363d)',
-              borderRadius: 'var(--radius-xs, 3px)',
-              color: 'var(--text-primary, #c9d1d9)',
-              padding: '2px 8px',
-              fontSize: '11px',
-              outline: 'none',
-              width: '160px',
-            }}
+            onChange={(event) => setSearchQuery(event.target.value)}
           />
-          {errorCount > 1 && (
+          {!readOnly && onFixAllWithAI && counts.error > 1 && (
             <button
+              className="td-button td-ai"
               data-testid="fix-all-with-ai-btn"
-              onClick={handleFixAll}
-              title="Fix all errors with AI Agent"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '3px 10px',
-                fontSize: '11px',
-                fontWeight: 600,
-                color: '#ffffff',
-                backgroundColor: 'var(--accent, #6366f1)',
-                border: 'none',
-                borderRadius: 'var(--radius-xs, 3px)',
-                cursor: 'pointer',
-                transition: 'opacity 0.15s ease',
-              }}
+              onClick={() =>
+                onFixAllWithAI(
+                  diagnostics.filter((item) => item.severity === 'error' && hasContext(item))
+                )
+              }
             >
-              <span>⚡ Fix All with AI ({errorCount})</span>
+              Fix All with AI ({counts.error})
             </button>
           )}
         </div>
       </div>
-
-      {/* Grouped Problem List */}
-      <div
-        data-testid="problems-list"
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: '4px 0',
-        }}
-      >
-        {Object.keys(groupedDiagnostics).length === 0 ? (
-          <div
-            data-testid="problems-no-results"
-            style={{
-              padding: '16px',
-              color: 'var(--text-muted, #8b949e)',
-              textAlign: 'center',
-            }}
-          >
+      <div className="td-problems-list" data-testid="problems-list">
+        {groups.size === 0 ? (
+          <div className="td-message" data-testid="problems-no-results">
             No diagnostics match current filter.
           </div>
         ) : (
-          Object.entries(groupedDiagnostics).map(([filePath, items]) => {
-            const isCollapsed = collapsedGroups[filePath] ?? false;
-            const fileErrors = items.filter((i) => i.severity === 'error').length;
-            const fileWarnings = items.filter((i) => i.severity === 'warning').length;
-
+          [...groups].map(([filePath, items]) => {
+            const collapsed = collapsedGroups[filePath] ?? false;
+            const errors = items.filter((item) => item.severity === 'error').length;
+            const warnings = items.filter((item) => item.severity === 'warning').length;
             return (
-              <div key={filePath} style={{ marginBottom: '6px' }}>
-                {/* File Group Header */}
-                <div
-                  data-testid={`file-group-${filePath}`}
-                  onClick={() => toggleGroupCollapse(filePath)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    padding: '4px 10px',
-                    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-                    cursor: 'pointer',
-                    userSelect: 'none',
-                    gap: '6px',
-                    fontWeight: 600,
-                  }}
+              <section key={filePath} className="td-file-group">
+                <button
+                  type="button"
+                  className="td-file-toggle"
+                  aria-expanded={!collapsed}
+                  data-testid={'file-group-' + filePath}
+                  onClick={() =>
+                    setCollapsedGroups((previous) => ({ ...previous, [filePath]: !collapsed }))
+                  }
                 >
-                  <span
-                    style={{ fontSize: '10px', color: 'var(--text-muted, #8b949e)', width: '12px' }}
-                  >
-                    {isCollapsed ? '▶' : '▼'}
+                  <span aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
+                  <span className="td-file-name" title={filePath}>
+                    {filePath || 'Unknown file'}
                   </span>
-                  <span style={{ color: 'var(--text-primary, #c9d1d9)' }}>{filePath}</span>
-                  <span
-                    style={{
-                      fontSize: '10px',
-                      color: 'var(--text-muted, #8b949e)',
-                      marginLeft: 'auto',
-                    }}
-                  >
-                    (
-                    {[
-                      fileErrors > 0 ? `${fileErrors} error${fileErrors > 1 ? 's' : ''}` : null,
-                      fileWarnings > 0
-                        ? `${fileWarnings} warning${fileWarnings > 1 ? 's' : ''}`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(', ') || `${items.length} items`}
-                    )
+                  <span className="td-file-count">
+                    {errors > 0 && (
+                      <span className="td-error">
+                        {errors} {errors === 1 ? 'error' : 'errors'}
+                      </span>
+                    )}
+                    {warnings > 0 && (
+                      <span className="td-warning">
+                        {warnings} {warnings === 1 ? 'warning' : 'warnings'}
+                      </span>
+                    )}
+                    {errors === 0 && warnings === 0 && <span>{items.length} info</span>}
                   </span>
-                </div>
-
-                {/* Items in File */}
-                {!isCollapsed && (
-                  <div>
-                    {items.map((item) => (
-                      <div
-                        key={item.id}
-                        data-testid={`problem-row-${item.id}`}
-                        onClick={() => handleRowClick(item)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          padding: '5px 12px 5px 28px',
-                          borderBottom: '1px solid rgba(255, 255, 255, 0.02)',
-                          cursor: 'pointer',
-                          gap: '8px',
-                          transition: 'background-color 0.15s ease',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.05)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = 'transparent';
-                        }}
-                      >
-                        {/* Severity Icon */}
-                        {renderSeverityIcon(item.severity)}
-
-                        {/* Error Message */}
-                        <span
-                          style={{
-                            flex: 1,
-                            color: 'var(--text-primary, #c9d1d9)',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                          title={item.message}
-                        >
-                          {item.message}
-                        </span>
-
-                        {/* Coordinates Badge */}
-                        <span
-                          data-testid="problem-coordinates"
-                          style={{
-                            fontSize: '10px',
-                            color: 'var(--text-muted, #8b949e)',
-                            backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                            padding: '1px 5px',
-                            borderRadius: '3px',
-                            flexShrink: 0,
-                          }}
-                        >
-                          [L{item.startLineNumber}, C{item.startColumn}]
-                        </span>
-
-                        {/* Code / Rule Badge */}
-                        {item.code && (
-                          <span
-                            data-testid="problem-code"
-                            style={{
-                              fontSize: '10px',
-                              color: 'var(--text-muted, #8b949e)',
-                              flexShrink: 0,
-                            }}
+                </button>
+                {!collapsed &&
+                  items.map((item) => {
+                    const expanded = Boolean(expandedDetails[item.id]);
+                    const available = hasContext(item);
+                    return (
+                      <div className="td-problem-item" key={item.id}>
+                        <div className="td-problem-row">
+                          <button
+                            type="button"
+                            className="td-problem-link"
+                            data-testid={'problem-row-' + item.id}
+                            onClick={() => navigate(item)}
+                            disabled={!item.filePath}
+                            title={item.message}
                           >
-                            {item.code}
-                          </span>
+                            <SeverityIcon severity={item.severity} />
+                            <span className="td-problem-message">{item.message}</span>
+                            <span className="td-coordinates" data-testid="problem-coordinates">
+                              [L{item.startLineNumber}, C{item.startColumn}]
+                            </span>
+                            {item.code && (
+                              <span className="td-problem-code" data-testid="problem-code">
+                                {item.code}
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className="td-icon td-details-toggle"
+                            aria-label={
+                              expanded ? 'Hide diagnostic details' : 'Show diagnostic details'
+                            }
+                            aria-expanded={expanded}
+                            onClick={() =>
+                              setExpandedDetails((previous) => ({
+                                ...previous,
+                                [item.id]: !expanded,
+                              }))
+                            }
+                          >
+                            {expanded ? '▴' : '▾'}
+                          </button>
+                          {!readOnly && onFixWithAI && (
+                            <button
+                              className="td-button td-ai"
+                              type="button"
+                              data-testid={'fix-ai-btn-' + item.id}
+                              title={
+                                available
+                                  ? 'Fix with AI'
+                                  : 'Source path and diagnostic message are required for an AI fix.'
+                              }
+                              disabled={!available}
+                              onClick={() => onFixWithAI(item)}
+                            >
+                              Fix with AI
+                            </button>
+                          )}
+                        </div>
+                        {expanded && (
+                          <div className="td-problem-details">
+                            <p>{item.message}</p>
+                            <span>
+                              {item.source ?? 'Editor'} · {item.severity} ·{' '}
+                              {item.filePath || 'Unknown file'} · L{item.startLineNumber}, C
+                              {item.startColumn}
+                              {item.code ? ' · ' + item.code : ''}
+                            </span>
+                            {!available && (
+                              <p>
+                                Source information is incomplete. AI needs a file path and
+                                diagnostic message to propose a fix.
+                              </p>
+                            )}
+                            {readOnly && <p>AI fixes require workspace edit access.</p>}
+                          </div>
                         )}
-
-                        {/* 1-Click Fix with AI Action Button */}
-                        <button
-                          data-testid={`fix-ai-btn-${item.id}`}
-                          title="Fix with AI"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onFixWithAI?.(item);
-                          }}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '3px',
-                            padding: '2px 8px',
-                            fontSize: '11px',
-                            color: '#a5b4fc',
-                            backgroundColor: 'rgba(99, 102, 241, 0.12)',
-                            border: '1px solid rgba(99, 102, 241, 0.3)',
-                            borderRadius: '3px',
-                            cursor: 'pointer',
-                            flexShrink: 0,
-                            transition: 'all 0.15s ease',
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.backgroundColor = 'rgba(99, 102, 241, 0.25)';
-                            e.currentTarget.style.color = '#ffffff';
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.backgroundColor = 'rgba(99, 102, 241, 0.12)';
-                            e.currentTarget.style.color = '#a5b4fc';
-                          }}
-                        >
-                          ⚡ Fix with AI
-                        </button>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+                    );
+                  })}
+              </section>
             );
           })
         )}
@@ -507,5 +265,4 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
     </div>
   );
 };
-
 export default ProblemsView;

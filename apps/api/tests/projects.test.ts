@@ -34,6 +34,36 @@ describe('Projects & Workspaces API Endpoints (TASK-010)', () => {
     outsiderToken = await sign({ sub: outsiderSub, email: outsiderEmail, exp }, SECRET, 'HS256');
   });
 
+  it('returns only the authenticated account’s projects and prevents HTTP caching', async () => {
+    const created = await app.request('/api/v1/projects', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Owner private project' }),
+    });
+    expect(created.status).toBe(201);
+    const { project } = (await created.json()) as {
+      project: { id: string; name: string; joinCode: string };
+    };
+    const own = await app.request('/api/v1/projects', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    expect(own.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await own.json()).toMatchObject({
+      projects: [{ id: project.id, joinCode: project.joinCode, role: 'owner' }],
+    });
+    const other = await app.request('/api/v1/projects', {
+      headers: { Authorization: `Bearer ${outsiderToken}` },
+    });
+    expect(other.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await other.json()).toEqual({ projects: [] });
+    const ownAgain = await app.request('/api/v1/projects', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    expect(await ownAgain.json()).toMatchObject({
+      projects: [{ id: project.id, joinCode: project.joinCode }],
+    });
+  });
+
   describe('POST /api/v1/projects', () => {
     it('returns 401 Unauthorized if no token provided', async () => {
       const res = await app.request('/api/v1/projects', {

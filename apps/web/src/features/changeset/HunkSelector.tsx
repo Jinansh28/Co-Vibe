@@ -1,53 +1,54 @@
-import React from 'react';
+import type { DiffHunk } from '@co-vibe/git/diffParser';
 
-export interface HunkSelectorProps {
-  hunks: string[];
-  selectedHunks: string[];
-  onChange: (hunks: string[]) => void;
+interface HunkSelectorProps {
+  filePath: string;
+  hunks: DiffHunk[];
+  activeIndex: number;
+  selectedIds: string[];
+  appliedIds?: string[];
+  disabled: boolean;
+  onNavigate: (index: number) => void;
+  onToggle?: (ids: string[]) => void;
 }
 
-export const HunkSelector: React.FC<HunkSelectorProps> = ({ hunks, selectedHunks, onChange }) => {
-  const handleToggle = (hunk: string) => {
-    if (selectedHunks.includes(hunk)) {
-      onChange(selectedHunks.filter((h) => h !== hunk));
-    } else {
-      onChange([...selectedHunks, hunk]);
-    }
-  };
-
+export function HunkSelector({
+  filePath,
+  hunks,
+  activeIndex,
+  selectedIds,
+  appliedIds,
+  disabled,
+  onNavigate,
+  onToggle,
+}: HunkSelectorProps) {
+  if (!hunks.length) return null;
   return (
-    <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <h3 style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', margin: '0' }}>
-        Changed Hunks
-      </h3>
-      {hunks.length === 0 ? (
-        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No hunks found.</div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {hunks.map((hunk) => (
-            <label
-              key={hunk}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                fontSize: '12px',
-                color: 'var(--text-secondary)',
-                cursor: 'pointer',
-                userSelect: 'none',
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={selectedHunks.includes(hunk)}
-                onChange={() => handleToggle(hunk)}
-                style={{ cursor: 'pointer', margin: 0 }}
-              />
-              {hunk}
-            </label>
-          ))}
+    <>
+      <div className="rv-section-label">Changed hunks</div>
+      {hunks.map((hunk, index) => (
+        <div className="rv-hunk" key={hunk.id} data-active={index === activeIndex}>
+          {onToggle && (
+            <input
+              type="checkbox"
+              aria-label={'Include hunk ' + (index + 1) + ' of ' + filePath}
+              checked={selectedIds.includes(hunk.id)}
+              disabled={disabled}
+              onChange={() => onToggle([hunk.id])}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => onNavigate(index)}
+            aria-current={index === activeIndex ? 'true' : undefined}
+          >
+            Hunk {index + 1}
+            {appliedIds ? (appliedIds.includes(hunk.id) ? ' · Applied' : ' · Discarded') : ''}
+            <small>
+              −{hunk.oldStart},{hunk.oldLines} +{hunk.newStart},{hunk.newLines}
+            </small>
+          </button>
         </div>
-      )}
-    </div>
+      ))}
+    </>
   );
-};
+}

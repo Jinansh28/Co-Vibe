@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
+  ChangeSetAcceptBodySchema,
   PairingVerifySchema,
   RuntimeWorkspaceIdSchema,
   type AgentTaskProgressPayload,
@@ -56,6 +57,7 @@ export interface PendingChangeSet {
   id: string;
   filePath: string;
   originalContent: string;
+  originalExists?: boolean;
   modifiedContent: string;
   workspaceRoot: string;
   baseRevision?: string;
@@ -65,13 +67,24 @@ export interface PendingChangeSet {
   createdAt: number;
 }
 
+function protectedReviewContent(filePath: string, original: string, proposed: string) {
+  return (
+    /(?:^|[\\/])\.env(?:\.|$)/i.test(filePath) ||
+    redactSecrets(original) !== original ||
+    redactSecrets(proposed) !== proposed
+  );
+}
+
 export const pendingChangeSets = new Map<string, PendingChangeSet>();
+export const applyingWorkspaces = new Set<string>();
+const activeFileWrites = new Map<string, number>();
 
 export async function applyChangeSetInWorkspace(
   workspaceRoot: string,
   opts: {
     changeSetId: string;
     acceptedHunks?: string[];
+    expectedBaseRevision?: string;
     pending?: PendingChangeSet;
     remoteChangeSet?: {
       id?: string;
@@ -86,70 +99,129 @@ export async function applyChangeSetInWorkspace(
   filePath?: string;
   message?: string;
 }> {
-  const removePending = () => {
-    if (opts.pending && pendingChangeSets.get(opts.changeSetId) === opts.pending) {
-      pendingChangeSets.delete(opts.changeSetId);
-    }
-  };
-  const patch = opts.pending?.patch ?? opts.remoteChangeSet?.patch;
-  const baseRevision = opts.pending?.baseRevision ?? opts.remoteChangeSet?.baseRevision;
-  const changedFiles =
-    opts.pending?.changedFiles ??
-    opts.remoteChangeSet?.changedFiles ??
-    (opts.pending?.filePath ? [opts.pending.filePath] : []);
-  const filePath = opts.pending?.filePath ?? changedFiles[0];
-
-  let isGitRepo = false;
+  if (applyingWorkspaces.has(workspaceRoot) || activeFileWrites.has(workspaceRoot))
+    return {
+      status: 'unavailable',
+      message: 'Another changeset is being applied. Retry after it finishes.',
+    };
+  if (opts.pending && pendingChangeSets.get(opts.changeSetId) !== opts.pending)
+    return { status: 'unavailable', message: 'The proposal is no longer pending.' };
+  applyingWorkspaces.add(workspaceRoot);
   try {
-    await fs.access(path.join(workspaceRoot, '.git'));
-    await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: workspaceRoot });
-    isGitRepo = true;
-  } catch {
-    isGitRepo = false;
-  }
-
-  if (isGitRepo && patch && patch.trim() && baseRevision) {
-    const manager = new ChangeSetManager(workspaceRoot);
-    const status = await manager.applyChangeSet(
-      {
-        id: opts.changeSetId,
-        taskId: opts.remoteChangeSet?.taskId || opts.changeSetId,
-        baseRevision,
-        status: 'pending',
-        patch,
-        changedFiles,
-      },
-      opts.acceptedHunks
-    );
-
-    if (status === 'conflicted') {
+    const removePending = () => {
+      if (opts.pending && pendingChangeSets.get(opts.changeSetId) === opts.pending) {
+        pendingChangeSets.delete(opts.changeSetId);
+      }
+    };
+    if (
+      opts.pending &&
+      protectedReviewContent(
+        opts.pending.filePath,
+        opts.pending.originalContent,
+        opts.pending.modifiedContent
+      )
+    )
+      return { status: 'unavailable', message: 'This proposal contains protected content.' };
+    const patch = opts.pending?.patch ?? opts.remoteChangeSet?.patch;
+    const baseRevision = opts.pending?.baseRevision ?? opts.remoteChangeSet?.baseRevision;
+    const changedFiles =
+      opts.pending?.changedFiles ??
+      opts.remoteChangeSet?.changedFiles ??
+      (opts.pending?.filePath ? [opts.pending.filePath] : []);
+    const filePath = opts.pending?.filePath ?? changedFiles[0];
+    if (opts.expectedBaseRevision && opts.expectedBaseRevision !== baseRevision)
       return {
         status: 'conflicted',
         filePath,
-        message: 'Merge conflict detected while applying changeset',
+        message: 'The proposal base revision has changed. Reopen the latest review.',
       };
-    }
-    if (status === 'rejected') {
-      removePending();
-      return { status: 'rejected', filePath };
-    }
-    removePending();
-    return { status: 'accepted', filePath };
-  }
 
-  if (opts.pending) {
-    if (Array.isArray(opts.acceptedHunks) && opts.acceptedHunks.length === 0) {
-      removePending();
-      return { status: 'rejected', filePath: opts.pending.filePath };
+    let isGitRepo = false;
+    try {
+      await fs.access(path.join(workspaceRoot, '.git'));
+      await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: workspaceRoot });
+      isGitRepo = true;
+    } catch {
+      isGitRepo = false;
     }
-    const safePath = assertWorkspacePath(workspaceRoot, opts.pending.filePath);
-    await fs.mkdir(path.dirname(safePath), { recursive: true });
-    await fs.writeFile(safePath, opts.pending.modifiedContent, 'utf8');
-    removePending();
-    return { status: 'accepted', filePath: opts.pending.filePath };
-  }
 
-  return { status: 'unavailable', message: 'No applicable changeset is available in the runtime' };
+    if (isGitRepo && patch && patch.trim() && baseRevision) {
+      const manager = new ChangeSetManager(workspaceRoot);
+      const status = await manager.applyChangeSet(
+        {
+          id: opts.changeSetId,
+          taskId: opts.remoteChangeSet?.taskId || opts.changeSetId,
+          baseRevision,
+          status: 'pending',
+          patch,
+          changedFiles,
+        },
+        opts.acceptedHunks
+      );
+
+      if (status === 'conflicted') {
+        return {
+          status: 'conflicted',
+          filePath,
+          message: 'Merge conflict detected while applying changeset',
+        };
+      }
+      if (status === 'rejected') {
+        removePending();
+        return { status: 'rejected', filePath };
+      }
+      removePending();
+      return { status: 'accepted', filePath };
+    }
+
+    if (patch || baseRevision)
+      return { status: 'unavailable', message: 'The Git workspace is unavailable for this patch.' };
+    if (opts.pending) {
+      if (Array.isArray(opts.acceptedHunks) && opts.acceptedHunks.length === 0) {
+        removePending();
+        return { status: 'rejected', filePath: opts.pending.filePath };
+      }
+      if (Array.isArray(opts.acceptedHunks))
+        return {
+          status: 'unavailable',
+          filePath,
+          message: 'This proposal supports whole-file approval only.',
+        };
+      const safePath = assertWorkspacePath(workspaceRoot, opts.pending.filePath);
+      let currentContent = '';
+      let exists = true;
+      try {
+        currentContent = await fs.readFile(safePath, 'utf8');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        exists = false;
+      }
+      if (
+        currentContent !== opts.pending.originalContent ||
+        (opts.pending.originalExists !== undefined && exists !== opts.pending.originalExists)
+      )
+        return {
+          status: 'conflicted',
+          filePath,
+          message:
+            'The original file changed after this proposal. Regenerate the change or restore the reviewed version.',
+        };
+      await fs.mkdir(path.dirname(safePath), { recursive: true });
+      await fs.writeFile(safePath, opts.pending.modifiedContent, {
+        encoding: 'utf8',
+        flag: exists ? 'w' : 'wx',
+      });
+      removePending();
+      return { status: 'accepted', filePath: opts.pending.filePath };
+    }
+
+    return {
+      status: 'unavailable',
+      message: 'No applicable changeset is available in the runtime',
+    };
+  } finally {
+    applyingWorkspaces.delete(workspaceRoot);
+  }
 }
 
 function loadEnvConfig() {
@@ -820,12 +892,36 @@ export function createPairingRequestHandler(
           execute: async ({ path: targetPath, content }: { path: string; content: string }) => {
             const safeExecPath = assertWorkspacePath(executionRoot, targetPath);
             let originalContent = '';
-            try {
-              originalContent = await fs.readFile(safeExecPath, 'utf8');
-            } catch {
-              originalContent = '';
+            let originalExists = true;
+            const relPath = path.relative(executionRoot, safeExecPath).replace(/\\/g, '/');
+            if (worktreePath && baseRevision) {
+              try {
+                await execFileAsync('git', ['cat-file', '-e', baseRevision + ':' + relPath], {
+                  cwd: executionRoot,
+                });
+              } catch {
+                originalExists = false;
+              }
+              if (originalExists)
+                originalContent = (
+                  await execFileAsync('git', ['show', baseRevision + ':' + relPath], {
+                    cwd: executionRoot,
+                    maxBuffer: 16 * 1024 * 1024,
+                  })
+                ).stdout;
+            } else {
+              try {
+                originalContent = await fs.readFile(safeExecPath, 'utf8');
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+                originalExists = false;
+              }
             }
 
+            if (protectedReviewContent(relPath, originalContent, content))
+              throw new Error(
+                'This file may contain sensitive values and cannot be staged for AI review.'
+              );
             let patch: string | undefined;
             let hunks: string[] | undefined;
 
@@ -833,27 +929,28 @@ export function createPairingRequestHandler(
               await fs.mkdir(path.dirname(safeExecPath), { recursive: true });
               await fs.writeFile(safeExecPath, content, 'utf8');
 
-              const relPath = path.relative(executionRoot, safeExecPath).replace(/\\/g, '/');
-              await execFileAsync('git', ['add', '-N', '--', relPath], {
+              await execFileAsync('git', ['--literal-pathspecs', 'add', '-N', '--', relPath], {
                 cwd: executionRoot,
               }).catch(() => {});
 
-              patch = await worktreeManager.generatePatch(executionRoot, baseRevision);
+              patch = await worktreeManager.generatePatch(executionRoot, baseRevision, relPath);
               hunks = extractPatchHunkIds(patch);
             }
 
             const changeSetId = crypto.randomUUID();
+            const createdAt = Date.now();
             pendingChangeSets.set(changeSetId, {
               id: changeSetId,
-              filePath: targetPath,
+              filePath: relPath,
               originalContent,
+              originalExists,
               modifiedContent: content,
               workspaceRoot,
               ...(baseRevision ? { baseRevision } : {}),
               ...(patch ? { patch } : {}),
-              changedFiles: [targetPath],
+              changedFiles: [relPath],
               ...(hunks && hunks.length > 0 ? { hunks } : {}),
-              createdAt: Date.now(),
+              createdAt,
             });
 
             writeProgress({
@@ -865,12 +962,14 @@ export function createPairingRequestHandler(
               percentage: 70,
               diffData: {
                 changeSetId,
-                filePath: targetPath,
+                filePath: relPath,
                 originalContent,
+                originalExists,
+                createdAt,
                 modifiedContent: content,
                 ...(patch ? { patch } : {}),
                 ...(baseRevision ? { baseRevision } : {}),
-                changedFiles: [targetPath],
+                changedFiles: [relPath],
                 ...(hunks && hunks.length > 0 ? { hunks } : {}),
               },
             });
@@ -960,40 +1059,75 @@ export function createPairingRequestHandler(
     if (pathname.startsWith('/api/v1/changesets/')) {
       if (pathname.endsWith('/accept') && method === 'POST') {
         const id = pathname.slice('/api/v1/changesets/'.length, -'/accept'.length);
-        const body = await parseJsonBody<{ acceptedHunks?: string[] }>(req);
-        const acceptedHunks = Array.isArray(body?.acceptedHunks)
-          ? body.acceptedHunks.filter((h): h is string => typeof h === 'string')
-          : undefined;
+        const body = await parseJsonBody<{
+          acceptedHunks?: string[];
+          expectedBaseRevision?: string;
+        }>(req);
+        const parsed = ChangeSetAcceptBodySchema.safeParse(
+          body === null &&
+            (Number(req.headers['content-length'] || 0) > 0 || req.headers['transfer-encoding'])
+            ? null
+            : (body ?? {})
+        );
+        if (!parsed.success) {
+          res.writeHead(400);
+          res.end(JSON.stringify({ ok: false, error: 'Invalid changeset selection' }));
+          return;
+        }
+        const { acceptedHunks, expectedBaseRevision } = parsed.data;
         const pending = pendingChangeSets.get(id);
         if (pending?.workspaceRoot === workspaceRoot) {
-          const result = await applyChangeSetInWorkspace(workspaceRoot, {
-            changeSetId: id,
-            acceptedHunks,
-            pending,
-          });
+          try {
+            const result = await applyChangeSetInWorkspace(workspaceRoot, {
+              changeSetId: id,
+              acceptedHunks,
+              expectedBaseRevision,
+              pending,
+            });
 
-          if (result.status === 'conflicted') {
-            res.writeHead(409, { 'Content-Type': 'application/json' });
+            if (result.status === 'conflicted') {
+              res.writeHead(409, { 'Content-Type': 'application/json' });
+              res.end(
+                JSON.stringify({
+                  ok: false,
+                  success: false,
+                  status: 'conflicted',
+                  error: result.message || 'Merge conflict detected while applying changeset',
+                })
+              );
+              return;
+            }
+
+            if (result.status === 'unavailable') {
+              res.writeHead(409, { 'Content-Type': 'application/json' });
+              res.end(
+                JSON.stringify({
+                  ok: false,
+                  success: false,
+                  error: result.message || 'Proposal unavailable',
+                })
+              );
+              return;
+            }
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                ok: true,
+                success: true,
+                status: result.status,
+                filePath: pending.filePath,
+              })
+            );
+          } catch (error) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
             res.end(
               JSON.stringify({
                 ok: false,
                 success: false,
-                status: 'conflicted',
-                error: result.message || 'Merge conflict detected while applying changeset',
+                error: redactSecrets(error instanceof Error ? error.message : String(error)),
               })
             );
-            return;
           }
-
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(
-            JSON.stringify({
-              ok: true,
-              success: true,
-              status: result.status,
-              filePath: pending.filePath,
-            })
-          );
           return;
         }
         res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -1003,6 +1137,11 @@ export function createPairingRequestHandler(
 
       if (pathname.endsWith('/reject') && method === 'POST') {
         const id = pathname.slice('/api/v1/changesets/'.length, -'/reject'.length);
+        if (applyingWorkspaces.has(workspaceRoot)) {
+          res.writeHead(409);
+          res.end(JSON.stringify({ ok: false, error: 'A changeset is being applied.' }));
+          return;
+        }
         if (pendingChangeSets.get(id)?.workspaceRoot !== workspaceRoot) {
           res.writeHead(404);
           res.end(JSON.stringify({ ok: false, error: 'ChangeSet not found' }));
@@ -1022,8 +1161,18 @@ export function createPairingRequestHandler(
           res.end(JSON.stringify({ ok: false, error: 'ChangeSet not found' }));
           return;
         }
+        if (
+          protectedReviewContent(pending.filePath, pending.originalContent, pending.modifiedContent)
+        ) {
+          res.writeHead(403);
+          res.end(
+            JSON.stringify({ ok: false, error: 'This proposal contains protected content.' })
+          );
+          return;
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, changeset: pending }));
+        const { workspaceRoot: _root, ...review } = pending;
+        res.end(JSON.stringify({ ok: true, changeset: review }));
         return;
       }
     }
@@ -1130,66 +1279,92 @@ export function createPairingRequestHandler(
           res.writeHead(200);
           res.end(JSON.stringify({ ok: true, content }));
         } catch (e: any) {
-          res.writeHead(500);
-          res.end(JSON.stringify({ ok: false, error: e.message }));
+          res.writeHead(e.code === 'ENOENT' ? 404 : 500);
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: e.code === 'ENOENT' ? 'File not found' : 'Could not read file',
+            })
+          );
         }
         return;
       }
 
-      if (pathname === '/api/v1/files/content' && method === 'PUT') {
-        try {
-          const body = await parseJsonBody<any>(req);
-          if (!body || typeof body.content !== 'string') {
-            res.writeHead(400);
-            res.end(JSON.stringify({ ok: false, error: 'Invalid content' }));
-            return;
-          }
-          await fs.mkdir(path.dirname(safePath), { recursive: true });
-          await fs.writeFile(safePath, body.content, 'utf8');
-          res.writeHead(200);
-          res.end(JSON.stringify({ ok: true }));
-        } catch (e: any) {
-          res.writeHead(500);
-          res.end(JSON.stringify({ ok: false, error: e.message }));
-        }
+      const mutating = method !== 'GET';
+      if (mutating && applyingWorkspaces.has(workspaceRoot)) {
+        res.writeHead(409);
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: 'Another workspace file operation is in progress. Retry shortly.',
+          })
+        );
         return;
       }
-
-      if (pathname === '/api/v1/files' && method === 'POST') {
-        try {
-          const body = await parseJsonBody<any>(req);
-          if (!body || !body.type || !['file', 'folder'].includes(body.type)) {
-            res.writeHead(400);
-            res.end(JSON.stringify({ ok: false, error: 'Invalid type' }));
-            return;
-          }
-          if (body.type === 'folder') {
-            await fs.mkdir(safePath, { recursive: true });
-          } else {
-            // Check if directory exists, if not create it
+      if (mutating)
+        activeFileWrites.set(workspaceRoot, (activeFileWrites.get(workspaceRoot) ?? 0) + 1);
+      try {
+        if (pathname === '/api/v1/files/content' && method === 'PUT') {
+          try {
+            const body = await parseJsonBody<any>(req);
+            if (!body || typeof body.content !== 'string') {
+              res.writeHead(400);
+              res.end(JSON.stringify({ ok: false, error: 'Invalid content' }));
+              return;
+            }
             await fs.mkdir(path.dirname(safePath), { recursive: true });
-            await fs.writeFile(safePath, '', 'utf8');
+            await fs.writeFile(safePath, body.content, 'utf8');
+            res.writeHead(200);
+            res.end(JSON.stringify({ ok: true }));
+          } catch (e: any) {
+            res.writeHead(500);
+            res.end(JSON.stringify({ ok: false, error: e.message }));
           }
-          res.writeHead(200);
-          res.end(JSON.stringify({ ok: true }));
-        } catch (e: any) {
-          res.writeHead(500);
-          res.end(JSON.stringify({ ok: false, error: e.message }));
+          return;
         }
-        return;
-      }
 
-      if (pathname === '/api/v1/files' && method === 'DELETE') {
-        try {
-          // Remove the file or directory recursively
-          await fs.rm(safePath, { recursive: true, force: true });
-          res.writeHead(200);
-          res.end(JSON.stringify({ ok: true }));
-        } catch (e: any) {
-          res.writeHead(500);
-          res.end(JSON.stringify({ ok: false, error: e.message }));
+        if (pathname === '/api/v1/files' && method === 'POST') {
+          try {
+            const body = await parseJsonBody<any>(req);
+            if (!body || !body.type || !['file', 'folder'].includes(body.type)) {
+              res.writeHead(400);
+              res.end(JSON.stringify({ ok: false, error: 'Invalid type' }));
+              return;
+            }
+            if (body.type === 'folder') {
+              await fs.mkdir(safePath, { recursive: true });
+            } else {
+              // Check if directory exists, if not create it
+              await fs.mkdir(path.dirname(safePath), { recursive: true });
+              await fs.writeFile(safePath, '', 'utf8');
+            }
+            res.writeHead(200);
+            res.end(JSON.stringify({ ok: true }));
+          } catch (e: any) {
+            res.writeHead(500);
+            res.end(JSON.stringify({ ok: false, error: e.message }));
+          }
+          return;
         }
-        return;
+
+        if (pathname === '/api/v1/files' && method === 'DELETE') {
+          try {
+            // Remove the file or directory recursively
+            await fs.rm(safePath, { recursive: true, force: true });
+            res.writeHead(200);
+            res.end(JSON.stringify({ ok: true }));
+          } catch (e: any) {
+            res.writeHead(500);
+            res.end(JSON.stringify({ ok: false, error: e.message }));
+          }
+          return;
+        }
+      } finally {
+        if (mutating) {
+          const remaining = (activeFileWrites.get(workspaceRoot) ?? 1) - 1;
+          if (remaining) activeFileWrites.set(workspaceRoot, remaining);
+          else activeFileWrites.delete(workspaceRoot);
+        }
       }
     }
 

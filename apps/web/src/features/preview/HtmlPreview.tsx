@@ -1,405 +1,314 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ResizeHandle, type ResizeHandleProps } from '../../components/layout/ResizeHandle.js';
+import { capturePreview, supportsPreviewCapture } from './capturePreview.js';
+import './preview.css';
 
-export interface HtmlPreviewProps {
-  filePath?: string | null;
-  content?: string;
-  getContent?: () => string | Promise<string>;
-  onRefresh?: () => void | Promise<void>;
+export const previewSandbox = 'allow-scripts allow-modals';
+
+export function externalPreviewDocument(html: string) {
+  const escaped = html
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return (
+    '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Co-Vibe HTML Preview</title></head><body style="margin:0"><iframe title="HTML Preview" sandbox="' +
+    previewSandbox +
+    '" style="position:fixed;inset:0;border:0;width:100%;height:100%" srcdoc="' +
+    escaped +
+    '"></iframe></body></html>'
+  );
+}
+
+export class PreviewUnavailable extends Error {}
+
+interface HtmlPreviewProps {
+  filePath: string;
+  getContent: () => string | Promise<string>;
+  visible?: boolean;
+  split?: Pick<ResizeHandleProps, 'currentSize' | 'minSize' | 'maxSize' | 'onResize' | 'onReset'>;
   onClose: () => void;
   onCaptureSnapshot?: (snapshot: { base64: string; filePath: string }) => void;
 }
 
-const getFallbackBase64Png = (): string => {
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = 400;
-    canvas.height = 300;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#1e1e2e';
-      ctx.fillRect(0, 0, 400, 300);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '14px sans-serif';
-      ctx.fillText('HTML Snapshot', 20, 40);
-      const dataUrl = canvas.toDataURL('image/png');
-      if (dataUrl && dataUrl.includes(',')) {
-        return dataUrl.split(',')[1];
-      }
-    }
-  } catch {
-    // Ignore canvas extraction error and use fallback
-  }
-  return 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-};
+type Phase = 'loading' | 'reloading' | 'ready' | 'error' | 'unavailable';
 
-const captureSnapshot = async (html: string): Promise<string> => {
-  return new Promise((resolve) => {
-    try {
-      const width = 800;
-      const height = 600;
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;background:#ffffff;font-family:sans-serif;color:#000000;overflow:hidden;box-sizing:border-box;padding:8px;">${html}</div></foreignObject></svg>`;
-      const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const img = new Image();
-
-      let finished = false;
-      const finish = (base64: string) => {
-        if (finished) return;
-        finished = true;
-        try {
-          URL.revokeObjectURL(url);
-        } catch {
-          // Ignore revoke error
-        }
-        resolve(base64);
-      };
-
-      img.onload = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, width, height);
-            ctx.drawImage(img, 0, 0);
-            const dataUrl = canvas.toDataURL('image/png');
-            if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
-              finish(dataUrl.replace('data:image/png;base64,', ''));
-              return;
-            }
-          }
-        } catch {
-          // Fall through
-        }
-        finish(getFallbackBase64Png());
-      };
-
-      img.onerror = () => {
-        finish(getFallbackBase64Png());
-      };
-
-      img.src = url;
-
-      // Timeout fallback for headless or test environments
-      setTimeout(() => {
-        finish(getFallbackBase64Png());
-      }, 300);
-    } catch {
-      resolve(getFallbackBase64Png());
-    }
-  });
-};
-
-export const HtmlPreview: React.FC<HtmlPreviewProps> = ({
+export function HtmlPreview({
   filePath,
-  content = '',
   getContent,
-  onRefresh,
+  visible = true,
+  split,
   onClose,
   onCaptureSnapshot,
-}) => {
-  const [localContent, setLocalContent] = useState<string>(content);
-  const [refreshKey, setRefreshKey] = useState<number>(0);
-  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-  const [isCapturing, setIsCapturing] = useState<boolean>(false);
+}: HtmlPreviewProps) {
+  const [rendered, setRendered] = useState<{ html: string; revision: number } | null>(null);
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [error, setError] = useState('');
+  const [viewport, setViewport] = useState<'fit' | 'phone' | 'tablet'>('fit');
+  const [captureError, setCaptureError] = useState('');
+  const [capturing, setCapturing] = useState(false);
+  const surface = useRef<HTMLDivElement>(null);
+  const request = useRef(0);
+  const capture = useRef<AbortController | null>(null);
+  const latestLoader = useRef(getContent);
+  latestLoader.current = getContent;
+  const loading = phase === 'loading' || phase === 'reloading';
+  const supported = supportsPreviewCapture();
+
+  const load = useCallback(async (reload: boolean) => {
+    const id = ++request.current;
+    setPhase(reload ? 'reloading' : 'loading');
+    setError('');
+    setCaptureError('');
+    try {
+      const html = await latestLoader.current();
+      if (id !== request.current) return;
+      setRendered({ html, revision: id });
+    } catch (reason) {
+      if (id !== request.current) return;
+      setPhase(reason instanceof PreviewUnavailable ? 'unavailable' : 'error');
+      setError(reason instanceof Error ? reason.message : 'The HTML source could not be read.');
+    }
+  }, []);
 
   useEffect(() => {
-    if (content !== undefined) {
-      setLocalContent(content);
-    }
-  }, [content]);
+    void load(false);
+    return () => {
+      request.current++;
+    };
+  }, [load, filePath]);
 
-  const handleRefresh = useCallback(async () => {
-    setIsRefreshing(true);
+  useEffect(() => {
+    if (!loading) return;
+    const timer = window.setTimeout(() => {
+      request.current++;
+      setPhase('error');
+      setError('The preview did not finish loading. Check the source or try reloading.');
+    }, 15000);
+    return () => window.clearTimeout(timer);
+  }, [loading, phase, rendered?.revision]);
+
+  useEffect(() => {
+    if (!visible || !onCaptureSnapshot) capture.current?.abort();
+    return () => capture.current?.abort();
+  }, [visible, onCaptureSnapshot, filePath]);
+
+  const handleCapture = async () => {
+    if (!surface.current || !onCaptureSnapshot || capture.current || phase !== 'ready') return;
+    const controller = new AbortController();
+    capture.current = controller;
+    setCapturing(true);
+    setCaptureError('');
     try {
-      if (getContent) {
-        const updated = await getContent();
-        setLocalContent(updated);
-      }
-      if (onRefresh) {
-        await onRefresh();
-      }
-      setRefreshKey((k) => k + 1);
+      const base64 = await capturePreview(surface.current, controller.signal);
+      if (!controller.signal.aborted) onCaptureSnapshot({ base64, filePath });
+    } catch (reason) {
+      if (!controller.signal.aborted)
+        setCaptureError(
+          reason instanceof Error ? reason.message : 'Unable to capture the preview.'
+        );
     } finally {
-      setIsRefreshing(false);
-    }
-  }, [getContent, onRefresh]);
-
-  const handleOpenInNewTab = useCallback(() => {
-    const htmlToOpen = localContent || content || '';
-    const blob = new Blob([htmlToOpen], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    window.open(url, '_blank');
-    // Clean up blob URL after a delay
-    setTimeout(() => {
-      URL.revokeObjectURL(url);
-    }, 60000);
-  }, [localContent, content]);
-
-  const displayPath = filePath ? filePath.trim() : 'index.html';
-
-  const handleCaptureSnapshot = useCallback(async () => {
-    if (!onCaptureSnapshot) return;
-    if (isCapturing) return;
-    setIsCapturing(true);
-    try {
-      const htmlToCapture = localContent || content || '';
-      const base64 = await captureSnapshot(htmlToCapture);
-      if (onCaptureSnapshot) {
-        onCaptureSnapshot({
-          base64,
-          filePath: displayPath,
-        });
+      if (capture.current === controller) {
+        capture.current = null;
+        setCapturing(false);
       }
-    } finally {
-      setIsCapturing(false);
     }
-  }, [isCapturing, localContent, content, displayPath, onCaptureSnapshot]);
+  };
+
+  const openExternal = () => {
+    if (!rendered) return;
+    const url = URL.createObjectURL(
+      new Blob([externalPreviewDocument(rendered.html)], { type: 'text/html;charset=utf-8' })
+    );
+    window.open(url, '_blank', 'noopener,noreferrer');
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+
+  const status = {
+    loading: 'Loading preview…',
+    reloading: 'Reloading preview…',
+    ready: 'HTML source loaded',
+    error: 'Preview error',
+    unavailable: 'Preview unavailable',
+  }[phase];
 
   return (
-    <div
+    <section
       className="ws-preview"
+      aria-label="HTML preview"
       data-testid="html-preview-pane"
-      style={{
-        flex: 1,
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        backgroundColor: 'var(--bg-app)',
-        borderLeft: '1px solid var(--border-subtle)',
-        overflow: 'hidden',
-        position: 'relative',
-        minWidth: 0,
-        minHeight: 0,
-      }}
+      hidden={!visible}
+      style={{ minWidth: 0, minHeight: 0, ...(split && { flexBasis: split.currentSize }) }}
     >
-      {/* Top Toolbar */}
-      <div
-        data-testid="html-preview-toolbar"
-        style={{
-          height: '34px',
-          backgroundColor: 'var(--bg-panel-solid)',
-          borderBottom: '1px solid var(--border-subtle)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0 12px',
-          userSelect: 'none',
-        }}
-      >
-        {/* Left: File path badge & Preview label */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '12px',
-              fontWeight: 600,
-              color: 'var(--text-primary)',
-            }}
-          >
+      {split && (
+        <ResizeHandle
+          edge="left"
+          label="Resize preview"
+          testId="preview-resize-handle"
+          {...split}
+        />
+      )}
+      <header className="preview-toolbar" data-testid="html-preview-toolbar">
+        <div className="preview-heading">
+          <span className="preview-title">
             <svg
-              width="14"
-              height="14"
               viewBox="0 0 24 24"
               fill="none"
-              stroke="var(--accent, #58a6ff)"
-              strokeWidth="2"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              aria-hidden="true"
             >
-              <circle cx="12" cy="12" r="10" />
-              <line x1="2" y1="12" x2="22" y2="12" />
-              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-            </svg>
-            <span>Live Preview</span>
-          </div>
-
-          <span
-            data-testid="html-preview-badge"
-            style={{
-              fontFamily: 'var(--font-code)',
-              fontSize: '11px',
-              padding: '1px 8px',
-              backgroundColor: 'var(--bg-input)',
-              color: 'var(--text-secondary)',
-              borderRadius: 'var(--radius-xs)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            {displayPath}
+              <rect x="3" y="4" width="18" height="15" rx="2" />
+              <path d="M3 8h18 M8 22h8" />
+            </svg>{' '}
+            Preview
           </span>
+          <span className="preview-source" title={filePath} data-testid="html-preview-badge">
+            {filePath}
+          </span>
+          <button
+            className="preview-close"
+            aria-label="Close"
+            title="Close preview"
+            onClick={onClose}
+          >
+            ×
+          </button>
         </div>
-
-        {/* Right: Actions (Refresh, Open New Tab, Close) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {/* Refresh Button */}
+        <div className="preview-actions">
           <button
-            onClick={handleRefresh}
-            title="Refresh Preview"
+            onClick={() => void load(true)}
+            disabled={loading || capturing}
             aria-label="Refresh"
-            disabled={isRefreshing}
-            style={{
-              padding: '3px 8px',
-              borderRadius: 'var(--radius-sm)',
-              backgroundColor: 'var(--bg-panel-raised)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-secondary)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              fontSize: '11px',
-              cursor: isRefreshing ? 'default' : 'pointer',
-              opacity: isRefreshing ? 0.6 : 1,
-            }}
+            title="Reload HTML source"
           >
             <svg
-              width="12"
-              height="12"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2"
-              style={{
-                animation: isRefreshing ? 'spin 1s linear infinite' : 'none',
-              }}
+              strokeWidth="1.8"
+              aria-hidden="true"
             >
-              <polyline points="23 4 23 10 17 10" />
-              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-            </svg>
-            <span>Refresh</span>
+              <path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7" />
+            </svg>{' '}
+            Reload
           </button>
-
-          {/* Open in New Tab Button */}
           <button
-            onClick={handleOpenInNewTab}
-            title="Open preview in new browser tab"
+            disabled={phase !== 'ready'}
+            onClick={openExternal}
             aria-label="Open in New Tab"
-            style={{
-              padding: '3px 8px',
-              borderRadius: 'var(--radius-sm)',
-              backgroundColor: 'var(--bg-panel-raised)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-secondary)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              fontSize: '11px',
-              cursor: 'pointer',
-            }}
+            title="Open a separate sandboxed copy"
           >
             <svg
-              width="12"
-              height="12"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2"
+              strokeWidth="1.8"
+              aria-hidden="true"
             >
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-              <polyline points="15 3 21 3 21 9" />
-              <line x1="10" y1="14" x2="21" y2="3" />
-            </svg>
-            <span>Open in New Tab</span>
+              <path d="M13 4h7v7m0-7L10 14m7-1v7H4V7h7" />
+            </svg>{' '}
+            Open
           </button>
-
-          {/* Snapshot to AI Button */}
+          <select
+            aria-label="Preview viewport"
+            value={viewport}
+            onChange={(event) => setViewport(event.target.value as typeof viewport)}
+            disabled={capturing}
+          >
+            <option value="fit">Fit</option>
+            <option value="phone">Phone</option>
+            <option value="tablet">Tablet</option>
+          </select>
           <button
-            onClick={handleCaptureSnapshot}
-            disabled={!onCaptureSnapshot || isCapturing}
-            title="Capture snapshot and attach to AI context"
+            className="preview-snapshot"
+            onClick={() => void handleCapture()}
+            disabled={!supported || !onCaptureSnapshot || capturing || phase !== 'ready'}
+            title={
+              supported
+                ? 'Select this browser tab to capture only the preview'
+                : 'Preview capture is unavailable in this browser'
+            }
             aria-label="Snapshot to AI"
             data-testid="snapshot-to-ai-btn"
-            style={{
-              padding: '3px 8px',
-              borderRadius: 'var(--radius-sm)',
-              backgroundColor: 'rgba(88, 166, 255, 0.1)',
-              border: '1px solid rgba(88, 166, 255, 0.3)',
-              color: 'var(--accent, #58a6ff)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              fontSize: '11px',
-              fontWeight: 600,
-              cursor: isCapturing ? 'default' : 'pointer',
-              opacity: isCapturing ? 0.6 : 1,
-            }}
           >
-            {/* Camera / Eye icon */}
             <svg
-              width="13"
-              height="13"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2"
+              strokeWidth="1.8"
+              aria-hidden="true"
             >
-              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+              <path d="M3 7h4l2-3h6l2 3h4v13H3z" />
               <circle cx="12" cy="13" r="4" />
-            </svg>
-            <span>{isCapturing ? 'Snapping...' : 'Snapshot to AI'}</span>
-          </button>
-
-          {/* Close Button */}
-          <button
-            onClick={onClose}
-            title="Close Preview Pane"
-            aria-label="Close"
-            style={{
-              padding: '3px 6px',
-              borderRadius: 'var(--radius-sm)',
-              backgroundColor: 'transparent',
-              border: 'none',
-              color: 'var(--text-muted)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-            }}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
+            </svg>{' '}
+            {capturing ? 'Capturing…' : 'Snapshot to AI'}
           </button>
         </div>
+        <div className="preview-status" role="status">
+          <span data-phase={phase} />
+          {capturing ? 'Choose the current Co-Vibe browser tab' : status}
+        </div>
+      </header>
+      {error && (
+        <div className="preview-message" role="alert">
+          <strong>{status}</strong>
+          <p>{error}</p>
+          {rendered && <p>The last loaded source is still displayed.</p>}
+          <button onClick={() => void load(true)}>Retry</button>
+        </div>
+      )}
+      {captureError && (
+        <div className="preview-message" role="alert">
+          {captureError}
+        </div>
+      )}
+      {!onCaptureSnapshot && (
+        <div className="preview-notice">Snapshot attachment requires workspace edit access.</div>
+      )}
+      {!supported && onCaptureSnapshot && (
+        <div className="preview-notice">
+          Visual capture requires a browser with tab element capture support.
+        </div>
+      )}
+      <div className="preview-stage">
+        {rendered && (
+          <div ref={surface} className="preview-surface" data-viewport={viewport}>
+            <iframe
+              key={rendered.revision}
+              title="HTML Preview"
+              data-testid="html-preview-iframe"
+              srcDoc={rendered.html}
+              sandbox={previewSandbox}
+              onLoad={() => {
+                if (request.current === rendered.revision) {
+                  setPhase('ready');
+                  setError('');
+                }
+              }}
+              onError={() => {
+                if (request.current === rendered.revision) {
+                  setPhase('error');
+                  setError('The HTML document could not be loaded.');
+                }
+              }}
+            />
+          </div>
+        )}
+        {loading && (
+          <div className="preview-loading">
+            <span aria-hidden="true" className="preview-spinner" />
+            <strong>{status}</strong>
+            <span>Reading the selected HTML source.</span>
+          </div>
+        )}
+        {!rendered && !loading && (
+          <div className="preview-empty">
+            Open an available HTML file or retry the source connection.
+          </div>
+        )}
       </div>
-
-      {/* Sandboxed iframe container */}
-      <div
-        style={{
-          flex: 1,
-          width: '100%',
-          height: 'calc(100% - 34px)',
-          overflow: 'hidden',
-          backgroundColor: '#ffffff',
-          position: 'relative',
-        }}
-      >
-        <iframe
-          key={refreshKey}
-          data-testid="html-preview-iframe"
-          title="HTML Preview"
-          srcDoc={localContent}
-          sandbox="allow-scripts allow-modals"
-          style={{
-            width: '100%',
-            height: '100%',
-            border: 'none',
-            background: '#ffffff',
-          }}
-        />
-      </div>
-    </div>
+    </section>
   );
-};
-
+}
 export default HtmlPreview;

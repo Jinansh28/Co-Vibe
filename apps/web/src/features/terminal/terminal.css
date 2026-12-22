@@ -1,0 +1,644 @@
+/* Workspace drawer */
+.td-drawer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-panel-solid);
+  border-top: 1px solid var(--border-subtle);
+  z-index: 15;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.td-drawer [hidden] {
+  display: none !important;
+}
+.td-header,
+.td-session-bar,
+.td-session-details,
+.td-test-toolbar,
+.td-problems-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  flex: none;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.td-header {
+  height: 34px;
+  padding: 0 9px;
+}
+.td-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.td-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex: none;
+  padding: 0 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  border-bottom: 2px solid transparent;
+}
+.td-tabs button[aria-selected='true'] {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.td-tabs button:hover,
+.td-icon:hover,
+.td-filter:hover,
+.td-file-toggle:hover,
+.td-problem-link:hover,
+.td-location:hover {
+  background: var(--bg-hover);
+}
+.td-header-actions,
+.td-toolbar-actions,
+.td-test-heading,
+.td-runtime,
+.td-process {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex: none;
+}
+.td-header-actions {
+  gap: 8px;
+}
+.td-runtime,
+.td-process {
+  font-size: 11px;
+}
+.td-runtime i,
+.td-process i,
+.td-session-dot,
+.td-running-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.td-running-dot,
+.td-running {
+  color: var(--success);
+}
+.td-success {
+  color: var(--success);
+}
+.td-error,
+.td-failed {
+  color: var(--error);
+}
+.td-warning {
+  color: var(--warning);
+}
+.td-info {
+  color: var(--info);
+}
+.td-muted,
+.td-neutral {
+  color: var(--text-muted);
+}
+.td-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 9px;
+  font-size: 10px;
+  background: var(--bg-selected);
+  color: var(--text-primary);
+}
+.td-badge.error-badge {
+  color: var(--error);
+  background: var(--error-subtle);
+}
+.td-badge.warning-badge {
+  color: var(--warning);
+  background: var(--bg-selected);
+}
+.td-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  min-height: 25px;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 17px;
+  line-height: 1;
+  flex: none;
+}
+.td-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel-raised);
+  color: var(--text-secondary);
+  padding: 3px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  font-size: 11px;
+  min-height: 23px;
+}
+.td-button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.td-primary {
+  background: var(--accent-subtle);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.td-ai {
+  color: var(--accent);
+  background: var(--bg-selected);
+}
+.td-drawer button:disabled,
+.td-drawer input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.td-drawer :is(button, input, [tabindex]):focus-visible,
+.td-problems :is(button, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.td-panel,
+.td-tests,
+.td-problems {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.td-session-bar {
+  padding: 3px 8px;
+  background: var(--bg-app);
+}
+.td-sessions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  flex: 1;
+}
+.td-session {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  flex: none;
+}
+.td-session.td-selected {
+  background: var(--bg-panel-raised);
+  border-color: var(--border-subtle);
+}
+.td-session button[role='tab'] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  font-size: 11px;
+  color: var(--text-primary);
+}
+.td-session button[role='tab'] > span:nth-child(2) {
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.td-session-dot {
+  color: var(--text-muted);
+}
+.td-session-dot.td-running-dot {
+  color: var(--success);
+}
+.td-session-status {
+  color: var(--text-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.td-close-session {
+  width: 20px;
+  min-height: 21px;
+  font-size: 14px;
+}
+.td-session-details {
+  padding: 4px 10px;
+  min-height: 31px;
+}
+.td-session-details > .td-muted {
+  flex: 1;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.td-output {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  background: var(--bg-app);
+  padding: 9px 12px;
+  user-select: text;
+  font: 12px/1.55 var(--font-code, monospace);
+}
+.td-output pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  color: var(--text-primary);
+}
+.td-line.td-stderr {
+  color: var(--error);
+}
+.td-line.td-system {
+  color: var(--text-secondary);
+}
+.td-line.td-exit {
+  color: var(--text-muted);
+}
+.td-message {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  font-family: var(--font-body, system-ui);
+  font-size: 12px;
+}
+.td-message strong {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.td-panel > .td-message {
+  padding: 14px;
+}
+.td-input-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  min-width: 0;
+  flex: none;
+  background: var(--bg-panel-solid);
+  border-top: 1px solid var(--border-subtle);
+}
+.td-prompt {
+  font: 600 14px var(--font-code, monospace);
+  color: var(--success);
+}
+.td-input-bar input,
+.td-problems-tools input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 5px 8px;
+  color: var(--text-primary);
+  font: 12px var(--font-code, monospace);
+}
+.td-input-bar input:focus,
+.td-problems-tools input:focus {
+  border-color: var(--accent);
+}
+.td-feedback {
+  color: var(--text-secondary);
+  padding: 3px 10px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.td-test-toolbar {
+  padding: 6px 10px;
+  min-height: 35px;
+}
+.td-test-heading {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.td-test-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  min-width: 0;
+  flex: none;
+  font-size: 11px;
+}
+.td-test-summary:empty {
+  display: none;
+}
+.td-test-script {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  color: var(--text-secondary);
+  max-width: 100%;
+}
+.td-test-script code {
+  background: var(--bg-panel-raised);
+  padding: 2px 4px;
+  border-radius: 3px;
+  color: var(--text-primary);
+  flex: none;
+}
+.td-test-script > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.td-result {
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+.td-test-failures {
+  max-height: 35%;
+  min-height: 0;
+  overflow: auto;
+  border-bottom: 1px solid var(--border-subtle);
+  flex: none;
+}
+.td-location {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.td-location > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.td-location small {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-muted);
+}
+.td-permission {
+  color: var(--warning);
+  padding: 14px;
+}
+.td-problems-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  color: var(--success);
+}
+.td-problems-empty > span {
+  font-size: 19px;
+}
+.td-problems-empty > div {
+  display: grid;
+  gap: 4px;
+  color: var(--text-primary);
+}
+.td-problems-empty strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.td-problems-empty small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.td-problems-toolbar {
+  padding: 5px 9px;
+  flex-wrap: wrap;
+}
+.td-filters,
+.td-problems-tools {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.td-filter {
+  border: 1px solid transparent;
+  padding: 3px 7px;
+  border-radius: 4px;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.td-filter[aria-pressed='true'] {
+  background: var(--bg-selected);
+  border-color: var(--border-subtle);
+  font-weight: 600;
+}
+.td-problems-tools input {
+  width: 160px;
+  min-height: 25px;
+  font: 11px var(--font-body, system-ui);
+}
+.td-problems-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 3px 0;
+  background: var(--bg-app);
+}
+.td-file-toggle {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  text-align: left;
+  padding: 5px 10px;
+  color: var(--text-primary);
+  font-size: 11px;
+  background: var(--bg-panel-solid);
+}
+.td-file-toggle > .td-file-name {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 600 11px var(--font-code, monospace);
+}
+.td-file-count {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  flex: none;
+  color: var(--text-muted);
+}
+.td-problem-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+  padding: 2px 9px 2px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.td-problem-link {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 7px;
+  padding: 4px 3px;
+  text-align: left;
+  color: var(--text-primary);
+}
+.td-severity {
+  font-size: 15px;
+  line-height: 1;
+  flex: none;
+}
+.td-problem-message {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+.td-coordinates,
+.td-problem-code {
+  white-space: nowrap;
+  font: 10px var(--font-code, monospace);
+  color: var(--text-muted);
+}
+.td-details-toggle {
+  height: 24px;
+  font-size: 13px;
+}
+.td-problem-details {
+  padding: 8px 11px 9px 38px;
+  line-height: 1.55;
+  font-size: 12px;
+  background: var(--bg-panel-solid);
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+.td-problem-details p {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+}
+.td-problem-details > span {
+  font: 11px var(--font-code, monospace);
+  color: var(--text-muted);
+}
+@media (max-width: 899px) {
+  .workspace-shell[data-band='mobile'] .td-drawer {
+    left: 48px;
+    right: 0;
+    bottom: calc(24px + var(--td-keyboard-offset, 0px));
+    max-height: calc(var(--td-viewport-height, 100dvh) - 68px);
+    overflow-y: auto;
+    border-radius: 9px 0 0 0;
+    box-shadow: 0 -6px 20px var(--bg-app);
+  }
+  .td-header {
+    padding: 0 4px;
+    gap: 3px;
+  }
+  .td-tabs button {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .td-header-actions .td-runtime {
+    font-size: 0;
+    gap: 0;
+  }
+  .td-header-actions .td-runtime i {
+    width: 8px;
+    height: 8px;
+  }
+  .td-problem-row {
+    padding-left: 7px;
+    gap: 3px;
+  }
+  .td-problem-link {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .td-problem-message {
+    flex-basis: calc(100% - 22px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .td-problem-details {
+    padding-left: 17px;
+  }
+  .td-problem-code {
+    max-width: 70px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .td-file-count {
+    font-size: 10px;
+    gap: 4px;
+  }
+  .td-test-toolbar {
+    flex-wrap: wrap;
+  }
+  .td-session-details {
+    gap: 4px;
+    padding: 4px 6px;
+  }
+  .td-toolbar-actions {
+    gap: 3px;
+  }
+  .td-button {
+    padding: 3px 6px;
+  }
+  .td-input-bar {
+    padding: 5px 6px;
+  }
+  .td-output {
+    padding: 7px 8px;
+    min-height: 44px;
+  }
+  .td-problems-tools {
+    flex: 1;
+  }
+  .td-problems-tools input {
+    width: 100%;
+  }
+}

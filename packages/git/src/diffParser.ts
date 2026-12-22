@@ -90,10 +90,10 @@ export function parseDiff(diffString: string): ParsedDiff {
       if (currentHunk) {
         currentHunk.lines.push(line);
       } else {
-        if (line.startsWith('--- a/')) oldName = line.substring(6);
-        else if (line.startsWith('--- ')) oldName = line.substring(4);
-        else if (line.startsWith('+++ b/')) newName = line.substring(6);
-        else if (line.startsWith('+++ ')) newName = line.substring(4);
+        if (line.startsWith('--- a/')) oldName = line.substring(6).split('\t', 1)[0];
+        else if (line.startsWith('--- ')) oldName = line.substring(4).split('\t', 1)[0];
+        else if (line.startsWith('+++ b/')) newName = line.substring(6).split('\t', 1)[0];
+        else if (line.startsWith('+++ ')) newName = line.substring(4).split('\t', 1)[0];
 
         headerLines.push(i === 0 ? `diff --git ${line}` : line);
       }

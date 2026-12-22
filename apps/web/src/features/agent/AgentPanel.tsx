@@ -1,122 +1,58 @@
-import React, { useState, useEffect, useCallback, useRef, useContext } from 'react';
-import { ToolTimeline } from './ToolTimeline.js';
-import { AgentTaskProgressPayload } from '@co-vibe/protocol';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AuthContext } from '../auth/AuthProvider.js';
 import { ResizeHandle, clampSize } from '../../components/layout/ResizeHandle.js';
-import { RUNTIME_URL, fetchRuntime } from '../../lib/runtimeConfig.js';
+import { fetchRuntime } from '../../lib/runtimeConfig.js';
 import { apiUrl } from '../../lib/apiConfig.js';
+import { AgentComposer } from './AgentComposer.js';
+import { ChangeReviewCard, SavedRunDetails, ToolTimeline } from './ToolTimeline.js';
+import {
+  changesForTask,
+  historyKey,
+  mergeHistory,
+  readHistory,
+  statusLabel,
+  taskStatus,
+  writeHistory,
+  type ActivityEvent,
+  type AgentTaskRecord,
+  type AgentTaskSummary,
+  type DiffData,
+  type ReviewOutcome,
+} from './agentHistory.js';
+import { makeRunRequest, readAgentProgress } from './agentRun.js';
+import './agent.css';
+import type { ReviewContext } from '../changeset/reviewModel.js';
 
-const DEFAULT_AGENT_WIDTH = 320;
+const DEFAULT_AGENT_WIDTH = 350;
 const DEFAULT_AGENT_MIN_WIDTH = 260;
 const DEFAULT_AGENT_MAX_WIDTH = 520;
-
-const AGENT_HISTORY_STORAGE_KEY_PREFIX = 'co_vibe_agent_tasks_';
-
-interface AgentConversationEntry {
-  role: string;
-  content: string;
-}
-
-interface AgentRunSummary {
-  id: string;
-  status?: string;
-}
-
-interface AgentToolCallRecord {
-  runId: string;
-  toolName: string;
-  result?: string;
-}
-
-interface AgentChangeSetRecord {
-  id: string;
-  runId?: string;
-  patch: string;
-  changedFiles?: string[];
-  status?: string;
-  diffData?: NonNullable<AgentTaskProgressPayload['diffData']>;
-}
-
-interface SavedAgentTask {
-  id: string;
-  workspaceId?: string;
-  prompt: string;
-  status: string;
-  createdAt?: string;
-  runCount?: number;
-  hasDiff?: boolean;
-  changedFiles?: string[];
-}
-
-interface AgentTaskDetailsRecord extends SavedAgentTask {
-  runs?: AgentRunSummary[];
-  toolCalls?: AgentToolCallRecord[];
-  conversations?: AgentConversationEntry[];
-  timelineEvents?: AgentTaskProgressPayload[];
-  changeSet?: AgentChangeSetRecord | null;
-}
-
-interface AgentRunRequestPayload {
-  prompt: string;
-  taskId?: string;
-  runId?: string;
-  snippet?: CodeSnippetAttachment;
-  image?: {
-    mimeType: string;
-    base64: string;
-  };
-}
-
-function getLocalTaskHistory(wsId: string): AgentTaskDetailsRecord[] {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const raw = localStorage.getItem(`${AGENT_HISTORY_STORAGE_KEY_PREFIX}${wsId}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed as AgentTaskDetailsRecord[];
-      }
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return [];
-}
-
-function saveLocalTaskHistory(wsId: string, tasks: AgentTaskDetailsRecord[]): void {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      localStorage.setItem(`${AGENT_HISTORY_STORAGE_KEY_PREFIX}${wsId}`, JSON.stringify(tasks));
-    }
-  } catch {
-    // Ignore storage errors
-  }
-}
 
 export interface VisualAttachment {
   base64: string;
   filePath: string;
   mimeType?: string;
 }
-
 export interface CodeSnippetAttachment {
   filePath: string;
   startLine: number;
   endLine: number;
   code: string;
 }
-
 export interface AgentPanelProps {
   readOnly?: boolean;
+  historyAllowed?: boolean;
   isOpen: boolean;
   workspaceId?: string | null;
   onClose?: () => void;
-  onReviewDiff?: (diffData: NonNullable<AgentTaskProgressPayload['diffData']>) => void;
+  onReviewDiff?: (diffData: DiffData, context?: ReviewContext) => void;
+  reviewOutcome?: ReviewOutcome | null;
   attachedImage?: VisualAttachment | null;
   onClearAttachment?: () => void;
   attachedSnippet?: CodeSnippetAttachment | null;
   onClearSnippet?: () => void;
   initialPrompt?: string;
   autoExecute?: boolean;
+  autoRequestId?: number;
   width?: number;
   minWidth?: number;
   maxWidth?: number;
@@ -124,1085 +60,854 @@ export interface AgentPanelProps {
   onResetWidth?: () => void;
 }
 
-export const AgentPanel: React.FC<AgentPanelProps> = ({
+class HistoryDenied extends Error {}
+function denied(response: Response) {
+  return [401, 403, 404].includes(response.status);
+}
+function messageOf(reason: unknown) {
+  return reason instanceof Error ? reason.message : 'The request failed.';
+}
+
+async function getResponseMessage(response: Response) {
+  const text = await response.text().catch(() => '');
+  try {
+    const body = JSON.parse(text);
+    if (typeof body.message === 'string') return body.message;
+    if (typeof body.error === 'string') return body.error;
+  } catch {
+    /* Plain text responses are also supported. */
+  }
+  return text.slice(0, 1500) || response.statusText || 'Request failed.';
+}
+
+export function AgentPanel(props: AgentPanelProps) {
+  const auth = useContext(AuthContext);
+  return (
+    <AgentWorkspacePanel key={JSON.stringify([auth?.user?.id, props.workspaceId])} {...props} />
+  );
+}
+
+function AgentWorkspacePanel({
   isOpen,
   workspaceId,
   onClose,
   onReviewDiff,
+  reviewOutcome,
   attachedImage,
   onClearAttachment,
   attachedSnippet,
   onClearSnippet,
   initialPrompt,
   autoExecute = false,
+  autoRequestId,
   readOnly = false,
+  historyAllowed = !readOnly,
   width,
   minWidth = DEFAULT_AGENT_MIN_WIDTH,
   maxWidth = DEFAULT_AGENT_MAX_WIDTH,
   onResize,
   onResetWidth,
-}) => {
-  const [internalWidth, setInternalWidth] = useState(DEFAULT_AGENT_WIDTH);
+}: AgentPanelProps) {
   const auth = useContext(AuthContext);
   const token = auth?.session?.access_token;
-
+  const cacheKey = historyKey(auth?.user?.id, workspaceId);
+  const [internalWidth, setInternalWidth] = useState(DEFAULT_AGENT_WIDTH);
   const [prompt, setPrompt] = useState('');
-  const [isExecuting, setIsExecuting] = useState(false);
-  const [activeGoal, setActiveGoal] = useState<string | null>(null);
-  const [timelineEvents, setTimelineEvents] = useState<AgentTaskProgressPayload[]>([]);
-  const [modelInfo, setModelInfo] = useState<{ provider: string; model: string }>({
-    provider: 'Gemini',
-    model: 'gemini-3.5-flash-lite',
-  });
-  const [localAttachment, setLocalAttachment] = useState<VisualAttachment | null>(null);
-  const [localSnippet, setLocalSnippet] = useState<CodeSnippetAttachment | null>(null);
-
-  const [savedTasks, setSavedTasks] = useState<AgentTaskDetailsRecord[]>([]);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [selectedTaskDetails, setSelectedTaskDetails] = useState<AgentTaskDetailsRecord | null>(
-    null
-  );
-  const [activeTab, setActiveTab] = useState<'stream' | 'history'>('stream');
-
-  const executedPromptRef = useRef<string | null>(null);
+  const [attachment, setAttachment] = useState<VisualAttachment | null>(attachedImage ?? null);
+  const [snippet, setSnippet] = useState<CodeSnippetAttachment | null>(attachedSnippet ?? null);
+  const [executing, setExecuting] = useState(false);
+  const [task, setTask] = useState<AgentTaskRecord | null>(null);
+  const taskRef = useRef<AgentTaskRecord | null>(null);
+  const [composerError, setComposerError] = useState('');
+  const [modelInfo, setModelInfo] = useState<{ provider: string; model: string } | null>(null);
+  const [view, setView] = useState<'stream' | 'history'>('stream');
+  const [records, setRecords] = useState(() => readHistory(cacheKey, workspaceId));
+  const recordsRef = useRef(records);
+  const [serverTasks, setServerTasks] = useState<AgentTaskSummary[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [historyDenied, setHistoryDenied] = useState(false);
+  const [syncWarning, setSyncWarning] = useState('');
+  const busy = useRef(false);
+  const mounted = useRef(true);
+  const historyRequest = useRef(0);
+  const detailRequest = useRef(0);
+  const consumed = useRef<number | string | undefined>(undefined);
+  const scroll = useRef<HTMLDivElement>(null);
+  const followsTail = useRef(true);
+  const draft = useRef({ prompt, attachment, snippet, onClearAttachment, onClearSnippet });
+  draft.current = { prompt, attachment, snippet, onClearAttachment, onClearSnippet };
+  const permissions = useRef({ readOnly, historyAllowed, historyDenied });
+  permissions.current = { readOnly, historyAllowed, historyDenied };
+  const blocked = readOnly || !historyAllowed || historyDenied;
+  const shownTask =
+    historyAllowed &&
+    !historyDenied &&
+    (!readOnly || (task?.serverTask && !task.timelineEvents?.length))
+      ? task
+      : null;
+  const events = shownTask?.timelineEvents ?? [];
+  const savedTasks =
+    historyAllowed && !historyDenied ? mergeHistory(serverTasks, readOnly ? [] : records) : [];
 
   useEffect(() => {
-    if (attachedImage !== undefined) {
-      setLocalAttachment(attachedImage);
-    }
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      historyRequest.current++;
+      detailRequest.current++;
+    };
+  }, []);
+  useEffect(() => {
+    if (attachedImage !== undefined) setAttachment(attachedImage);
   }, [attachedImage]);
-
   useEffect(() => {
-    if (attachedSnippet !== undefined) {
-      setLocalSnippet(attachedSnippet);
-    }
+    if (attachedSnippet !== undefined) setSnippet(attachedSnippet);
   }, [attachedSnippet]);
-
   useEffect(() => {
-    if (initialPrompt !== undefined) {
-      setPrompt(initialPrompt);
-    }
-  }, [initialPrompt]);
-
-  const handleRemoveAttachment = () => {
-    setLocalAttachment(null);
-    onClearAttachment?.();
-  };
-
-  const handleRemoveSnippet = () => {
-    setLocalSnippet(null);
-    onClearSnippet?.();
-  };
-
-  useEffect(() => {
-    if (!isOpen || readOnly) return;
-    fetch(`${RUNTIME_URL}/api/v1/agent/info`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.ok) {
-          setModelInfo({ provider: data.provider, model: data.model });
-        }
+    if (!isOpen || blocked) return;
+    const controller = new AbortController();
+    fetchRuntime('/api/v1/agent/info', { signal: controller.signal }, workspaceId || undefined)
+      .then(async (response) => {
+        const data = response.ok ? await response.json() : null;
+        if (!controller.signal.aborted)
+          setModelInfo(
+            data?.ok && typeof data.provider === 'string' && typeof data.model === 'string'
+              ? { provider: data.provider, model: data.model }
+              : null
+          );
       })
       .catch(() => {
-        // Fallback default
+        if (!controller.signal.aborted) setModelInfo(null);
       });
-  }, [isOpen]);
+    return () => controller.abort();
+  }, [isOpen, blocked, workspaceId]);
 
-  const effectiveWsId = workspaceId || 'default-workspace';
-
-  const fetchWorkspaceTasks = useCallback(async () => {
-    if (readOnly) {
-      setSavedTasks([]);
-      return;
-    }
-    const localTasks = getLocalTaskHistory(effectiveWsId);
-    try {
-      if (workspaceId) {
-        const res = await fetch(apiUrl(`/api/v1/workspaces/${workspaceId}/agent/tasks`), {
-          headers: {
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { tasks?: SavedAgentTask[] };
-          const serverTasks = data.tasks || [];
-          const serverIds = new Set(serverTasks.map((t) => t.id));
-          const merged: AgentTaskDetailsRecord[] = [
-            ...serverTasks,
-            ...localTasks.filter((lt) => !serverIds.has(lt.id)),
-          ];
-          setSavedTasks(merged);
-          saveLocalTaskHistory(effectiveWsId, merged);
-          return;
-        }
-      }
-    } catch {
-      // Ignore if offline / mock
-    }
-    setSavedTasks(localTasks);
-  }, [workspaceId, effectiveWsId, token, readOnly]);
-
-  useEffect(() => {
-    if (isOpen) {
-      fetchWorkspaceTasks();
-    }
-  }, [isOpen, fetchWorkspaceTasks]);
-
-  const loadTaskDetails = async (taskId: string) => {
-    if (readOnly) return;
-    setSelectedTaskId(taskId);
-    let details: AgentTaskDetailsRecord | null = null;
-
-    try {
-      const res = await fetch(apiUrl(`/api/v1/agent/tasks/${taskId}`), {
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+  const historyFetch = useCallback(
+    (path: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      if (token) headers.set('Authorization', 'Bearer ' + token);
+      return fetch(apiUrl(path), {
+        ...init,
+        headers,
+        signal: init.signal ?? AbortSignal.timeout(8000),
       });
-      if (res.ok) {
-        const data = (await res.json()) as { task?: AgentTaskDetailsRecord };
-        details = data.task ?? null;
-      }
-    } catch {
-      // Offline fallback
-    }
+    },
+    [token]
+  );
 
-    if (!details) {
-      const localTasks = getLocalTaskHistory(effectiveWsId);
-      details = localTasks.find((t) => t.id === taskId) ?? null;
-    }
-
-    if (details) {
-      setSelectedTaskDetails(details);
-      setActiveGoal(details.prompt);
-      setActiveTab('stream');
-
-      if (details.timelineEvents && details.timelineEvents.length > 0) {
-        setTimelineEvents(details.timelineEvents);
+  const publish = (record: AgentTaskRecord | null) => {
+    taskRef.current = record;
+    if (mounted.current) setTask(record);
+  };
+  const retain = (record: AgentTaskRecord) => {
+    const next = [record, ...recordsRef.current.filter((previous) => previous.id !== record.id)];
+    recordsRef.current = next;
+    writeHistory(cacheKey, next);
+    if (mounted.current) setRecords(next);
+  };
+  const fetchHistory = useCallback(async () => {
+    if (!historyAllowed || !workspaceId) return;
+    const id = ++historyRequest.current;
+    setLoadingHistory(true);
+    setHistoryError('');
+    try {
+      const response = await historyFetch(
+        '/api/v1/workspaces/' + encodeURIComponent(workspaceId) + '/agent/tasks'
+      );
+      if (id !== historyRequest.current || !mounted.current) return;
+      if (denied(response)) {
+        setHistoryDenied(true);
+        setServerTasks([]);
+        setHistoryError('Workspace history access was denied.');
         return;
       }
+      if (!response.ok) throw new Error('History is temporarily unavailable.');
+      const data: { tasks?: AgentTaskSummary[] } = await response.json();
+      if (id !== historyRequest.current || !mounted.current) return;
+      setHistoryDenied(false);
+      setServerTasks((data.tasks || []).filter((entry) => entry.workspaceId === workspaceId));
+    } catch {
+      if (id === historyRequest.current && mounted.current)
+        setHistoryError(
+          'Server history unavailable. Locally recorded runs may still be available.'
+        );
+    } finally {
+      if (id === historyRequest.current && mounted.current) setLoadingHistory(false);
+    }
+  }, [historyAllowed, workspaceId, historyFetch]);
 
-      const events: AgentTaskProgressPayload[] = [];
-      if (details.conversations && details.conversations.length > 0) {
-        for (const conv of details.conversations) {
-          events.push({
-            taskId: details.id,
-            runId: details.runs?.[0]?.id || 'run-1',
-            state: conv.role === 'user' ? 'PENDING' : 'SUCCESS',
-            stepName: conv.role === 'user' ? 'User Prompt' : 'Agent Response',
-            message: conv.content,
-            percentage: 100,
-          });
+  useEffect(() => {
+    if (isOpen && historyAllowed) void fetchHistory();
+    return () => {
+      historyRequest.current++;
+    };
+  }, [isOpen, historyAllowed, fetchHistory]);
+
+  useEffect(() => {
+    if (!historyAllowed) {
+      detailRequest.current++;
+      setLoadingDetails(false);
+      setServerTasks([]);
+      setHistoryDenied(false);
+    }
+  }, [historyAllowed]);
+
+  useEffect(() => {
+    if (!reviewOutcome) return;
+    const apply = (record: AgentTaskRecord) => {
+      if (!changesForTask(record).some((change) => change.id === reviewOutcome.changeSetId))
+        return record;
+      return {
+        ...record,
+        reviewDecisions: {
+          ...record.reviewDecisions,
+          [reviewOutcome.changeSetId]: reviewOutcome,
+        },
+      };
+    };
+    const existing = taskRef.current;
+    let next = recordsRef.current.map(apply);
+    if (existing) {
+      const updated = apply(existing);
+      if (updated !== existing) {
+        taskRef.current = updated;
+        setTask(updated);
+        // A server-loaded conversation may not yet have a local history record.
+        // Retain the confirmed review result for this account and workspace on reopen.
+        next = [updated, ...next.filter((record) => record.id !== updated.id)];
+      }
+    }
+    recordsRef.current = next;
+    setRecords(next);
+    writeHistory(cacheKey, next);
+  }, [reviewOutcome, cacheKey]);
+
+  useEffect(() => {
+    if (view !== 'stream' || !isOpen || !followsTail.current || !scroll.current) return;
+    scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [task, view, isOpen]);
+
+  const chooseTask = async (summary: AgentTaskRecord) => {
+    if (busy.current || loadingDetails || !historyAllowed || historyDenied) return;
+    const request = ++detailRequest.current;
+    setLoadingDetails(true);
+    setHistoryError('');
+    try {
+      const cached = readOnly
+        ? undefined
+        : recordsRef.current.find((record) => record.id === summary.id);
+      let selected = cached;
+      if (summary.serverTask && workspaceId) {
+        const response = await historyFetch(
+          '/api/v1/agent/tasks/' + encodeURIComponent(summary.id)
+        ).catch(() => null);
+        if (request !== detailRequest.current || !mounted.current) return;
+        if (response && denied(response))
+          throw new HistoryDenied('This saved conversation is unavailable or access was denied.');
+        if (response?.ok) {
+          const data: { task?: AgentTaskRecord } = await response.json();
+          if (!data.task || data.task.id !== summary.id || data.task.workspaceId !== workspaceId)
+            throw new HistoryDenied('The conversation does not belong to this workspace.');
+          selected = {
+            ...cached,
+            ...data.task,
+            serverTask: true,
+            timelineEvents: cached?.timelineEvents,
+            savedConversationCount: cached?.savedConversationCount,
+            reviewDecisions: cached?.reviewDecisions,
+          };
         }
       }
-      if (details.toolCalls && details.toolCalls.length > 0) {
-        for (const tc of details.toolCalls) {
-          events.push({
-            taskId: details.id,
-            runId: tc.runId,
-            state: 'EXECUTING',
-            stepName: `Tool: ${tc.toolName}`,
-            message: tc.result || `Executed tool ${tc.toolName}`,
-            percentage: 70,
-          });
-        }
-      }
-      if (details.changeSet) {
-        events.push({
-          taskId: details.id,
-          runId: details.changeSet.runId || 'run-1',
-          state: 'AWAITING_APPROVAL',
-          stepName: 'Diff Review',
-          message: `Proposed modifications to ${(details.changeSet.changedFiles || []).join(', ') || 'files'}`,
-          percentage: 100,
-          diffData: details.changeSet.diffData || {
-            changeSetId: details.changeSet.id,
-            filePath: details.changeSet.changedFiles?.[0] || 'src/modified-file',
-            originalContent: '',
-            modifiedContent: details.changeSet.patch,
-          },
-        });
-      }
-      setTimelineEvents(
-        events.length > 0
-          ? events
-          : [
-              {
-                taskId: details.id,
-                runId: 'past-run',
-                state:
-                  details.status === 'completed'
-                    ? 'SUCCESS'
-                    : details.status === 'failed'
-                      ? 'FAILED'
-                      : 'PENDING',
-                stepName: 'Task Run',
-                message: details.prompt,
-                percentage: 100,
-              },
-            ]
-      );
+      if (request !== detailRequest.current || !mounted.current) return;
+      if (!selected)
+        throw new Error(
+          'Conversation details are unavailable. Try again when the server is reachable.'
+        );
+      publish(selected);
+      setView('stream');
+      followsTail.current = true;
+    } catch (reason) {
+      if (request === detailRequest.current && mounted.current) setHistoryError(messageOf(reason));
+    } finally {
+      if (request === detailRequest.current && mounted.current) setLoadingDetails(false);
     }
   };
 
-  const executeTask = useCallback(
-    async (textToSend: string, snippetToSend?: CodeSnippetAttachment | null) => {
-      const text = textToSend.trim();
-      if (readOnly || !text || isExecuting) return;
+  const startNew = () => {
+    if (busy.current || loadingDetails || blocked) return;
+    detailRequest.current++;
+    publish(null);
+    setComposerError('');
+    setView('stream');
+    followsTail.current = true;
+  };
 
-      const attachmentToSend = localAttachment;
-      const snippet = snippetToSend !== undefined ? snippetToSend : localSnippet;
-
-      setIsExecuting(true);
-      setActiveGoal(text);
-      setPrompt('');
-      setLocalAttachment(null);
-      setLocalSnippet(null);
-      onClearAttachment?.();
-      onClearSnippet?.();
-
-      let currentTaskId = selectedTaskId;
-      let currentRunId = crypto.randomUUID();
-
-      if (workspaceId) {
-        if (selectedTaskId) {
-          // Record follow-up message into existing conversation
-          fetch(apiUrl(`/api/v1/agent/tasks/${selectedTaskId}/conversations`), {
+  const executeTask = async (
+    textToSend: string,
+    code: CodeSnippetAttachment | null,
+    image: VisualAttachment | null
+  ) => {
+    const text = textToSend.trim();
+    const allowed = permissions.current;
+    if (
+      allowed.readOnly ||
+      !allowed.historyAllowed ||
+      allowed.historyDenied ||
+      !text ||
+      busy.current ||
+      loadingDetails
+    )
+      return;
+    busy.current = true;
+    setExecuting(true);
+    setComposerError('');
+    setSyncWarning('');
+    setView('stream');
+    followsTail.current = true;
+    const previous = taskRef.current;
+    const previousConversations = previous?.conversations || [];
+    let taskId = previous?.id || crypto.randomUUID();
+    let runId = crypto.randomUUID();
+    let serverTask = previous?.serverTask === true;
+    let syncFailed = false;
+    let record: AgentTaskRecord | null = null;
+    let writes = Promise.resolve();
+    let lastState: ActivityEvent['state'] | undefined;
+    let lastMessage = '';
+    let lastTerminal: ActivityEvent | undefined;
+    const startedAt = new Date().toISOString();
+    const sync = (path: string, body: unknown, method = 'POST') => {
+      if (!serverTask) return;
+      writes = writes.then(async () => {
+        if (syncFailed || permissions.current.readOnly || !permissions.current.historyAllowed)
+          return;
+        try {
+          const response = await historyFetch(path, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          if (!response.ok) syncFailed = true;
+        } catch {
+          syncFailed = true;
+        }
+      });
+    };
+    const taskPath = () => '/api/v1/agent/tasks/' + encodeURIComponent(taskId);
+    const writeProgress = (event: ActivityEvent) =>
+      sync(taskPath() + '/runs/' + encodeURIComponent(runId) + '/progress', event);
+    const update = (event: ActivityEvent) => {
+      if (!record) return;
+      const latest = taskRef.current?.id === record.id ? taskRef.current : record;
+      record = {
+        ...record,
+        reviewDecisions: latest.reviewDecisions,
+        timelineEvents: [...(record.timelineEvents || []), event],
+        hasDiff: Boolean(record.hasDiff || event.diffData),
+      };
+      publish(record);
+    };
+    let failure = '';
+    let outcome = 'interrupted';
+    let requestRejected = false;
+    try {
+      if (workspaceId && (!previous || serverTask)) {
+        try {
+          const path = previous
+            ? '/api/v1/agent/tasks/' + encodeURIComponent(taskId) + '/conversations'
+            : '/api/v1/workspaces/' + encodeURIComponent(workspaceId) + '/agent/tasks';
+          const response = await historyFetch(path, {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-            body: JSON.stringify({ role: 'user', content: text }),
-          }).catch(() => {});
-        } else {
-          try {
-            const createRes = await fetch(apiUrl(`/api/v1/workspaces/${workspaceId}/agent/tasks`), {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                ...(token ? { Authorization: `Bearer ${token}` } : {}),
-              },
-              body: JSON.stringify({ prompt: text }),
-            });
-            if (createRes.ok) {
-              const created = await createRes.json();
-              currentTaskId = created.taskId;
-              currentRunId = created.runId;
-              setSelectedTaskId(currentTaskId);
-            }
-          } catch {
-            // Fallback to local execution without server saved history
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(previous ? { role: 'user', content: text } : { prompt: text }),
+          });
+          if (denied(response)) throw new HistoryDenied('Workspace agent access was denied.');
+          if (!response.ok) throw new Error('History service unavailable.');
+          if (!previous) {
+            const created = await response.json();
+            if (typeof created.taskId !== 'string' || typeof created.runId !== 'string')
+              throw new Error('The task service did not return a task and run ID.');
+            taskId = created.taskId;
+            runId = created.runId;
+            serverTask = true;
           }
+        } catch (reason) {
+          if (reason instanceof HistoryDenied) throw reason;
+          syncFailed = true;
         }
       }
-
-      if (!currentTaskId) {
-        currentTaskId = crypto.randomUUID();
-        setSelectedTaskId(currentTaskId);
-      }
-
-      // Prepend the snippet to the request payload
-      const fullPrompt = snippet
-        ? `[Code Snippet: ${snippet.filePath}:L${snippet.startLine}-L${snippet.endLine}]\n\`\`\`\n${snippet.code}\n\`\`\`\n\n${text}`
-        : text;
-
-      // Add optimistic start event
-      const startEvent: AgentTaskProgressPayload = {
-        taskId: currentTaskId,
-        runId: currentRunId,
+      if (permissions.current.readOnly || !permissions.current.historyAllowed)
+        throw new HistoryDenied('Workspace edit access is required.');
+      record = {
+        ...previous,
+        id: taskId,
+        workspaceId: workspaceId || undefined,
+        prompt: previous?.prompt || text,
+        status: 'executing',
+        serverTask,
+        createdAt: previous?.createdAt || startedAt,
+        startedAt,
+        finishedAt: undefined,
+        runCount: (previous?.runCount || 0) + 1,
+        conversations: [...previousConversations, { role: 'user', content: text }],
+        savedConversationCount: previous?.timelineEvents?.length
+          ? previous.savedConversationCount
+          : previousConversations.length,
+        timelineEvents: [...(previous?.timelineEvents || [])],
+      };
+      update({
+        taskId,
+        runId,
         state: 'PENDING',
         stepName: 'User Request',
         message: text,
-        percentage: 5,
-        image: attachmentToSend
-          ? {
-              mimeType: attachmentToSend.mimeType || 'image/png',
-              base64: attachmentToSend.base64,
-            }
-          : undefined,
-      };
+        source: 'user',
+        ...(image
+          ? { image: { mimeType: image.mimeType || 'image/png', base64: image.base64 } }
+          : {}),
+        ...(code ? { snippet: code } : {}),
+      });
 
-      const streamAccumulator: AgentTaskProgressPayload[] = [...timelineEvents, startEvent];
-      setTimelineEvents((prev) => [...prev, startEvent]);
-
-      try {
-        const requestBody: AgentRunRequestPayload = { prompt: fullPrompt };
-        if (currentTaskId) {
-          requestBody.taskId = currentTaskId;
-        }
-        if (currentRunId) {
-          requestBody.runId = currentRunId;
-        }
-        if (snippet) {
-          requestBody.snippet = snippet;
-        }
-        if (attachmentToSend) {
-          requestBody.image = {
-            mimeType: attachmentToSend.mimeType || 'image/png',
-            base64: attachmentToSend.base64,
-          };
-        }
-
-        const res = await fetchRuntime(
-          '/api/v1/agent/run',
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(requestBody),
-          },
-          workspaceId || undefined
+      const response = await fetchRuntime(
+        '/api/v1/agent/run',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            makeRunRequest(text, taskId, runId, code, image, previousConversations)
+          ),
+        },
+        workspaceId || undefined
+      );
+      if (!response.ok || !response.body) {
+        requestRejected = !response.ok;
+        throw new Error(
+          'Runtime error (' + response.status + '): ' + (await getResponseMessage(response))
         );
-
-        if (!res.ok || !res.body) {
-          const errorText = await res.text().catch(() => res.statusText);
-          const errEvent: AgentTaskProgressPayload = {
-            taskId: 'err',
-            runId: 'err',
-            state: 'FAILED',
-            stepName: 'Connection Error',
-            message: `Runtime error (${res.status}): ${errorText || 'Failed to start agent task'}`,
-            percentage: 100,
-          };
-          streamAccumulator.push(errEvent);
-          setTimelineEvents((prev) => [...prev, errEvent]);
-          setIsExecuting(false);
-          return;
-        }
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            try {
-              const event = JSON.parse(trimmed) as AgentTaskProgressPayload;
-              streamAccumulator.push(event);
-              setTimelineEvents((prev) => [...prev, event]);
-              if (event.diffData && onReviewDiff) {
-                onReviewDiff(event.diffData);
-              }
-              if (currentTaskId && currentRunId) {
-                fetch(
-                  apiUrl(`/api/v1/agent/tasks/${currentTaskId}/runs/${currentRunId}/progress`),
-                  {
-                    method: 'POST',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-                    },
-                    body: JSON.stringify(event),
-                  }
-                ).catch(() => {});
-              }
-            } catch {
-              // Ignore non-json chunk
-            }
-          }
-        }
-      } catch (err: unknown) {
-        const errMessage = err instanceof Error ? err.message : String(err);
-        const errName = err instanceof Error ? err.name : '';
-        const netErrEvent: AgentTaskProgressPayload = {
-          taskId: 'err',
-          runId: 'err',
-          state: 'FAILED',
-          stepName: 'Network Error',
-          message:
-            errMessage.includes('Failed to fetch') || errName === 'TypeError'
-              ? `Could not connect to the local runtime daemon on ${RUNTIME_URL}. Ensure "pnpm dev:all" or the runtime daemon is running.`
-              : `Agent execution failed: ${errMessage}`,
-          percentage: 100,
-        };
-        streamAccumulator.push(netErrEvent);
-        setTimelineEvents((prev) => [...prev, netErrEvent]);
-      } finally {
-        setIsExecuting(false);
-        if (currentTaskId) {
-          const existingLocal = getLocalTaskHistory(effectiveWsId);
-          const taskIdx = existingLocal.findIndex((t) => t.id === currentTaskId);
-          const lastEvent = streamAccumulator[streamAccumulator.length - 1];
-          const hasDiff = streamAccumulator.some((e) => Boolean(e.diffData));
-          const diffEvent = streamAccumulator.find((e) => Boolean(e.diffData));
-          const status =
-            lastEvent?.state === 'SUCCESS'
-              ? 'completed'
-              : lastEvent?.state === 'FAILED'
-                ? 'failed'
-                : 'completed';
-
-          const currentConversations: AgentConversationEntry[] = [
-            ...(selectedTaskDetails?.conversations || [{ role: 'user', content: text }]),
-          ];
-          if (selectedTaskId && !currentConversations.some((c) => c.content === text)) {
-            currentConversations.push({ role: 'user', content: text });
-          }
-          if (
-            lastEvent &&
-            lastEvent.message &&
-            !currentConversations.some((c) => c.content === lastEvent.message)
-          ) {
-            currentConversations.push({ role: 'assistant', content: lastEvent.message });
-          }
-
-          const taskRecord = {
-            id: currentTaskId,
-            workspaceId: effectiveWsId,
-            prompt: selectedTaskDetails?.prompt || text,
-            status,
-            createdAt: selectedTaskDetails?.createdAt || new Date().toISOString(),
-            runCount: (selectedTaskDetails?.runCount || 0) + 1,
-            hasDiff,
-            timelineEvents: streamAccumulator,
-            conversations: currentConversations,
-            changeSet: diffEvent?.diffData
-              ? {
-                  id: diffEvent.diffData.changeSetId,
-                  patch: diffEvent.diffData.modifiedContent,
-                  changedFiles: [diffEvent.diffData.filePath],
-                  status: 'pending',
-                  diffData: diffEvent.diffData,
-                }
-              : selectedTaskDetails?.changeSet,
-          };
-
-          if (taskIdx >= 0) {
-            existingLocal[taskIdx] = taskRecord;
-          } else {
-            existingLocal.unshift(taskRecord);
-          }
-          saveLocalTaskHistory(effectiveWsId, existingLocal);
-          setSelectedTaskDetails(taskRecord);
-        }
-        fetchWorkspaceTasks();
       }
-    },
-    [
-      readOnly,
-      isExecuting,
-      localAttachment,
-      localSnippet,
-      onClearAttachment,
-      onClearSnippet,
-      onReviewDiff,
-      workspaceId,
-      effectiveWsId,
-      selectedTaskId,
-      selectedTaskDetails,
-      timelineEvents,
-      token,
-      fetchWorkspaceTasks,
-    ]
-  );
-
-  // Trigger auto execution when initialPrompt and autoExecute are provided
-  useEffect(() => {
-    if (!readOnly && autoExecute && initialPrompt && executedPromptRef.current !== initialPrompt) {
-      executedPromptRef.current = initialPrompt;
-      executeTask(initialPrompt, attachedSnippet || localSnippet);
+      await readAgentProgress(response.body, taskId, runId, (event) => {
+        lastState = event.state;
+        lastMessage = event.message;
+        update(event);
+        if (['SUCCESS', 'FAILED', 'CANCELLED'].includes(event.state)) lastTerminal = event;
+        else {
+          lastTerminal = undefined;
+          writeProgress(event);
+        }
+      });
+      if (lastState === 'SUCCESS') outcome = 'completed';
+      else if (lastState === 'FAILED') {
+        outcome = 'failed';
+        failure = lastMessage;
+      } else if (lastState === 'CANCELLED') {
+        outcome = 'cancelled';
+        failure = lastMessage || 'Task cancelled.';
+      } else if (lastState === 'AWAITING_APPROVAL') outcome = 'awaiting_review';
+      else throw new Error('The runtime stream closed before a final result was confirmed.');
+      if (lastTerminal) {
+        const pending = changesForTask(taskRef.current).some(
+          (change) => change.status === 'pending'
+        );
+        if (lastTerminal.state === 'SUCCESS' && pending) {
+          // The history progress service maps SUCCESS to completed. Persist the actual
+          // response using the existing conversation endpoint while review stays pending.
+          if (lastTerminal.message)
+            sync(taskPath() + '/conversations', {
+              role: 'assistant',
+              content: lastTerminal.message,
+            });
+        } else {
+          writeProgress(lastTerminal);
+        }
+      }
+    } catch (reason) {
+      failure = messageOf(reason);
+      outcome = requestRejected || reason instanceof HistoryDenied ? 'failed' : 'interrupted';
+      if (record)
+        update({
+          taskId,
+          runId,
+          state: 'FAILED',
+          stepName: outcome === 'failed' ? 'Request failed' : 'Request interrupted',
+          message: failure,
+          source: 'client',
+        });
+    } finally {
+      await writes;
+      if (record) {
+        const latest = taskRef.current?.id === record.id ? taskRef.current : record;
+        const result: AgentTaskRecord = {
+          ...record,
+          reviewDecisions: latest.reviewDecisions,
+          status: outcome,
+          finishedAt: new Date().toISOString(),
+          conversations: [
+            ...(record.conversations || []),
+            ...(lastMessage && ['SUCCESS', 'FAILED', 'CANCELLED'].includes(lastState || '')
+              ? [{ role: 'assistant', content: lastMessage }]
+              : []),
+          ],
+        };
+        if (
+          outcome === 'completed' &&
+          changesForTask(result).some((change) => change.status === 'pending')
+        )
+          result.status = 'awaiting_review';
+        if (
+          serverTask &&
+          !syncFailed &&
+          permissions.current.historyAllowed &&
+          !permissions.current.readOnly &&
+          ['awaiting_review', 'interrupted', 'failed'].includes(result.status)
+        ) {
+          try {
+            const response = await historyFetch(
+              '/api/v1/agent/tasks/' + encodeURIComponent(taskId) + '/status',
+              {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  status: result.status === 'interrupted' ? 'failed' : result.status,
+                  ...(failure ? { error: failure } : {}),
+                }),
+              }
+            );
+            if (!response.ok) syncFailed = true;
+          } catch {
+            syncFailed = true;
+          }
+        }
+        const runSummary = {
+          id: runId,
+          status: outcome,
+          startedAt,
+          completedAt: result.finishedAt,
+          ...(failure ? { errorMessage: failure } : {}),
+        };
+        result.runs = [...(result.runs || []).filter((run) => run.id !== runId), runSummary];
+        if (taskRef.current?.id === result.id)
+          result.reviewDecisions = taskRef.current.reviewDecisions;
+        publish(result);
+        retain(result);
+      }
+      busy.current = false;
+      if (mounted.current) {
+        setExecuting(false);
+        if (failure)
+          setComposerError(
+            failure.trim() +
+              (/[.!?]$/.test(failure.trim()) ? '' : '.') +
+              (outcome === 'interrupted'
+                ? ' The run outcome is unconfirmed. Your draft is retained.'
+                : ' Your draft is available to edit and resend.')
+          );
+        else {
+          const current = draft.current;
+          setPrompt((value) => (value.trim() === text ? '' : value));
+          if (current.attachment === image) {
+            setAttachment(null);
+            if (image) current.onClearAttachment?.();
+          }
+          if (current.snippet === code) {
+            setSnippet(null);
+            if (code) current.onClearSnippet?.();
+          }
+        }
+        if (syncFailed)
+          setSyncWarning(
+            'History could not be fully synchronized. This run is available in the local workspace history.'
+          );
+        if (!permissions.current.historyDenied) void fetchHistory();
+      }
     }
-  }, [autoExecute, initialPrompt, attachedSnippet, localSnippet, executeTask, readOnly]);
-
-  const handleSend = async () => {
-    const text = prompt.trim();
-    if (readOnly || !text || isExecuting) return;
-    await executeTask(text, localSnippet);
   };
 
-  const effectiveWidth = clampSize(width ?? internalWidth, minWidth, maxWidth);
-  const handleResize = onResize ?? setInternalWidth;
-  const handleReset = onResetWidth ?? (() => setInternalWidth(DEFAULT_AGENT_WIDTH));
+  const executeRef = useRef(executeTask);
+  executeRef.current = executeTask;
+  useEffect(() => {
+    if (initialPrompt === undefined || blocked) return;
+    const trigger = autoRequestId ?? initialPrompt;
+    if (consumed.current === trigger) return;
+    consumed.current = trigger;
+    setPrompt(initialPrompt);
+    if (autoExecute && !busy.current)
+      void executeRef.current(
+        initialPrompt,
+        attachedSnippet ?? draft.current.snippet,
+        attachedImage ?? draft.current.attachment
+      );
+  }, [initialPrompt, autoExecute, autoRequestId, attachedImage, attachedSnippet, blocked]);
 
+  const effectiveWidth = clampSize(width ?? internalWidth, minWidth, maxWidth);
+  const status = blocked
+    ? 'read_only'
+    : executing
+      ? events.at(-1)?.state === 'PLANNING'
+        ? 'planning'
+        : events.at(-1)?.state === 'REPAIRING'
+          ? 'needs_fix'
+          : 'running'
+      : taskStatus(shownTask);
+  const tone =
+    status === 'failed' || status === 'interrupted'
+      ? 'error'
+      : ['running', 'planning', 'needs_fix'].includes(status)
+        ? 'working'
+        : ['awaiting_review', 'cancelled', 'read_only'].includes(status)
+          ? 'warning'
+          : ['completed', 'accepted'].includes(status)
+            ? 'success'
+            : 'neutral';
+  const visibleHistory = view === 'history' && historyAllowed && !historyDenied;
   return (
     <aside
       hidden={!isOpen}
-      className="ws-agent"
+      className="ws-agent ag-panel"
       data-testid="agent-panel"
-      style={{
-        position: 'relative',
-        width: `${effectiveWidth}px`,
-        flexShrink: 0,
-        height: '100%',
-        backgroundColor: 'var(--bg-panel-solid)',
-        borderLeft: '1px solid var(--border-subtle)',
-        display: isOpen ? 'flex' : 'none',
-        flexDirection: 'column',
-        userSelect: 'none',
-        zIndex: 10,
-      }}
+      aria-label="AI Agent"
+      style={{ width: effectiveWidth, display: isOpen ? 'flex' : 'none' }}
     >
       <ResizeHandle
         edge="left"
         currentSize={effectiveWidth}
         minSize={minWidth}
         maxSize={maxWidth}
-        onResize={handleResize}
-        onReset={handleReset}
+        onResize={onResize ?? setInternalWidth}
+        onReset={onResetWidth ?? (() => setInternalWidth(DEFAULT_AGENT_WIDTH))}
         label="Resize AI Agent Panel"
         testId="agent-resize-handle"
       />
-      {/* Header */}
-      <div
-        style={{
-          height: '36px',
-          padding: '0 12px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          borderBottom: '1px solid var(--border-subtle)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span
-            style={{
-              fontSize: '11px',
-              fontWeight: 700,
-              letterSpacing: '0.5px',
-              color: 'var(--text-muted)',
-              textTransform: 'uppercase',
-            }}
-          >
-            AI Agent
+      <header className="ag-header">
+        <div className="ag-header-title">
+          <span className="ag-brand-icon" aria-hidden="true">
+            ✦
           </span>
-          <span
-            style={{
-              fontSize: '10px',
-              fontWeight: 600,
-              padding: '1px 6px',
-              borderRadius: 'var(--radius-xs)',
-              backgroundColor:
-                isExecuting || readOnly ? 'rgba(234, 179, 8, 0.15)' : 'var(--success-subtle)',
-              color: isExecuting || readOnly ? 'rgb(234, 179, 8)' : 'var(--success)',
-              border:
-                isExecuting || readOnly
-                  ? '1px solid rgba(234, 179, 8, 0.3)'
-                  : '1px solid rgba(63, 185, 80, 0.3)',
-            }}
-          >
-            {readOnly ? 'Read-only' : isExecuting ? 'Running...' : 'Ready'}
-          </span>
+          <strong>AI Agent</strong>
         </div>
-
-        <button
-          onClick={onClose}
-          title="Close Agent Panel"
-          aria-label="Close Agent Panel"
-          style={{
-            padding: '2px',
-            color: 'var(--text-muted)',
-            borderRadius: 'var(--radius-xs)',
-          }}
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
+        <div className="ag-header-actions">
+          <button
+            type="button"
+            className="ag-icon-button"
+            data-testid="clear-selected-task-btn"
+            aria-label="New conversation"
+            title="New conversation"
+            disabled={blocked || executing || loadingDetails}
+            onClick={startNew}
           >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
-      </div>
-
-      {/* Model Selection Badge */}
-      <div
-        style={{
-          padding: '8px 12px',
-          borderBottom: '1px solid var(--border-subtle)',
-          backgroundColor: 'var(--bg-panel-raised)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: '11px',
-        }}
-      >
-        <span style={{ color: 'var(--text-muted)' }}>Provider / Model:</span>
-        <span
-          style={{
-            fontFamily: 'var(--font-code)',
-            fontSize: '11px',
-            color: 'var(--accent)',
-            fontWeight: 600,
-          }}
-        >
-          {modelInfo.provider} ({modelInfo.model})
+            +
+          </button>
+          <button
+            type="button"
+            className="ag-icon-button"
+            aria-label="Close Agent Panel"
+            title="Close Agent Panel"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+      </header>
+      <div className="ag-status-line">
+        <span className="ag-status" data-tone={tone} role="status">
+          <span className="ag-status-dot" data-tone={tone} />
+          {blocked ? 'Read-only' : statusLabel(status)}
         </span>
+        {modelInfo && !blocked ? (
+          <span className="ag-model" title={modelInfo.provider + ' (' + modelInfo.model + ')'}>
+            {modelInfo.provider} ({modelInfo.model})
+          </span>
+        ) : (
+          !blocked && <span className="ag-model">Model unavailable</span>
+        )}
       </div>
-
-      {/* Navigation Tabs: Current Stream vs Saved History */}
-      <div
-        style={{
-          display: 'flex',
-          padding: '4px 12px',
-          gap: '8px',
-          borderBottom: '1px solid var(--border-subtle)',
-          backgroundColor: 'var(--bg-panel-raised)',
-          fontSize: '11px',
-        }}
-      >
+      <nav className="ag-nav" aria-label="Agent views">
         <button
+          type="button"
           data-testid="agent-stream-tab"
-          onClick={() => setActiveTab('stream')}
-          style={{
-            padding: '3px 8px',
-            border: 'none',
-            borderRadius: 'var(--radius-xs)',
-            backgroundColor: activeTab === 'stream' ? 'var(--accent)' : 'transparent',
-            color: activeTab === 'stream' ? '#ffffff' : 'var(--text-secondary)',
-            fontWeight: activeTab === 'stream' ? 600 : 400,
-            cursor: 'pointer',
-          }}
+          aria-pressed={!visibleHistory}
+          onClick={() => setView('stream')}
         >
-          Task Stream
+          Conversation{executing && <span className="ag-pulse" />}
         </button>
         <button
+          type="button"
           data-testid="agent-history-tab"
+          aria-pressed={visibleHistory}
+          disabled={!historyAllowed || historyDenied}
           onClick={() => {
-            setActiveTab('history');
-            fetchWorkspaceTasks();
-          }}
-          style={{
-            padding: '3px 8px',
-            border: 'none',
-            borderRadius: 'var(--radius-xs)',
-            backgroundColor: activeTab === 'history' ? 'var(--accent)' : 'transparent',
-            color: activeTab === 'history' ? '#ffffff' : 'var(--text-secondary)',
-            fontWeight: activeTab === 'history' ? 600 : 400,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
+            setView('history');
+            void fetchHistory();
           }}
         >
           History
           {savedTasks.length > 0 && (
-            <span
-              data-testid="history-count-badge"
-              style={{
-                fontSize: '9px',
-                padding: '0 4px',
-                borderRadius: '8px',
-                backgroundColor:
-                  activeTab === 'history' ? 'rgba(255,255,255,0.3)' : 'var(--bg-input)',
-              }}
-            >
+            <span className="ag-history-count" data-testid="history-count-badge">
               {savedTasks.length}
             </span>
           )}
         </button>
-      </div>
-
-      {activeTab === 'history' ? (
-        <div
-          data-testid="agent-history-list"
-          style={{ padding: '12px', flex: 1, minHeight: 0, minWidth: 0, overflowY: 'auto' }}
-        >
-          <div
-            style={{
-              fontSize: '11px',
-              fontWeight: 600,
-              color: 'var(--text-muted)',
-              marginBottom: '8px',
-            }}
-          >
-            SAVED WORKSPACE RUNS
+      </nav>
+      {visibleHistory ? (
+        <div className="ag-scroll ag-history" data-testid="agent-history-list">
+          <div className="ag-history-heading">
+            <strong>Workspace conversations</strong>
+            <button
+              type="button"
+              className="ag-text-button"
+              onClick={() => void fetchHistory()}
+              disabled={loadingHistory}
+            >
+              Refresh
+            </button>
           </div>
-          {savedTasks.length === 0 ? (
-            <div style={{ fontSize: '12px', color: 'var(--text-secondary)', padding: '8px 0' }}>
-              No past agent tasks recorded for this workspace.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {savedTasks.map((t) => (
-                <div
-                  key={t.id}
-                  data-testid="history-task-item"
-                  onClick={() => loadTaskDetails(t.id)}
-                  style={{
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-md)',
-                    backgroundColor:
-                      t.id === selectedTaskId ? 'var(--bg-panel-raised)' : 'var(--bg-input)',
-                    border: `1px solid ${t.id === selectedTaskId ? 'var(--accent)' : 'var(--border-subtle)'}`,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '4px',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: '9px',
-                        fontWeight: 600,
-                        padding: '1px 5px',
-                        borderRadius: 'var(--radius-xs)',
-                        backgroundColor:
-                          t.status === 'completed'
-                            ? 'var(--success-subtle)'
-                            : t.status === 'failed'
-                              ? 'rgba(239, 68, 68, 0.15)'
-                              : 'rgba(234, 179, 8, 0.15)',
-                        color:
-                          t.status === 'completed'
-                            ? 'var(--success)'
-                            : t.status === 'failed'
-                              ? 'rgb(239, 68, 68)'
-                              : 'rgb(234, 179, 8)',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      {t.status}
-                    </span>
-                    {t.hasDiff && (
-                      <span
-                        style={{
-                          fontSize: '9px',
-                          padding: '1px 5px',
-                          borderRadius: 'var(--radius-xs)',
-                          backgroundColor: 'var(--accent-subtle, rgba(99, 102, 241, 0.15))',
-                          color: 'var(--accent)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        DIFF
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '12px',
-                      color: 'var(--text-primary)',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {t.prompt}
-                  </div>
-                </div>
-              ))}
-            </div>
+          {executing && (
+            <p className="ag-info">
+              An agent task is running. Return to the conversation to follow it.
+            </p>
+          )}
+          {historyError && (
+            <p role="alert" className="ag-info">
+              {historyError}
+            </p>
+          )}
+          {loadingHistory && (
+            <p role="status" className="ag-info">
+              Loading history…
+            </p>
+          )}
+          {!loadingHistory && !savedTasks.length && (
+            <p className="ag-info">No saved conversations yet.</p>
+          )}
+          {savedTasks.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              className="ag-history-item"
+              data-testid="history-task-item"
+              aria-current={item.id === shownTask?.id ? 'true' : undefined}
+              disabled={executing || loadingDetails}
+              onClick={() => void chooseTask(item)}
+            >
+              <strong>{item.prompt}</strong>
+              <span>
+                {statusLabel(taskStatus(item))}
+                {item.hasDiff && ' · Changes'}
+                {item.runCount !== undefined &&
+                  ' · ' + item.runCount + (item.runCount === 1 ? ' run' : ' runs')}
+              </span>
+              {item.createdAt && <small>{new Date(item.createdAt).toLocaleString()}</small>}
+            </button>
+          ))}
+          {loadingDetails && (
+            <p role="status" className="ag-info">
+              Loading conversation…
+            </p>
           )}
         </div>
       ) : (
-        /* Active Task / Plan Status Card */
-        <div style={{ padding: '12px', flex: 1, minHeight: 0, minWidth: 0, overflowY: 'auto' }}>
-          <div
-            style={{
-              padding: '10px',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--bg-input)',
-              border: '1px solid var(--border-subtle)',
-              marginBottom: '12px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                ACTIVE GOAL
+        <div
+          className="ag-scroll ag-conversation"
+          ref={scroll}
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            followsTail.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+          }}
+        >
+          {blocked && !shownTask && (
+            <div className="ag-empty">
+              <div className="ag-empty-icon" aria-hidden="true">
+                ✦
               </div>
-              {selectedTaskId && (
-                <button
-                  data-testid="clear-selected-task-btn"
-                  onClick={() => {
-                    setSelectedTaskId(null);
-                    setSelectedTaskDetails(null);
-                    setActiveGoal(null);
-                    setTimelineEvents([]);
-                  }}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--accent)',
-                    fontSize: '10px',
-                    cursor: 'pointer',
-                    padding: 0,
-                  }}
-                >
-                  + New Prompt
-                </button>
+              <h2>Edit access required</h2>
+              <p>
+                {historyAllowed && !historyDenied
+                  ? 'Agent execution can modify files and run commands. You can browse workspace history.'
+                  : 'Workspace agent access is unavailable.'}
+                {historyDenied && historyAllowed && (
+                  <button
+                    type="button"
+                    className="ag-text-button"
+                    onClick={() => void fetchHistory()}
+                  >
+                    Retry workspace access
+                  </button>
+                )}
+              </p>
+            </div>
+          )}
+          {!blocked && !shownTask && (
+            <div className="ag-empty">
+              <div className="ag-empty-icon" aria-hidden="true">
+                ✦
+              </div>
+              <h2>What would you like to build?</h2>
+              <p>
+                Describe a task, ask about code, or send selected code and a preview snapshot as
+                context.
+              </p>
+            </div>
+          )}
+          {shownTask && (!blocked || (readOnly && historyAllowed && !historyDenied)) && (
+            <>
+              <div className="ag-task-title">
+                <h2 title={shownTask.prompt}>{shownTask.prompt}</h2>
+                {shownTask.createdAt && (
+                  <small>{new Date(shownTask.createdAt).toLocaleString()}</small>
+                )}
+              </div>
+              <SavedRunDetails task={shownTask} />
+              <ToolTimeline events={events} executing={executing} />
+              <ChangeReviewCard
+                task={shownTask}
+                events={events}
+                executing={executing}
+                readOnly={blocked}
+                onReviewDiff={onReviewDiff}
+              />
+              {!executing && shownTask.finishedAt && (
+                <div className="ag-outcome" data-testid="agent-outcome">
+                  <strong>{statusLabel(taskStatus(shownTask))}</strong>
+                  <small>
+                    Run ended{' '}
+                    {new Date(shownTask.finishedAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </small>
+                </div>
               )}
-            </div>
-            <div
-              style={{
-                fontSize: '12px',
-                fontWeight: 600,
-                color: 'var(--text-primary)',
-                marginTop: '4px',
-              }}
-            >
-              {readOnly
-                ? 'Edit access required'
-                : activeGoal
-                  ? selectedTaskId
-                    ? `Task: ${activeGoal}`
-                    : 'Current Task'
-                  : 'Idle — Ready for prompt'}
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-              {readOnly
-                ? 'AI actions require workspace edit access.'
-                : activeGoal ||
-                  'Enter instructions below to have the agent analyze files, write code, or execute tests.'}
-            </div>
-            {selectedTaskDetails?.changeSet && (
-              <button
-                data-testid="review-past-diff-btn"
-                onClick={() => {
-                  const cs = selectedTaskDetails.changeSet;
-                  if (!cs) return;
-                  onReviewDiff?.(
-                    cs.diffData || {
-                      changeSetId: cs.id,
-                      filePath: cs.changedFiles?.[0] || 'src/modified-file',
-                      originalContent: '',
-                      modifiedContent: cs.patch,
-                    }
-                  );
-                }}
-                style={{
-                  marginTop: '8px',
-                  padding: '4px 8px',
-                  backgroundColor: 'var(--accent)',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: 'var(--radius-xs)',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
-              >
-                Review Staged Diff
-              </button>
-            )}
-          </div>
-
-          {/* Agent Activity Stream */}
-          {!readOnly && <ToolTimeline events={timelineEvents} onReviewDiff={onReviewDiff} />}
+            </>
+          )}
+          {executing && !shownTask && (
+            <p role="status" className="ag-info">
+              Starting agent request…
+            </p>
+          )}
+          {syncWarning && <p className="ag-info">{syncWarning}</p>}
         </div>
       )}
-
-      {/* Prompt Input Footer */}
-      <div
-        style={{
-          padding: '12px',
-          borderTop: '1px solid var(--border-subtle)',
-          backgroundColor: 'var(--bg-panel-solid)',
+      <AgentComposer
+        prompt={blocked ? '' : prompt}
+        onPrompt={setPrompt}
+        attachment={blocked ? null : attachment}
+        snippet={blocked ? null : snippet}
+        onRemoveAttachment={() => {
+          setAttachment(null);
+          onClearAttachment?.();
         }}
-      >
-        {/* Attachment preview badge above prompt input */}
-        {localAttachment && (
-          <div
-            data-testid="agent-attachment-badge"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '4px 8px',
-              marginBottom: '8px',
-              backgroundColor: 'var(--bg-panel-raised)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-sm)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
-              <img
-                data-testid="agent-attachment-thumbnail"
-                src={`data:${localAttachment.mimeType || 'image/png'};base64,${localAttachment.base64}`}
-                alt="Visual snapshot"
-                style={{
-                  width: '28px',
-                  height: '28px',
-                  objectFit: 'cover',
-                  borderRadius: 'var(--radius-xs)',
-                  border: '1px solid var(--border-subtle)',
-                  backgroundColor: '#ffffff',
-                  flexShrink: 0,
-                }}
-              />
-              <span
-                data-testid="agent-attachment-text"
-                style={{
-                  fontFamily: 'var(--font-code)',
-                  fontSize: '11px',
-                  color: 'var(--text-secondary)',
-                  whiteSpace: 'nowrap',
-                  textOverflow: 'ellipsis',
-                  overflow: 'hidden',
-                }}
-              >
-                [Snapshot: {localAttachment.filePath}]
-              </span>
-            </div>
-
-            <button
-              onClick={handleRemoveAttachment}
-              title="Remove snapshot attachment"
-              aria-label="Remove attachment"
-              data-testid="remove-attachment-btn"
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-                padding: '2px 4px',
-                fontSize: '14px',
-                lineHeight: 1,
-                borderRadius: 'var(--radius-xs)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              ×
-            </button>
-          </div>
-        )}
-
-        {/* Code Snippet attachment chip above prompt input */}
-        {localSnippet && (
-          <div
-            data-testid="agent-snippet-badge"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '4px 8px',
-              marginBottom: '8px',
-              backgroundColor: 'var(--bg-panel-raised)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-sm)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden' }}>
-              <span
-                style={{
-                  fontFamily: 'var(--font-code)',
-                  fontSize: '11px',
-                  color: 'var(--accent)',
-                  fontWeight: 600,
-                }}
-              >
-                &lt;/&gt;
-              </span>
-              <span
-                data-testid="agent-snippet-text"
-                style={{
-                  fontFamily: 'var(--font-code)',
-                  fontSize: '11px',
-                  color: 'var(--text-secondary)',
-                  whiteSpace: 'nowrap',
-                  textOverflow: 'ellipsis',
-                  overflow: 'hidden',
-                }}
-              >
-                [Code Snippet: {localSnippet.filePath}:L{localSnippet.startLine}-L
-                {localSnippet.endLine}]
-              </span>
-            </div>
-
-            <button
-              onClick={handleRemoveSnippet}
-              title="Remove code snippet"
-              aria-label="Remove code snippet"
-              data-testid="remove-snippet-btn"
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-                padding: '2px 4px',
-                fontSize: '14px',
-                lineHeight: 1,
-                borderRadius: 'var(--radius-xs)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              ×
-            </button>
-          </div>
-        )}
-
-        <div style={{ position: 'relative' }}>
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            disabled={readOnly || isExecuting}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                handleSend();
-              }
-            }}
-            placeholder={
-              readOnly
-                ? 'Read-only workspace access'
-                : isExecuting
-                  ? 'Agent is working on current task...'
-                  : 'Ask agent to generate, modify, or run tests...'
-            }
-            rows={3}
-            style={{
-              width: '100%',
-              backgroundColor: 'var(--bg-input)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              color: 'var(--text-primary)',
-              padding: '8px 10px',
-              fontSize: '12px',
-              fontFamily: 'inherit',
-              resize: 'none',
-              outline: 'none',
-              opacity: isExecuting ? 0.6 : 1,
-            }}
-          />
-          <button
-            onClick={handleSend}
-            title="Send prompt to agent"
-            aria-label="Send prompt"
-            disabled={readOnly || !prompt.trim() || isExecuting}
-            style={{
-              position: 'absolute',
-              bottom: '8px',
-              right: '8px',
-              padding: '4px 8px',
-              borderRadius: 'var(--radius-xs)',
-              backgroundColor:
-                prompt.trim() && !isExecuting ? 'var(--accent)' : 'var(--border-subtle)',
-              color: prompt.trim() && !isExecuting ? '#ffffff' : 'var(--text-disabled)',
-              fontSize: '11px',
-              fontWeight: 600,
-              cursor: prompt.trim() && !isExecuting ? 'pointer' : 'default',
-            }}
-          >
-            {isExecuting ? 'Running...' : 'Send'}
-          </button>
-        </div>
-      </div>
+        onRemoveSnippet={() => {
+          setSnippet(null);
+          onClearSnippet?.();
+        }}
+        onSend={() => void executeTask(prompt, snippet, attachment)}
+        disabled={blocked || executing || loadingDetails || visibleHistory}
+        executing={executing}
+        readOnly={blocked}
+        error={blocked ? '' : composerError}
+        continuing={Boolean(shownTask)}
+      />
     </aside>
   );
-};
+}

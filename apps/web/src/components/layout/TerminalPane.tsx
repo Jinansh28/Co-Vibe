@@ -1,23 +1,27 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useDiagnosticsStore, DiagnosticItem } from '../../features/editor/useDiagnosticsStore.js';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  useDiagnosticsStore,
+  type DiagnosticItem,
+} from '../../features/editor/useDiagnosticsStore.js';
 import { ProblemsView } from '../../features/editor/ProblemsView.js';
-import { useTerminalStore, type TerminalLine } from '../../features/terminal/useTerminalStore.js';
+import {
+  useTerminalStore,
+  type TerminalLine,
+  type DrawerTab,
+} from '../../features/terminal/useTerminalStore.js';
+import { TerminalOutput } from '../../features/terminal/TerminalOutput.js';
+import { TestsView } from '../../features/terminal/TestsView.js';
+import { sessionStatus, stripAnsi } from '../../features/terminal/testOutput.js';
+import { parseCommandLine } from '../../features/terminal/executeCommand.js';
 import { ResizeHandle, clampSize } from './ResizeHandle.js';
 import type { RuntimeConnectionStatus } from '../../lib/runtimeConfig.js';
 import { RUNTIME_URL } from '../../lib/runtimeConfig.js';
-
-const DEFAULT_TERMINAL_HEIGHT = 220;
-const DEFAULT_TERMINAL_MIN_HEIGHT = 140;
-const DEFAULT_TERMINAL_MAX_HEIGHT = 520;
+import '../../features/terminal/terminal.css';
 
 export type { TerminalLine };
-
-const stripAnsi = (str: string) => {
-  // Regex to match ANSI escape codes
-  // eslint-disable-next-line no-control-regex
-  return str.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '');
-};
-
+const tabs: DrawerTab[] = ['terminal', 'tests', 'problems', 'output'];
+const EMPTY_LINES: TerminalLine[] = [];
+const EMPTY_FILES: string[] = [];
 interface TerminalPaneProps {
   readOnly?: boolean;
   isOpen: boolean;
@@ -25,7 +29,12 @@ interface TerminalPaneProps {
   onClear?: () => void;
   outputLines?: TerminalLine[];
   isRunning?: boolean;
-  onSendInput?: (input: string, sessionId?: string) => void;
+  onSendInput?: (input: string, sessionId?: string) => void | Promise<void>;
+  onRunCommand?: (command: string[], sessionId: string) => void | Promise<number | null>;
+  onRunTests?: () => void;
+  onReadTestConfig?: (path: string) => Promise<string>;
+  workspaceId?: string | null;
+  knownFiles?: string[];
   runType?: 'terminal' | 'tests';
   runtimeStatus?: RuntimeConnectionStatus;
   onNavigateToFile?: (filePath: string, line: number, column: number) => void;
@@ -37,6 +46,28 @@ interface TerminalPaneProps {
   onResize?: (height: number) => void;
   onResetHeight?: () => void;
 }
+function keyboardTab(
+  event: React.KeyboardEvent<HTMLButtonElement>,
+  select: (index: number) => void,
+  index: number,
+  count: number
+) {
+  const next =
+    event.key === 'ArrowRight'
+      ? (index + 1) % count
+      : event.key === 'ArrowLeft'
+        ? (index + count - 1) % count
+        : event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? count - 1
+            : null;
+  if (next === null) return;
+  event.preventDefault();
+  select(next);
+  const list = event.currentTarget.closest('[role="tablist"]');
+  list?.querySelectorAll<HTMLButtonElement>('button[role="tab"]')[next]?.focus();
+}
 
 export const TerminalPane: React.FC<TerminalPaneProps> = ({
   isOpen,
@@ -45,538 +76,528 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   outputLines,
   isRunning,
   onSendInput,
+  onRunCommand,
+  onRunTests,
+  onReadTestConfig,
+  workspaceId,
+  knownFiles = EMPTY_FILES,
   readOnly = false,
   runType,
-  runtimeStatus = 'offline',
+  runtimeStatus,
   onNavigateToFile,
   onFixWithAI,
   onFixTerminalError,
   height,
-  minHeight = DEFAULT_TERMINAL_MIN_HEIGHT,
-  maxHeight = DEFAULT_TERMINAL_MAX_HEIGHT,
+  minHeight = 140,
+  maxHeight = 520,
   onResize,
   onResetHeight,
 }) => {
-  const [internalHeight, setInternalHeight] = useState(DEFAULT_TERMINAL_HEIGHT);
-  const [activeTab, setActiveTab] = useState<'terminal' | 'output' | 'problems' | 'tests'>(
-    'terminal'
-  );
-  const [inputValue, setInputValue] = useState('');
-  const outputEndRef = useRef<HTMLDivElement>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const scrollPositionsRef = useRef<Record<string, number>>({});
-
+  const [internalHeight, setInternalHeight] = useState(220);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [pendingInput, setPendingInput] = useState<Record<string, boolean>>({});
+  const [feedback, setFeedback] = useState('');
+  const panel = useRef<HTMLElement>(null);
+  const activeTab = useTerminalStore((s) => s.drawerTab);
+  const setActiveTab = useTerminalStore((s) => s.setDrawerTab);
   const sessions = useTerminalStore((s) => s.sessions);
   const activeSessionId = useTerminalStore((s) => s.activeSessionId);
+  const activeTestSessionId = useTerminalStore((s) => s.activeTestSessionId);
   const createSession = useTerminalStore((s) => s.createSession);
   const closeSession = useTerminalStore((s) => s.closeSession);
-  const setActiveSession = useTerminalStore((s) => s.setActiveSession);
+  const selectSession = useTerminalStore((s) => s.setActiveSession);
   const clearSession = useTerminalStore((s) => s.clearSession);
-
-  const activeSession = sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
-  const effectiveLines = readOnly ? [] : (outputLines ?? activeSession?.lines ?? []);
-  const effectiveIsRunning =
-    !readOnly && (isRunning !== undefined ? isRunning : Boolean(activeSession?.isRunning));
-  const effectiveRunType = runType ?? activeSession?.runType ?? 'terminal';
-
+  const stopSession = useTerminalStore((s) => s.stopSession);
+  const scope = useTerminalStore((s) => s.scope);
+  const visited = useRef(new Set<DrawerTab>(['terminal']));
+  visited.current.add(activeTab);
+  const terminalSessions = sessions.filter((s) => s.runType === 'terminal');
+  const activeSession =
+    terminalSessions.find((s) => s.id === activeSessionId) ?? terminalSessions[0];
+  const testSession =
+    sessions.find((s) => s.id === activeTestSessionId && s.runType === 'tests') ??
+    [...sessions].reverse().find((s) => s.runType === 'tests');
+  const id = activeSession?.id ?? 'default';
+  const effectiveLines = readOnly
+    ? EMPTY_LINES
+    : (outputLines ?? activeSession?.lines ?? EMPTY_LINES);
+  const running = !readOnly && (isRunning ?? Boolean(activeSession?.isRunning));
+  const paired = runtimeStatus === 'paired';
+  // Legacy local sessions have no paired workspace; a confirmed execution ID still permits stdin.
+  const canInput =
+    !readOnly &&
+    Boolean(onSendInput) &&
+    running &&
+    Boolean(activeSession?.executionId) &&
+    (paired || !workspaceId);
+  const canCommand = !readOnly && Boolean(onRunCommand) && paired && !running;
   const diagnostics = useDiagnosticsStore((s) => s.diagnostics);
   const errorCount = diagnostics.filter((d) => d.severity === 'error').length;
-  const totalCount = diagnostics.length;
-
+  const warningCount = diagnostics.filter((d) => d.severity === 'warning').length;
+  const status = readOnly
+    ? 'Read-only'
+    : runtimeStatus === 'paired'
+      ? 'Runtime connected'
+      : runtimeStatus === 'unpaired'
+        ? 'Runtime unpaired'
+        : runtimeStatus === 'offline'
+          ? 'Runtime offline'
+          : 'Runtime status unavailable';
   const hasTerminalError = effectiveLines.some(
-    (l) =>
-      l.stream === 'stderr' ||
-      (l.stream === 'exit' && (l.exitCode ?? 0) !== 0) ||
-      (typeof l.chunk === 'string' &&
-        /(?:TypeError|ReferenceError|SyntaxError|Error|Exception|ERR!):/i.test(l.chunk))
+    (line) =>
+      line.stream === 'stderr' ||
+      (line.stream === 'exit' && line.exitCode !== 0) ||
+      /^(?:\[Error\]|\[Timeout\])/.test(line.chunk || '')
   );
+  const activeLabel = sessionStatus(activeSession);
+  const effectiveHeight = clampSize(height ?? internalHeight, minHeight, maxHeight);
+  const draft = drafts[id] ?? '';
 
-  // Restore scroll position when switching terminal session tabs
   useEffect(() => {
-    if (activeTab === 'terminal' && scrollContainerRef.current) {
-      const saved = scrollPositionsRef.current[activeSessionId];
-      if (saved !== undefined) {
-        scrollContainerRef.current.scrollTop = saved;
-      } else {
-        scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+    setDrafts({});
+    setPendingInput({});
+    setFeedback('');
+  }, [scope]);
+  useEffect(() => {
+    if (isRunning && runType) setActiveTab(runType);
+  }, [isRunning, runType, setActiveTab]);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const element = panel.current;
+    if (!viewport || !element || !isOpen) return;
+    const update = () => {
+      element.style.setProperty('--td-viewport-height', viewport.height + 'px');
+      element.style.setProperty(
+        '--td-keyboard-offset',
+        Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + 'px'
+      );
+    };
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+    };
+  }, [isOpen]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!draft.trim() || pendingInput[id] || (!canInput && !canCommand)) return;
+    setFeedback('');
+    if (canInput) {
+      setPendingInput((previous) => ({ ...previous, [id]: true }));
+      try {
+        await onSendInput?.(draft, id);
+        setDrafts((previous) => (previous[id] === draft ? { ...previous, [id]: '' } : previous));
+      } catch {
+        setFeedback('Input was not sent. Try again when the runtime is connected.');
+      } finally {
+        setPendingInput((previous) => ({ ...previous, [id]: false }));
+      }
+    } else {
+      try {
+        const command = parseCommandLine(draft);
+        setDrafts((previous) => ({ ...previous, [id]: '' }));
+        void onRunCommand?.(command, id);
+      } catch (error) {
+        setFeedback(error instanceof Error ? error.message : 'Could not parse the command.');
       }
     }
-  }, [activeSessionId, activeTab]);
-
-  // Auto-scroll to bottom when new output arrives
-  useEffect(() => {
-    if ((activeTab === 'terminal' || activeTab === 'tests') && outputEndRef.current) {
-      outputEndRef.current.scrollIntoView?.({ behavior: 'smooth' });
-    }
-  }, [effectiveLines, activeTab]);
-
-  // Switch to correct tab when a run starts
-  useEffect(() => {
-    if (effectiveIsRunning) {
-      setActiveTab(effectiveRunType || 'terminal');
-    }
-  }, [effectiveIsRunning, effectiveRunType]);
-
-  const getLineColor = (stream: TerminalLine['stream']) => {
-    switch (stream) {
-      case 'stderr':
-        return 'var(--error, #f85149)';
-      case 'system':
-        return 'var(--warning, #d29922)';
-      case 'exit':
-        return 'var(--text-muted)';
-      default:
-        return 'var(--text-primary)';
-    }
-  };
-
-  const handleClear = () => {
+  }
+  function clear() {
     if (readOnly) return;
-    if (activeSession) {
-      clearSession(activeSession.id);
-    }
+    clearSession(id);
     onClear?.();
-  };
-
-  const renderOutput = (
-    linesToRender: TerminalLine[],
-    showRunningPrompt: boolean,
-    mode: 'terminal' | 'tests'
-  ) => (
-    <div>
-      {readOnly ? (
-        <p className="cv-read-only">Terminal actions require workspace edit access.</p>
-      ) : linesToRender.length === 0 ? (
-        mode === 'tests' ? (
-          showRunningPrompt ? (
-            <div style={{ color: 'var(--text-muted)' }}>Running tests...</div>
-          ) : (
-            <div data-testid="tests-empty-state" style={{ color: 'var(--text-muted)' }}>
-              No test run yet. Click Tests to run the workspace test suite.
-            </div>
+  }
+  async function copyOutput() {
+    try {
+      await navigator.clipboard.writeText(
+        effectiveLines
+          .map((line) =>
+            line.stream === 'exit'
+              ? '[Process exited with code ' + line.exitCode + ']\n'
+              : stripAnsi(line.chunk || '')
           )
-        ) : (
-          <div data-testid="terminal-empty-state" style={{ color: 'var(--text-muted)' }}>
-            No terminal output yet. Run a command or click Run.
-          </div>
-        )
-      ) : (
-        linesToRender.map((line, i) => (
-          <div
-            key={i}
-            style={{
-              color: getLineColor(line.stream),
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-all',
-            }}
-          >
-            {line.stream === 'exit'
-              ? `[Process exited with code ${line.exitCode ?? -1}]`
-              : stripAnsi(line.chunk || '')}
-          </div>
-        ))
-      )}
-      {showRunningPrompt && onSendInput && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (inputValue) {
-              onSendInput(inputValue, activeSession?.id);
-              setInputValue('');
-            }
-          }}
-          style={{ display: 'flex', marginTop: '4px' }}
-        >
-          <span style={{ color: 'var(--success)', marginRight: '8px' }}>&gt;</span>
-          <input
-            type="text"
-            aria-label="Terminal stdin input"
-            data-testid="terminal-stdin-input"
-            value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
-            placeholder="Enter input for the running program..."
-            style={{
-              flex: 1,
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--text-primary)',
-              fontFamily: 'inherit',
-              outline: 'none',
-            }}
-            autoComplete="off"
-          />
-        </form>
-      )}
-      <div ref={outputEndRef} />
-    </div>
-  );
-
-  const testSession =
-    activeSession?.runType === 'tests'
-      ? activeSession
-      : [...sessions].reverse().find((s) => s.runType === 'tests');
-
-  const effectiveHeight = clampSize(height ?? internalHeight, minHeight, maxHeight);
-  const handleResize = onResize ?? setInternalHeight;
-  const handleReset = onResetHeight ?? (() => setInternalHeight(DEFAULT_TERMINAL_HEIGHT));
+          .join('')
+      );
+      setFeedback('Output copied.');
+    } catch {
+      setFeedback('Unable to copy. Select the output and use your browser copy command.');
+    }
+  }
 
   return (
     <section
+      ref={panel}
       hidden={!isOpen}
-      className="ws-terminal"
+      className="ws-terminal td-drawer"
       data-testid="terminal-panel"
-      style={{
-        position: 'relative',
-        height: `${effectiveHeight}px`,
-        flexShrink: 0,
-        backgroundColor: 'var(--bg-panel-solid)',
-        borderTop: '1px solid var(--border-subtle)',
-        display: isOpen ? 'flex' : 'none',
-        flexDirection: 'column',
-        userSelect: 'none',
-        zIndex: 15,
-      }}
+      aria-label="Workspace bottom drawer"
+      style={{ height: effectiveHeight, display: isOpen ? 'flex' : 'none' }}
     >
       <ResizeHandle
         edge="top"
         currentSize={effectiveHeight}
         minSize={minHeight}
         maxSize={maxHeight}
-        onResize={handleResize}
-        onReset={handleReset}
+        onResize={onResize ?? setInternalHeight}
+        onReset={onResetHeight ?? (() => setInternalHeight(220))}
         label="Resize Terminal Panel"
         testId="terminal-resize-handle"
       />
-      {/* Terminal Drawer Header */}
-      <div
-        style={{
-          height: '32px',
-          padding: '0 12px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          borderBottom: '1px solid var(--border-subtle)',
-          backgroundColor: 'var(--bg-panel-raised)',
-        }}
-      >
-        {/* Tabs */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-          {(['terminal', 'output', 'problems', 'tests'] as const).map((tab) => (
+      <header className="td-header">
+        <div className="td-tabs" role="tablist" aria-label="Bottom drawer">
+          {tabs.map((tab, index) => (
             <button
               key={tab}
-              data-testid={`terminal-tab-${tab}`}
-              onClick={() => setActiveTab(tab)}
-              style={{
-                padding: '4px 10px',
-                fontSize: '11px',
-                fontWeight: activeTab === tab ? 600 : 400,
-                color: activeTab === tab ? 'var(--text-primary)' : 'var(--text-muted)',
-                backgroundColor: activeTab === tab ? 'var(--bg-panel-solid)' : 'transparent',
-                borderRadius: 'var(--radius-xs)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.3px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
+              id={'td-tab-' + tab}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab}
+              aria-controls={'td-panel-' + tab}
+              tabIndex={activeTab === tab ? 0 : -1}
+              data-testid={'terminal-tab-' + tab}
+              onClick={() => {
+                setActiveTab(tab);
+                setFeedback('');
               }}
+              onKeyDown={(event) =>
+                keyboardTab(event, (i) => setActiveTab(tabs[i]), index, tabs.length)
+              }
             >
-              <span>{tab}</span>
-              {tab === 'problems' && totalCount > 0 && (
+              {tab === 'terminal'
+                ? 'Terminal'
+                : tab === 'tests'
+                  ? 'Tests'
+                  : tab === 'problems'
+                    ? 'Problems'
+                    : 'Output'}
+              {tab === 'problems' && diagnostics.length > 0 && (
                 <span
                   data-testid="problems-badge"
-                  className={errorCount > 0 ? 'error-badge' : 'warning-badge'}
-                  style={{
-                    backgroundColor:
-                      errorCount > 0 ? 'var(--error, #f85149)' : 'var(--warning, #d29922)',
-                    color: '#ffffff',
-                    borderRadius: '10px',
-                    padding: '0 5px',
-                    fontSize: '9px',
-                    fontWeight: 700,
-                    lineHeight: '14px',
-                    minWidth: '14px',
-                    textAlign: 'center',
-                  }}
+                  className={'td-badge ' + (errorCount ? 'error-badge' : 'warning-badge')}
+                  title={errorCount + ' errors, ' + warningCount + ' warnings'}
                 >
-                  {totalCount}
+                  {diagnostics.length}
                 </span>
+              )}
+              {tab === 'tests' && testSession?.isRunning && !readOnly && (
+                <span className="td-running-dot" title="Tests running" />
               )}
             </button>
           ))}
-          {effectiveIsRunning && (
-            <span
-              style={{
-                marginLeft: '8px',
-                fontSize: '10px',
-                color: 'var(--success)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-              }}
-            >
-              <span
-                style={{
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '50%',
-                  backgroundColor: 'var(--success)',
-                  display: 'inline-block',
-                  animation: 'pulse 1.2s ease-in-out infinite',
-                }}
-              />
-              RUNNING
-            </span>
-          )}
         </div>
-
-        {/* Action Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {hasTerminalError && activeTab === 'terminal' && onFixTerminalError && (
-            <button
-              data-testid="fix-terminal-error-btn"
-              onClick={() => {
-                const errorText = effectiveLines
-                  .filter(
-                    (l) =>
-                      l.stream === 'stderr' ||
-                      (l.stream === 'exit' && (l.exitCode ?? 0) !== 0) ||
-                      /(?:TypeError|ReferenceError|SyntaxError|Error|Exception|ERR!):/i.test(
-                        l.chunk || ''
-                      )
-                  )
-                  .map((l) =>
-                    stripAnsi(
-                      l.chunk ||
-                        (l.stream === 'exit' ? `[Process exited with code ${l.exitCode}]` : '')
-                    )
-                  )
-                  .join('\n');
-                onFixTerminalError(
-                  errorText ||
-                    effectiveLines
-                      .map((l) => stripAnsi(l.chunk || ''))
-                      .slice(-15)
-                      .join('\n')
-                );
-              }}
-              title="Fix this runtime error with AI Agent"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '3px 10px',
-                fontSize: '11px',
-                fontWeight: 600,
-                color: '#ffffff',
-                backgroundColor: 'var(--accent, #6366f1)',
-                border: 'none',
-                borderRadius: 'var(--radius-xs, 3px)',
-                cursor: 'pointer',
-                marginRight: '6px',
-              }}
-            >
-              <span>⚡ Fix with AI</span>
-            </button>
-          )}
-          <button
-            onClick={handleClear}
-            disabled={readOnly}
-            title="Clear Log"
-            aria-label="Clear Log"
-            style={{ padding: '2px', color: 'var(--text-muted)', borderRadius: 'var(--radius-xs)' }}
+        <div className="td-header-actions">
+          <span
+            className={'td-runtime ' + (paired && !readOnly ? 'td-success' : 'td-muted')}
+            title={status}
           >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="M3 6h18" />
-              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-            </svg>
-          </button>
-          <button
-            onClick={onClose}
-            title="Close Terminal Drawer"
-            aria-label="Close Terminal"
-            style={{ padding: '2px', color: 'var(--text-muted)', borderRadius: 'var(--radius-xs)' }}
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      {/* Multi-Session Sub-Toolbar (visible when terminal tab is active) */}
-      {!readOnly && activeTab === 'terminal' && (
-        <div
-          className="terminal-session-tabs"
-          data-testid="terminal-session-tabs"
-          style={{
-            display: 'flex',
-            gap: '4px',
-            alignItems: 'center',
-            padding: '4px 8px',
-            borderBottom: '1px solid var(--border-subtle)',
-            backgroundColor: '#0e131a',
-            overflowX: 'auto',
-            flexShrink: 0,
-          }}
-        >
-          {sessions.map((s) => {
-            const isActive = s.id === activeSessionId;
-            return (
-              <div
-                key={s.id}
-                role="tab"
-                aria-selected={isActive}
-                data-testid={`session-tab-${s.id}`}
-                onClick={() => setActiveSession(s.id)}
-                className={`session-tab ${isActive ? 'active' : ''}`}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '3px 8px',
-                  fontSize: '11px',
-                  borderRadius: 'var(--radius-xs)',
-                  cursor: 'pointer',
-                  backgroundColor: isActive ? 'var(--bg-selected, #222c38)' : 'transparent',
-                  color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
-                  border: isActive
-                    ? '1px solid var(--border-default, #303946)'
-                    : '1px solid transparent',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <span aria-hidden="true" style={{ fontSize: '9px' }}>
-                  {s.isRunning ? '🟢' : '⏹'}
-                </span>
-                <span>{s.title}</span>
-                {!readOnly && sessions.length > 1 && (
-                  <button
-                    type="button"
-                    data-testid={`close-session-${s.id}`}
-                    aria-label={`Close ${s.title}`}
-                    title="Close Terminal Session"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      closeSession(s.id);
-                    }}
-                    style={{
-                      marginLeft: '2px',
-                      padding: '0 3px',
-                      fontSize: '10px',
-                      lineHeight: '14px',
-                      color: 'var(--text-muted)',
-                      borderRadius: '2px',
-                    }}
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-            );
-          })}
+            <i />
+            {status}
+          </span>
           <button
             type="button"
-            data-testid="new-terminal-btn"
-            aria-label="New Terminal"
-            onClick={() => {
-              if (!readOnly) createSession();
-            }}
-            disabled={readOnly}
-            title="New Terminal (Ctrl+Shift+`)"
-            style={{
-              padding: '2px 7px',
-              fontSize: '13px',
-              fontWeight: 600,
-              lineHeight: '16px',
-              color: 'var(--text-secondary)',
-              backgroundColor: 'var(--bg-panel-raised)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-xs)',
-              cursor: 'pointer',
-            }}
+            className="td-icon"
+            onClick={onClose}
+            title="Collapse drawer (processes continue)"
+            aria-label="Close Terminal"
           >
-            +
+            ⌄
           </button>
         </div>
-      )}
+      </header>
 
-      {/* Terminal Stream Output */}
       <div
-        ref={scrollContainerRef}
-        onScroll={(e) => {
-          if (activeTab === 'terminal' && activeSession) {
-            scrollPositionsRef.current[activeSession.id] = e.currentTarget.scrollTop;
-          }
-        }}
-        style={{
-          flex: 1,
-          minHeight: 0,
-          padding: activeTab === 'problems' ? 0 : '8px 12px',
-          fontFamily: 'var(--font-code)',
-          fontSize: '12px',
-          color: 'var(--text-primary)',
-          backgroundColor: '#0a0f14',
-          overflowY: activeTab === 'problems' ? 'hidden' : 'auto',
-          lineHeight: '1.5',
-          userSelect: 'text',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
+        id="td-panel-terminal"
+        role="tabpanel"
+        aria-labelledby="td-tab-terminal"
+        hidden={activeTab !== 'terminal'}
+        className="td-panel"
       >
-        {(() => {
-          if (activeTab === 'terminal') {
-            return renderOutput(effectiveLines, effectiveIsRunning, 'terminal');
-          }
-          if (activeTab === 'tests') {
-            if (
-              runType === 'tests' ||
-              (outputLines !== undefined && effectiveRunType === 'tests')
-            ) {
-              return renderOutput(effectiveLines, effectiveIsRunning, 'tests');
+        {!readOnly && (
+          <div className="td-session-bar">
+            <div
+              className="td-sessions"
+              role="tablist"
+              aria-label="Terminal sessions"
+              data-testid="terminal-session-tabs"
+            >
+              {terminalSessions.map((session, index) => (
+                <div
+                  key={session.id}
+                  className={'td-session ' + (session.id === id ? 'td-selected' : '')}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={session.id === id}
+                    tabIndex={session.id === id ? 0 : -1}
+                    data-testid={'session-tab-' + session.id}
+                    title={sessionStatus(session)}
+                    onClick={() => {
+                      selectSession(session.id);
+                      setFeedback('');
+                    }}
+                    onKeyDown={(event) =>
+                      keyboardTab(
+                        event,
+                        (i) => selectSession(terminalSessions[i].id),
+                        index,
+                        terminalSessions.length
+                      )
+                    }
+                  >
+                    <i
+                      className={'td-session-dot ' + (session.isRunning ? 'td-running-dot' : '')}
+                    />
+                    <span>{session.title}</span>
+                    <span className="td-session-status">{sessionStatus(session)}</span>
+                  </button>
+                  {(terminalSessions.length > 1 || session.isRunning) && (
+                    <button
+                      type="button"
+                      className="td-icon td-close-session"
+                      aria-label={
+                        session.isRunning
+                          ? 'Stop and close ' + session.title
+                          : 'Close ' + session.title
+                      }
+                      title={
+                        session.isRunning ? 'Terminate process and close session' : 'Close session'
+                      }
+                      data-testid={'close-session-' + session.id}
+                      onClick={() => {
+                        closeSession(session.id);
+                        setDrafts((previous) => {
+                          const next = { ...previous };
+                          delete next[session.id];
+                          return next;
+                        });
+                        setFeedback('');
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="td-icon"
+              data-testid="new-terminal-btn"
+              aria-label="New Terminal"
+              title="New Terminal (Ctrl+Shift+Backquote)"
+              onClick={() => {
+                createSession();
+                setFeedback('');
+              }}
+            >
+              +
+            </button>
+          </div>
+        )}
+        <div className="td-session-details">
+          <span
+            className={
+              'td-process ' +
+              (running
+                ? 'td-running'
+                : activeSession?.outcome?.kind === 'error' ||
+                    (activeSession?.outcome?.kind === 'exited' &&
+                      activeSession.outcome.exitCode !== 0)
+                  ? 'td-error'
+                  : 'td-neutral')
             }
-            if (testSession) {
-              return renderOutput(testSession.lines, testSession.isRunning, 'tests');
-            }
-            return (
-              <div data-testid="tests-empty-state" style={{ color: 'var(--text-muted)' }}>
-                No test run yet. Click Tests to run the workspace test suite.
-              </div>
-            );
+          >
+            <i />
+            {readOnly ? 'Read-only' : activeLabel}
+          </span>
+          {!readOnly && activeSession?.cwd && (
+            <span className="td-muted" title="Working directory">
+              cwd {activeSession.cwd}
+            </span>
+          )}
+          <div className="td-toolbar-actions">
+            {running && (
+              <button
+                className="td-button"
+                disabled={!paired && Boolean(workspaceId)}
+                onClick={() => void stopSession(id)}
+              >
+                Stop
+              </button>
+            )}
+            {!readOnly && hasTerminalError && onFixTerminalError && (
+              <button
+                data-testid="fix-terminal-error-btn"
+                className="td-button td-ai"
+                onClick={() =>
+                  onFixTerminalError(
+                    effectiveLines
+                      .filter(
+                        (line) =>
+                          line.stream === 'stderr' ||
+                          line.stream === 'system' ||
+                          line.stream === 'exit'
+                      )
+                      .map((line) =>
+                        stripAnsi(
+                          line.stream === 'exit' ? 'Exit ' + line.exitCode : line.chunk || ''
+                        )
+                      )
+                      .join('')
+                  )
+                }
+              >
+                Fix with AI
+              </button>
+            )}
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  className="td-button"
+                  title="Copy output"
+                  disabled={!effectiveLines.length}
+                  onClick={() => void copyOutput()}
+                >
+                  Copy
+                </button>
+                <button
+                  type="button"
+                  className="td-button"
+                  title="Clear Log"
+                  aria-label="Clear Log"
+                  disabled={!effectiveLines.length}
+                  onClick={clear}
+                >
+                  Clear
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+        <TerminalOutput
+          lines={effectiveLines}
+          sessionKey={id + ':' + (activeSession?.startedAt ?? 0)}
+          visible={isOpen && activeTab === 'terminal'}
+          empty={
+            <div className="td-message" data-testid="terminal-empty-state">
+              <strong>{readOnly ? 'Read-only terminal' : 'No terminal output yet'}</strong>
+              <span>
+                {readOnly
+                  ? 'Terminal actions require workspace edit access.'
+                  : paired
+                    ? 'Run a workspace command or use Run in the toolbar.'
+                    : 'Connect your local runtime to execute commands.'}
+              </span>
+            </div>
           }
-          if (activeTab === 'output') {
-            const statusMessage =
-              runtimeStatus === 'paired'
-                ? `[System Log] Local runtime connected and paired (${RUNTIME_URL}).`
-                : runtimeStatus === 'unpaired'
-                  ? `[System Log] Local runtime reachable at ${RUNTIME_URL}, awaiting pairing.`
-                  : `[System Log] Local runtime offline (${RUNTIME_URL}).`;
-            return (
-              <div data-testid="output-status-log" style={{ color: 'var(--text-muted)' }}>
-                {statusMessage}
-              </div>
-            );
-          }
-          if (activeTab === 'problems') {
-            return <ProblemsView onNavigateToFile={onNavigateToFile} onFixWithAI={onFixWithAI} />;
-          }
-          return null;
-        })()}
+        />
+        {!readOnly && (
+          <form className="td-input-bar" onSubmit={submit}>
+            <span aria-hidden="true" className="td-prompt">
+              {running ? '›' : '$'}
+            </span>
+            <input
+              aria-label={running ? 'Terminal stdin input' : 'Terminal command'}
+              data-testid={running ? 'terminal-stdin-input' : 'terminal-command-input'}
+              type="text"
+              spellCheck={false}
+              autoComplete="off"
+              value={draft}
+              onChange={(event) =>
+                setDrafts((previous) => ({ ...previous, [id]: event.target.value }))
+              }
+              disabled={running ? !canInput || pendingInput[id] : !canCommand}
+              placeholder={
+                running
+                  ? canInput
+                    ? 'Send input to the running process…'
+                    : activeSession?.executionId
+                      ? 'Input unavailable while disconnected'
+                      : 'Waiting for process…'
+                  : paired
+                    ? 'Enter a command, e.g. npm run dev'
+                    : 'Connect runtime to run a command'
+              }
+            />
+            <button
+              type="submit"
+              className="td-button"
+              disabled={!draft.trim() || (!canInput && !canCommand) || pendingInput[id]}
+            >
+              {running ? 'Send' : 'Run'}
+            </button>
+          </form>
+        )}
+        {feedback && (
+          <div className="td-feedback" role="status">
+            {feedback}
+          </div>
+        )}
       </div>
+      {visited.current.has('tests') && (
+        <div
+          id="td-panel-tests"
+          role="tabpanel"
+          aria-labelledby="td-tab-tests"
+          hidden={activeTab !== 'tests'}
+          className="td-panel"
+        >
+          <TestsView
+            visible={isOpen && activeTab === 'tests'}
+            session={readOnly ? undefined : testSession}
+            runtimeStatus={runtimeStatus}
+            readOnly={readOnly}
+            knownFiles={knownFiles}
+            onReadConfig={onReadTestConfig}
+            onRun={onRunTests}
+            onStop={testSession ? () => void stopSession(testSession.id) : undefined}
+            onNavigate={onNavigateToFile}
+            onFix={onFixTerminalError}
+          />
+        </div>
+      )}
+      {visited.current.has('problems') && (
+        <div
+          id="td-panel-problems"
+          role="tabpanel"
+          aria-labelledby="td-tab-problems"
+          hidden={activeTab !== 'problems'}
+          className="td-panel"
+        >
+          <ProblemsView
+            onNavigateToFile={onNavigateToFile}
+            onFixWithAI={readOnly ? undefined : onFixWithAI}
+            readOnly={readOnly}
+          />
+        </div>
+      )}
+      {visited.current.has('output') && (
+        <div
+          id="td-panel-output"
+          role="tabpanel"
+          aria-labelledby="td-tab-output"
+          hidden={activeTab !== 'output'}
+          className="td-panel"
+        >
+          <div className="td-message" data-testid="output-status-log">
+            <strong>{status}</strong>
+            <span>
+              {paired
+                ? 'Local runtime connected and paired (' + RUNTIME_URL + ').'
+                : runtimeStatus === 'unpaired'
+                  ? 'Local runtime reachable, awaiting pairing.'
+                  : runtimeStatus === 'offline'
+                    ? 'Local runtime offline (' + RUNTIME_URL + ').'
+                    : 'Runtime connection status is unavailable.'}
+            </span>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

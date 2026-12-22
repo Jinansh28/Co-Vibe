@@ -7,6 +7,7 @@ export const projectRoutes = new Hono<Env>();
 
 // GET /api/v1/projects - List user's projects
 projectRoutes.get('/', async (c) => {
+  c.header('Cache-Control', 'private, no-store');
   const authUser = c.get('authUser');
   const service = getProjectService(c.env);
   const projects = await service.listUserProjects(authUser.sub, authUser.email);
