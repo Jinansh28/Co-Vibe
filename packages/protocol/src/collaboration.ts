@@ -4,3 +4,6 @@
  * types 0 to 3. Clients that do not know this type ignore it, and the room never relays it.
  */
 export const ROOM_SAVE_STATUS_MESSAGE = 64;
+
+/** The room closed this socket because the user's current role does not allow the operation. */
+export const ROOM_ACCESS_DENIED_CLOSE = 4403;

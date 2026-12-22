@@ -1,29 +1,16 @@
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isEntrypoint, mismatch, runCommand, selectEnvironment } from './lib/guard.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const rootDir = path.resolve(__dirname, '..');
-const apiDir = path.resolve(rootDir, 'apps/api');
-const wranglerToml = path.resolve(apiDir, 'wrangler.toml');
-
-console.log(`Deploying Cloudflare Worker from ${apiDir}...`);
-
-const result = spawnSync('npx', ['wrangler', 'deploy', '-c', wranglerToml], {
-  cwd: apiDir,
-  stdio: 'inherit',
-  shell: process.platform === 'win32',
-});
-
-if (result.error) {
-  console.error('Failed to spawn wrangler deploy:', result.error);
-  process.exit(1);
+/**
+ * This command used to deploy the production-named Worker without asking. It now refuses every
+ * target, because production has no reviewed manifest and staging has its own command.
+ */
+export function refuseDeployment(args: string[], stagingCommand: string): never {
+  selectEnvironment(args, ['staging']);
+  throw mismatch(`Use ${stagingCommand}, which checks the staging target first`);
 }
 
-if (result.status !== 0) {
-  console.error(`wrangler deploy exited with code ${result.status}`);
-  process.exit(result.status ?? 1);
+if (isEntrypoint(import.meta.url)) {
+  await runCommand(async () =>
+    refuseDeployment(process.argv.slice(2), 'pnpm staging:worker:deploy')
+  );
 }
-
-console.log('Deployment successful.');

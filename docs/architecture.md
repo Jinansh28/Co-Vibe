@@ -2829,6 +2829,35 @@ interface ProjectRepository {
 
 The supplied technical design selects this exact technology family and explicitly explains the value of CRDTs, WebSockets, stateful edge coordination, Docker, Git worktrees, typed tools, authorization, and distributed failure handling. fileciteturn2file1L254-L293
 
+## ADR-015 — Fresh room authorization
+
+**Status:** Approved for BUG-026.
+
+**Context:** A room socket kept the role it had when it connected. A role can also change directly in the database, so a notification from an API route cannot be the only control.
+
+**Decision:** Each workspace has one Durable Object, named by the canonical workspace ID. A socket stores the verified user ID and workspace ID, never a role. Document writes, full-document requests and joins wait in one queue. The room takes everything in the queue as a batch, reads the current roles of all connected users in one query, then processes the batch.
+
+**Linearization point:** A batch is authorized by the database snapshot of its own membership query. The room starts that query after every item in the batch has arrived. An item that arrives while a query is running waits for the next one.
+
+| Order of events                                                 | Result                                                     |
+| --------------------------------------------------------------- | ---------------------------------------------------------- |
+| Role change commits, then the write arrives                     | Denied                                                     |
+| Write arrives, role change commits before the snapshot          | Denied                                                     |
+| Snapshot is taken, then the role change commits                 | Accepted, as if written just before the change             |
+| Write arrives while a query is running                          | Waits for the next query, whatever the running one returns |
+| Member is removed before the snapshot that authorizes an update | Does not receive that update                               |
+| Promotion commits before the snapshot                           | Write accepted                                             |
+
+**Processing order:** Close sockets of removed members, drop denied writes, apply allowed writes, save, broadcast to users the same snapshot confirmed, then answer document requests. If the save fails, collaborators still receive the update with the BUG-029 warning.
+
+**Denied access:** Close code 4403. The client does not reconnect until it has read its role again. A viewer's automatic handshake reply is dropped without closing.
+
+**Unavailable database:** The room retries for up to about five seconds, applies nothing and sends no document data. It then closes the waiting sockets with 1013. The client keeps its edits and reconnects. A new connection receives 503.
+
+**Presence:** Awareness carries no document text. It may use a membership result that is at most five seconds old. An alarm rechecks connected users every 30 seconds, so idle sockets of removed members also close.
+
+**Consequences:** Every write batch costs one database round trip, and shared editing pauses while the database is unavailable. The query must go to the primary database, not a read replica.
+
 ---
 
 # 54. Technical Risk Matrix

@@ -730,7 +730,8 @@ tests/fixtures/
 | **Collaboration Tests** | Vitest + Miniflare DO simulation      | Runs in CI headless mode         | Automated smoke test against staging DO |
 | **Security Tests**      | Vitest security test suite            | Runs on every PR push            | Nightly vulnerability scanner           |
 | **Agent Loop Tests**    | Vitest + FakeAIProvider               | Runs on every PR push            | Evaluation suite with live Ollama model |
-| **E2E Tests**           | `pnpm test:e2e` (Headless Playwright) | Runs on `main` branch merge      | Pre-release staging execution           |
+| **E2E Tests**           | `pnpm test:e2e` (Headless Playwright) | Type check only                  | `pnpm staging:test`, started by hand    |
+| **Migrations**          | `pnpm db:rehearse` (needs Docker)     | Runs on every PR push            | `pnpm staging:db:plan`                  |
 
 ---
 
@@ -834,3 +835,43 @@ Use `pnpm test --maxWorkers=2 --minWorkers=1` and `pnpm test:coverage --maxWorke
 - `apps/api/tests/helpers/supabaseStub.ts` runs the real Supabase client against a stubbed HTTP boundary. Use it for outage and authorization tests instead of mocking services.
 - Run suites with one `--project` flag per suite. The path filter `tests/` also matches every package's test folder and runs the runtime pairing suite twice on one port.
 - Local `wrangler dev` checks used a stub database and synthetic users. Browser and hosted suites were not rerun. This is not hosted evidence.
+
+## TASK-064 verification — 2026-12-23
+
+All results are local except the hosted run named below. None is deployed or staging evidence.
+
+- All 665 non-browser tests in 92 files passed: 306 web, 221 API, protocol, security and shared, 71 other package, 63 runtime and 4 root integration tests. The RT-04 Docker timeout test missed its 1500 ms limit once while lint and formatting ran beside it, then passed when the suite ran alone.
+- Typecheck, lint and build passed. `format:check` reports only `docs/CLAUDE.md` and `docs/CLAUDE_CODE_HANDOFF.md`.
+- `roomAuthorization.test.ts` covers writes, reads, the linearization point, outages, presence, isolation and forged headers with controlled timing. Of its first run with the identity suite, 28 of 37 tests failed before the fix.
+- Twenty live checks passed with two separate `wrangler dev` processes sharing one Durable Object, and role changes written directly to PostgreSQL 17. They include an outage, an idle removed member and a killed and restarted room.
+- The unmodified `hosted room denies document writes from a connection opened before role downgrade` test fails on `6997de0` and passes on this change against the same stand-in. The stand-in implements only part of PostgREST.
+- **Hosted development:** the same unmodified test passed against the hosted development Supabase project with a local Worker. The project reference was checked in the Supabase dashboard and the owner confirmed it is development only. This also exercised the membership query on real PostgREST. No fixture accounts or projects remained.
+- `collaboration-presence.spec.ts` passed in Chromium. It now checks that a downgraded page becomes read-only and rejoins without a click.
+
+Delivery latency, from an edit to its arrival at each other client, with about five edits a second per person. The added delay applies to every database request.
+
+| Room      | People | Added database delay | Query p95 | Delivery p50 | Delivery p95 | Maximum  |
+| --------- | ------ | -------------------- | --------- | ------------ | ------------ | -------- |
+| `6997de0` | 5      | none, no query made  | none      | 5.0 ms       | 19.8 ms      | 38.1 ms  |
+| TASK-064  | 5      | 0 ms                 | 8.7 ms    | 19.7 ms      | 39.7 ms      | 69.3 ms  |
+| TASK-064  | 5      | 20 ms                | 39.4 ms   | 69.7 ms      | 101.3 ms     | 108.8 ms |
+| TASK-064  | 5      | 50 ms                | 71.5 ms   | 124.3 ms     | 164.3 ms     | 694.3 ms |
+| TASK-064  | 5      | 100 ms               | 119.1 ms  | 206.2 ms     | 261.9 ms     | 738.2 ms |
+
+With 20 people the test machine was saturated. The old room reached a p95 of 5378.5 ms and the new room 1036.5 ms at 50 ms added delay, so that load needs staging.
+
+When two `wrangler dev` processes share a Durable Object, give each run its own `WRANGLER_REGISTRY_PATH`. Entries left by a killed process made cross-process joins fail with "Network connection lost".
+
+## TASK-065 verification — 2026-12-23
+
+All results are local with synthetic values. None is hosted or staging evidence.
+
+- **Full suite:** all 97 test files passed with no global Git identity, using the same command as CI: 771 tests passed and 3 live Docker tests skipped. Coverage was 87.56% lines and statements, 82.16% branches and 86.38% functions.
+- **Guards:** `scripts/staging.test.ts` covers a wrong project reference, account, Worker name, database and build, missing settings, refused production, and hosted tests against an unidentified project. It also checks the output filter and both workflows.
+- **Hosted tests refuse to start:** with only the old opt-in flag set, all four stopped before any request.
+- **Staging web build:** built with a synthetic manifest beside the real `.env.local`. The result held the staging addresses, and neither the development address nor its key.
+- **Real Worker code:** in `wrangler dev`, missing settings returned 503 on every route tried. An unreachable database was reported as `degraded`, including for simultaneous requests.
+- Lint, the build and every typecheck passed, including the scripts and browser tests.
+- `collaboration-presence.spec.ts` and `project-cache-isolation.spec.ts` passed in Chromium against the production build.
+- **Migration rehearsal:** `pnpm db:rehearse` passed on a throwaway PostgreSQL 17 container. All ten migrations applied on plain PostgreSQL and under Supabase-like limits, a second run changed nothing, and the public role was refused. Its first run stopped before any migration because of a mistake in the script, now fixed.
+- **Not run:** the staging workflow, every hosted test, and the other browser suites.

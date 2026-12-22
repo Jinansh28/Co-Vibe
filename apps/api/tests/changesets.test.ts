@@ -86,6 +86,7 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
       runtimeId: 'rt-cs-1',
       expiresAt: Date.now() + 60_000,
       workspaceId,
+      userId: ownerSub,
       socket: {
         send(raw: string) {
           const req = JSON.parse(raw);
@@ -126,6 +127,7 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
       runtimeId: 'rt-cs-conflict',
       expiresAt: Date.now() + 60_000,
       workspaceId,
+      userId: ownerSub,
       socket: {
         send(raw: string) {
           const req = JSON.parse(raw);
@@ -212,6 +214,7 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
       runtimeId: 'rt-cs-no-status',
       expiresAt: Date.now() + 60_000,
       workspaceId,
+      userId: ownerSub,
       socket: replyWithoutStatus,
     });
     try {
@@ -232,6 +235,7 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
       runtimeId: 'rt-cs-conflict-res',
       expiresAt: Date.now() + 60_000,
       workspaceId,
+      userId: ownerSub,
       socket: {
         send(raw: string) {
           const req = JSON.parse(raw);
@@ -259,6 +263,7 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
       runtimeId: 'rt-cs-mixed',
       expiresAt: Date.now() + 60_000,
       workspaceId,
+      userId: ownerSub,
       socket: {
         send(raw: string) {
           const req = JSON.parse(raw);

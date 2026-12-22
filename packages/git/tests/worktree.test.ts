@@ -14,6 +14,9 @@ describe('GitWorktreeManager', () => {
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'git-manager-test-'));
     worktreesToRemove = [];
     await execa('git', ['init'], { cwd: tempDir });
+    // CI runners have no global Git identity.
+    await execa('git', ['config', 'user.name', 'Test'], { cwd: tempDir });
+    await execa('git', ['config', 'user.email', 'test@example.invalid'], { cwd: tempDir });
 
     // Set up initial commit
     await fs.writeFile(path.join(tempDir, 'file.txt'), 'initial content');

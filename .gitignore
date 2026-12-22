@@ -39,3 +39,6 @@ pnpm-debug.log*
 
 
 *.workspaces
+# Staging build and test output
+dist-staging
+staging-results

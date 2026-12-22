@@ -1,15 +1,19 @@
 # Co-Vibe — Claude Code Project Instructions
 
 ## Project identity
+
 Co-Vibe is a browser-based collaborative AI coding workspace with local execution capabilities. Its core product areas are project management, a Monaco-based IDE, real-time collaboration, a local runtime, terminal/tests/diagnostics, HTML preview, an AI coding agent, and human-reviewed changesets.
 
 ## Current engineering posture
+
 The planned 11-section UI/UX refactor is complete. The product is **NO-GO for production release** until every blocker in `docs/release-readiness-task13.md` is resolved and verified in a dedicated staging environment.
 
 Read `docs/CLAUDE_CODE_HANDOFF.md` (or the supplied handoff document if it has not yet been copied into `docs/`) at the start of work. It records the current state and exact remaining release blockers.
 
 ## Source-of-truth documents
+
 Before making changes, inspect the current repository versions of:
+
 - `docs/release-readiness-task13.md` — latest release decision and verification matrix.
 - `docs/bugs.md` — tracked bugs and security findings.
 - `docs/task.md` — implementation backlog and task history.
@@ -21,9 +25,11 @@ Before making changes, inspect the current repository versions of:
 If document names or paths differ, locate the actual files. Do not assume the handoff is newer than the repository: reconcile it with the current code and reports, and call out discrepancies.
 
 ## Architecture context
+
 The known architecture includes React + TypeScript, Monaco, a web/API monorepo, Cloudflare Workers/Hono, Supabase authentication and data services, WebSockets/Durable Objects and Yjs collaboration, a local runtime daemon with Docker execution, and AI/changeset packages. Verify current implementation and package boundaries before relying on this summary.
 
 ## Non-negotiable engineering rules
+
 1. Preserve existing working product behavior and API/protocol contracts unless a documented blocker requires a deliberate change.
 2. Do not perform another broad UI redesign. The 11 planned UI/UX sections are complete.
 3. Do not rewrite the backend, runtime, collaboration protocol, or state architecture as a shortcut. Propose the smallest safe design first.
@@ -40,6 +46,7 @@ The known architecture includes React + TypeScript, Monaco, a web/API monorepo, 
 14. Update `docs/bugs.md`, `docs/task.md`, `docs/audit.md`, `docs/testing.md`, and the release-readiness report when findings or status materially change.
 
 ## Required workflow for each blocker
+
 1. Inspect `git status`, current branch, recent history, and uncommitted changes. Do not overwrite or discard user work.
 2. Read the relevant source, tests, logs, and source-of-truth documentation.
 3. Reproduce the failure before editing code. Record the exact command, environment, and observed behavior.
@@ -53,4 +60,5 @@ The known architecture includes React + TypeScript, Monaco, a web/API monorepo, 
 11. Stop after the agreed task. Do not automatically start the next blocker.
 
 ## Release gate
+
 The NO-GO decision remains in force until all release blockers are resolved, dedicated staging is available, and the full release acceptance matrix passes. A green build alone is not release approval.

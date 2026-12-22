@@ -271,7 +271,7 @@ describe('Infrastructure failures are not access decisions (BUG-027)', () => {
       await first.emit('message', ping);
       expect(first.closed?.code).toBe(1013);
       expect(first.sent).toEqual([]);
-      expect(runtimeBridge.hasConnection(WORKSPACE_ID)).toBe(false);
+      expect(runtimeBridge.hasConnection(WORKSPACE_ID, 'editor')).toBe(false);
 
       db.failing.clear();
       const second = await connect();
@@ -280,7 +280,7 @@ describe('Infrastructure failures are not access decisions (BUG-027)', () => {
       delete db.roles.editor;
       await second.emit('message', ping);
       expect(second.closed?.code).toBe(1008);
-      expect(runtimeBridge.hasConnection(WORKSPACE_ID)).toBe(false);
+      expect(runtimeBridge.hasConnection(WORKSPACE_ID, 'editor')).toBe(false);
     });
   });
 });

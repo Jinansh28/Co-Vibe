@@ -968,18 +968,18 @@ OLLAMA_BASE_URL=http://127.0.0.1:11434
 
 Execute commands using `pnpm` from the workspace root:
 
-| Action                   | Command              | Purpose                                                                        |
-| ------------------------ | -------------------- | ------------------------------------------------------------------------------ |
-| **Install Dependencies** | `pnpm install`       | Installs monorepo packages across all workspaces                               |
-| **Start Development**    | `pnpm dev`           | Starts Vite web dev server, Worker dev server, and Runtime daemon concurrently |
-| **Run Unit Tests**       | `pnpm test`          | Runs Vitest across packages                                                    |
-| **Run E2E Tests**        | `pnpm test:e2e`      | Runs Playwright end-to-end browser tests                                       |
-| **Type Check**           | `pnpm typecheck`     | Runs `tsc --noEmit` across all workspaces                                      |
-| **Lint Codebase**        | `pnpm lint`          | Runs ESLint and formatting checks                                              |
-| **Build Production**     | `pnpm build`         | Builds frontend assets and bundles worker script                               |
-| **Database Migration**   | `pnpm db:migrate`    | Runs SQL migration scripts against targeted Supabase database                  |
-| **Start Runtime Daemon** | `pnpm runtime:start` | Launches local developer execution daemon                                      |
-| **Stop Runtime Daemon**  | `pnpm runtime:stop`  | Tears down local daemon and removes sandbox containers                         |
+| Action                   | Command                          | Purpose                                                                        |
+| ------------------------ | -------------------------------- | ------------------------------------------------------------------------------ |
+| **Install Dependencies** | `pnpm install`                   | Installs monorepo packages across all workspaces                               |
+| **Start Development**    | `pnpm dev`                       | Starts Vite web dev server, Worker dev server, and Runtime daemon concurrently |
+| **Run Unit Tests**       | `pnpm test`                      | Runs Vitest across packages                                                    |
+| **Run E2E Tests**        | `pnpm test:e2e`                  | Runs Playwright end-to-end browser tests                                       |
+| **Type Check**           | `pnpm typecheck`                 | Runs `tsc --noEmit` across all workspaces                                      |
+| **Lint Codebase**        | `pnpm lint`                      | Runs ESLint and formatting checks                                              |
+| **Build Production**     | `pnpm build`                     | Builds frontend assets and bundles worker script                               |
+| **Database Migration**   | `pnpm db:migrate --target=local` | Runs SQL migrations against the named database, after confirmation             |
+| **Start Runtime Daemon** | `pnpm runtime:start`             | Launches local developer execution daemon                                      |
+| **Stop Runtime Daemon**  | `pnpm runtime:stop`              | Tears down local daemon and removes sandbox containers                         |
 
 ---
 

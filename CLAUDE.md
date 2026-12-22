@@ -40,6 +40,23 @@ If document names or paths differ, locate the actual files. Do not assume the ha
 
 The known architecture includes React + TypeScript, Monaco, a web/API monorepo, Cloudflare Workers/Hono, Supabase authentication and data services, WebSockets/Durable Objects and Yjs collaboration, a local runtime daemon with Docker execution, and AI/changeset packages. Verify current implementation and package boundaries before relying on this summary.
 
+## Environments
+
+| Environment | What it is                                                                                         |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| Development | Local Worker, web app and runtime, with a **hosted** Supabase development project                  |
+| Staging     | Separate Supabase project and Cloudflare account, described only by `config/staging.manifest.json` |
+| Production  | `apps/api/wrangler.toml`. Every repository command refuses it while the decision is NO-GO          |
+
+- Every command that can change a remote system names its environment, compares the real target with the approved one, shows it, and asks. Never add a default target or a way to skip the confirmation.
+- A variable name or an `ENVIRONMENT` label never proves which environment something is.
+- Deploying, running remote migrations and running hosted tests each need the developer's approval every time.
+- Read `docs/staging/` before changing deployment, migrations, CI or the staging Worker file.
+- In-memory services are for development and tests only. The Worker must report unhealthy instead of using them elsewhere.
+- Do not edit a migration that has been applied. Add a new one, repeat it in `all_migrations.sql`, and grant access to each new table by name.
+- The repository is public. CI logs, reports and committed files must hold no secrets or test-user data. `ci.yml` runs pull request code and must never receive a secret.
+- A request may reach only the runtime of the user who sent it.
+
 ## Non-negotiable engineering rules
 
 1. Preserve existing working product behavior and API/protocol contracts unless a documented blocker requires a deliberate change.

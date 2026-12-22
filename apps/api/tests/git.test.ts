@@ -47,11 +47,16 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
     );
   });
 
-  function connectFakeRuntime(wsId: string, handler: (req: any) => any): () => void {
+  function connectFakeRuntime(
+    wsId: string,
+    handler: (req: any) => any,
+    userId = ownerSub
+  ): () => void {
     return runtimeBridge.registerConnection({
       runtimeId: 'rt-git-test',
       expiresAt: Date.now() + 60_000,
       workspaceId: wsId,
+      userId: userId,
       socket: {
         send(raw: string) {
           const req = JSON.parse(raw);
@@ -170,8 +175,15 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
       return {};
     });
 
-    const statusRes = await app.request(`/api/v1/workspaces/${workspaceId}/status`, {
+    // The viewer may read Git status, but not from the owner's computer.
+    const viewerStatus = await app.request(`/api/v1/workspaces/${workspaceId}/status`, {
       headers: { Authorization: `Bearer ${viewerToken}` },
+    });
+    expect(viewerStatus.status).toBe(503);
+    expect(capturedRpcCalls).toEqual([]);
+
+    const statusRes = await app.request(`/api/v1/workspaces/${workspaceId}/status`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
     });
     expect(statusRes.status).toBe(200);
     expect(await statusRes.json()).toEqual({

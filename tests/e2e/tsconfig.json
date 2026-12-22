@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "types": ["node", "@cloudflare/workers-types"],
     "typeRoots": ["../../node_modules/@types", "../../apps/api/node_modules"]
   },

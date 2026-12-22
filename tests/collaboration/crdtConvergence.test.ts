@@ -13,7 +13,8 @@ describe('CRDT Multi-Client Convergence SLA (< 300ms p95)', () => {
     const editsPerClient = 15;
     const networkDelayMs = Number(process.env.CRDT_NETWORK_DELAY_MS ?? 0);
     const jitterMs = Number(process.env.CRDT_JITTER_MS ?? 0);
-    const harness = new WorkspaceRoomHarness({ networkDelayMs, jitterMs });
+    const authorizationDelayMs = Number(process.env.CRDT_AUTH_DELAY_MS ?? 0);
+    const harness = new WorkspaceRoomHarness({ networkDelayMs, jitterMs, authorizationDelayMs });
 
     const clients = await Promise.all(
       Array.from({ length: numClients }, (_, idx) => harness.connectClient(`client-${idx}`))
@@ -92,7 +93,7 @@ describe('CRDT Multi-Client Convergence SLA (< 300ms p95)', () => {
       const max = sorted[sorted.length - 1];
 
       console.info(
-        `[CRDT Benchmark] clients=${numClients} edits=${sorted.length} p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms max=${max.toFixed(1)}ms`
+        `[CRDT Benchmark] clients=${numClients} edits=${sorted.length} membershipQueries=${harness.membershipQueries} p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms max=${max.toFixed(1)}ms`
       );
 
       expect(p95).toBeLessThan(300);

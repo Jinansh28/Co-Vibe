@@ -1,0 +1,140 @@
+name: Staging
+
+# Started by hand only. See docs/staging/deployment-runbook.md.
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: What to do. "plan" changes nothing
+        type: choice
+        options: [plan, deploy-worker, deploy-web, test]
+        required: true
+      confirm:
+        description: The staging Worker name, the staging Pages project name, or "staging" to test
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      # Fails while the manifest is incomplete, which also stops every job below.
+      - run: pnpm run staging:check
+
+  deploy-worker:
+    needs: plan
+    if: inputs.operation == 'deploy-worker' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "./packages/**" run build
+      - run: pnpm run staging:worker:deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CONFIRM: ${{ inputs.confirm }}
+
+  deploy-web:
+    needs: plan
+    if: inputs.operation == 'deploy-web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "./packages/**" run build
+      - run: pnpm run staging:web:build
+        env:
+          STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ vars.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+      - run: pnpm run staging:web:deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CONFIRM: ${{ inputs.confirm }}
+
+  test:
+    needs: plan
+    if: inputs.operation == 'test' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "./packages/**" run build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run docker:build-sandbox
+      - run: pnpm run staging:test
+        env:
+          STAGING_SUPABASE_SECRET_KEY: ${{ secrets.STAGING_SUPABASE_SECRET_KEY }}
+          STAGING_GEMINI_API_KEY: ${{ secrets.STAGING_GEMINI_API_KEY }}
+          STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ vars.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          CONFIRM: ${{ inputs.confirm }}
+      # The repository is public. Traces, screenshots and raw reports stay on the runner.
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        if: always()
+        with:
+          name: staging-results
+          path: staging-results/summary.json
+          if-no-files-found: error
+          retention-days: 14
+
+  report:
+    needs: [plan, deploy-worker, deploy-web, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A skipped or cancelled operation is a failure, not a pass.
+      - run: |
+          case "$OPERATION" in
+            plan) result="$PLAN" ;;
+            deploy-worker) result="$DEPLOY_WORKER" ;;
+            deploy-web) result="$DEPLOY_WEB" ;;
+            test) result="$TEST" ;;
+            *) result="unknown operation" ;;
+          esac
+          echo "Result: $result"
+          test "$result" = "success"
+        env:
+          OPERATION: ${{ inputs.operation }}
+          PLAN: ${{ needs.plan.result }}
+          DEPLOY_WORKER: ${{ needs.deploy-worker.result }}
+          DEPLOY_WEB: ${{ needs.deploy-web.result }}
+          TEST: ${{ needs.test.result }}

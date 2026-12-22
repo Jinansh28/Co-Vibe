@@ -13,12 +13,8 @@ import { WorkerClient } from '../../apps/runtime/src/server/workerClient.js';
 import { registerRuntimeRpcHandlers } from '../../apps/runtime/src/server/runtimeRpcHandlers.js';
 import { DockerManager } from '../../apps/runtime/src/docker/DockerManager.js';
 import { ProcessManager } from '../../apps/runtime/src/process/ProcessManager.js';
+import { hostedTarget } from './hostedTarget.js';
 
-function required(name: string) {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error('Missing dedicated hosted test configuration: ' + name);
-  return value;
-}
 interface Identity {
   id: string;
   email: string;
@@ -32,16 +28,14 @@ interface Project {
 }
 
 async function hostedFixture() {
-  const supabase = required('TASK13_SUPABASE_URL').replace(/\/$/, '');
-  const adminKey = required('TASK13_SUPABASE_SERVICE_ROLE_KEY');
-  const anonKey = required('TASK13_SUPABASE_ANON_KEY');
-  const api = required('TASK13_API_URL').replace(/\/$/, '');
+  const target = hostedTarget();
+  const { supabase, api, publishableKey } = target;
   const suffix = randomUUID().slice(0, 12);
   const createdUsers: string[] = [];
   const createdProjects: string[] = [];
   const adminHeaders = {
-    apikey: adminKey,
-    Authorization: 'Bearer ' + adminKey,
+    // A new secret key is not a JWT, so it must not be sent as a bearer token.
+    apikey: target.secretKey,
     'Content-Type': 'application/json',
   };
   const admin = (path: string, init: RequestInit = {}) =>
@@ -51,7 +45,7 @@ async function hostedFixture() {
       signal: AbortSignal.timeout(30000),
     });
   async function identity(label: string): Promise<Identity> {
-    const email = `covibe-task13-${suffix}-${label}@example.invalid`;
+    const email = target.email(suffix, label);
     const password = 'Aa1!' + randomBytes(24).toString('base64url');
     const response = await admin('/auth/v1/admin/users', {
       method: 'POST',
@@ -70,7 +64,7 @@ async function hostedFixture() {
     createdUsers.push(id);
     const signed = await fetch(supabase + '/auth/v1/token?grant_type=password', {
       method: 'POST',
-      headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+      headers: { apikey: publishableKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
       signal: AbortSignal.timeout(30000),
     });
@@ -171,7 +165,16 @@ async function hostedFixture() {
         'Dedicated hosted fixture cleanup could not be confirmed for ' + failures + ' operations'
       );
   }
-  return { identity, project, workspace, setViewer, request, cleanup, api };
+  return {
+    target,
+    identity,
+    project,
+    workspace,
+    setViewer,
+    request,
+    cleanup,
+    api,
+  };
 }
 
 async function login(page: Page, actor: Identity, label: string) {
@@ -204,13 +207,13 @@ test('hosted Supabase same-browser BUG-024 acceptance with dedicated accounts', 
     const privateA = await fixture.project(a, 'private A');
     const privateB = await fixture.project(b, 'private B');
     const exactProject =
-      required('TASK13_SUPABASE_URL').replace(/\/$/, '') +
+      fixture.target.supabase +
       '/rest/v1/projects?select=id,join_code&id=eq.' +
       encodeURIComponent(privateA.id);
     for (const token of [b.token, undefined]) {
       const result = await fetch(exactProject, {
         headers: {
-          apikey: required('TASK13_SUPABASE_ANON_KEY'),
+          apikey: fixture.target.publishableKey,
           ...(token ? { Authorization: 'Bearer ' + token } : {}),
         },
       });
@@ -313,7 +316,7 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
   test.skip(process.env.COVIBE_HOSTED_RELEASE !== '1', 'Dedicated hosted verification is opt-in.');
   test.setTimeout(420000);
   const fixture = await hostedFixture();
-  const tempRoot = await mkdtemp(join(tmpdir(), 'covibe-task13-'));
+  const tempRoot = await mkdtemp(join(tmpdir(), 'covibe-staging-test-'));
   const env = {
     BASE_WORKSPACE_ROOT: process.env.BASE_WORKSPACE_ROOT,
     RUNTIME_ALLOWED_ORIGINS: process.env.RUNTIME_ALLOWED_ORIGINS,
@@ -395,7 +398,7 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
       await git('git', args, { cwd: root });
     await new Promise<void>((res, rej) => {
       server.once('error', rej);
-      server.listen(7890, '127.0.0.1', res);
+      server.listen(Number(fixture.target.runtime.port), '127.0.0.1', res);
     });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
@@ -404,7 +407,10 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
     await synchronize(page);
     let aGrant = '';
     page.on('request', (request) => {
-      if (new URL(request.url()).port === '7890' && request.headers()['authorization'])
+      if (
+        new URL(request.url()).port === fixture.target.runtime.port &&
+        request.headers()['authorization']
+      )
         aGrant = request.headers()['authorization'];
     });
     await pair(page);
@@ -415,7 +421,7 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
     await expect(editor(page)).toContainText('release');
     await expect.poll(() => Boolean(aGrant)).toBe(true);
     const runtime = (grant: string, path: string, method = 'GET', body?: unknown, ws = workspace) =>
-      fetch('http://127.0.0.1:7890' + path, {
+      fetch(fixture.target.runtime.origin + path, {
         method,
         headers: { Authorization: grant, 'X-Workspace-Id': ws, 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -459,7 +465,10 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
     await synchronize(bPage);
     let bGrant = '';
     bPage.on('request', (request) => {
-      if (new URL(request.url()).port === '7890' && request.headers()['authorization'])
+      if (
+        new URL(request.url()).port === fixture.target.runtime.port &&
+        request.headers()['authorization']
+      )
         bGrant = request.headers()['authorization'];
     });
     await pair(bPage);
@@ -498,15 +507,14 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
     );
     // Two independently authorized runtime clients use a genuine model and review the same proposal.
     {
-      required('TASK13_GEMINI_API_KEY');
       const previous = {
         GEMINI_API_KEY: process.env.GEMINI_API_KEY,
         GEMINI_MODEL: process.env.GEMINI_MODEL,
         AI_PROVIDER: process.env.AI_PROVIDER,
       };
       const cwd = process.cwd();
-      process.env.GEMINI_API_KEY = process.env.TASK13_GEMINI_API_KEY;
-      process.env.GEMINI_MODEL = process.env.TASK13_GEMINI_MODEL || 'gemini-3.5-flash-lite';
+      process.env.GEMINI_API_KEY = fixture.target.geminiKey;
+      process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
       delete process.env.AI_PROVIDER;
       process.chdir(tempRoot);
       try {
@@ -640,7 +648,7 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
     const cleanup = resolve(tempRoot);
     if (
       cleanup.startsWith(resolve(tmpdir()) + sep) &&
-      basename(cleanup).startsWith('covibe-task13-')
+      basename(cleanup).startsWith('covibe-staging-test-')
     )
       await rm(cleanup, { recursive: true, force: true });
     await fixture.cleanup();
@@ -651,7 +659,7 @@ test('hosted membership downgrade revokes an existing issued runtime grant', asy
   test.skip(process.env.COVIBE_HOSTED_RELEASE !== '1', 'Dedicated hosted verification is opt-in.');
   test.setTimeout(180000);
   const fixture = await hostedFixture();
-  const tempRoot = await mkdtemp(join(tmpdir(), 'covibe-task13-'));
+  const tempRoot = await mkdtemp(join(tmpdir(), 'covibe-staging-test-'));
   const previousRoot = process.env.BASE_WORKSPACE_ROOT;
   process.env.BASE_WORKSPACE_ROOT = tempRoot;
   const tokens = new TokenManager();
@@ -678,7 +686,7 @@ test('hosted membership downgrade revokes an existing issued runtime grant', asy
     expect(member.status).toBe(201);
     await new Promise<void>((res, rej) => {
       server.once('error', rej);
-      server.listen(7890, '127.0.0.1', res);
+      server.listen(Number(fixture.target.runtime.port), '127.0.0.1', res);
     });
     async function pair(actor: Identity) {
       const challenge = await fixture.request(
@@ -693,7 +701,7 @@ test('hosted membership downgrade revokes an existing issued runtime grant', asy
         workspaceId: string;
       };
       code = value.code;
-      const local = await fetch('http://127.0.0.1:7890/api/v1/pairing/verify', {
+      const local = await fetch(fixture.target.runtime.origin + '/api/v1/pairing/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workspaceId: value.workspaceId, challengeId: value.challengeId }),
@@ -705,7 +713,7 @@ test('hosted membership downgrade revokes an existing issued runtime grant', asy
     const aGrant = await pair(a);
     const bGrant = await pair(b);
     const files = (token: string) =>
-      fetch('http://127.0.0.1:7890/api/v1/files', {
+      fetch(fixture.target.runtime.origin + '/api/v1/files', {
         headers: { Authorization: 'Bearer ' + token, 'X-Workspace-Id': workspace },
       });
     expect((await files(aGrant.local)).status).toBe(200);
@@ -743,7 +751,7 @@ test('hosted membership downgrade revokes an existing issued runtime grant', asy
       const cleanup = resolve(tempRoot);
       if (
         cleanup.startsWith(resolve(tmpdir()) + sep) &&
-        basename(cleanup).startsWith('covibe-task13-')
+        basename(cleanup).startsWith('covibe-staging-test-')
       )
         await rm(cleanup, { recursive: true, force: true });
     } finally {

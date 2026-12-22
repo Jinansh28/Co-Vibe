@@ -17,12 +17,23 @@
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md}\"",
     "db:migrate": "node --experimental-strip-types scripts/migrate.ts",
-    "verify:staging": "node --experimental-strip-types scripts/verify-staging.ts",
+    "verify:staging": "node --experimental-strip-types scripts/verify-staging.ts --target=staging",
     "bench:crdt": "vitest run tests/collaboration/crdtConvergence.test.ts",
     "soak:do": "vitest run tests/collaboration/workspaceRoomSoak.test.ts",
     "deploy:api": "pnpm --filter @co-vibe/api run deploy",
-    "deploy:web": "pnpm --filter @co-vibe/web run build && pnpm --filter @co-vibe/web run deploy",
-    "docker:build-sandbox": "docker build -t co-vibe-sandbox -f infrastructure/docker/Dockerfile.sandbox ."
+    "deploy:web": "pnpm --filter @co-vibe/web run deploy",
+    "docker:build-sandbox": "docker build -t co-vibe-sandbox -f infrastructure/docker/Dockerfile.sandbox .",
+    "typecheck:scripts": "tsc -p scripts/tsconfig.json",
+    "db:rehearse": "node --experimental-strip-types scripts/rehearse-migrations.ts --target=local",
+    "staging:check": "node --experimental-strip-types scripts/staging.ts check --target=staging",
+    "staging:worker:plan": "node --experimental-strip-types scripts/staging.ts worker:plan --target=staging",
+    "staging:worker:deploy": "node --experimental-strip-types scripts/staging.ts worker:deploy --target=staging",
+    "staging:web:build": "node --experimental-strip-types scripts/staging.ts web:build --target=staging",
+    "staging:web:deploy": "node --experimental-strip-types scripts/staging.ts web:deploy --target=staging",
+    "staging:db:plan": "node --experimental-strip-types scripts/staging.ts db:plan --target=staging",
+    "staging:db:migrate": "node --experimental-strip-types scripts/staging.ts db:migrate --target=staging",
+    "staging:runtime": "node --experimental-strip-types scripts/staging.ts runtime --target=staging",
+    "staging:test": "node --experimental-strip-types scripts/staging.ts test --target=staging"
   },
   "dependencies": {
     "pg": "^8.13.1"
