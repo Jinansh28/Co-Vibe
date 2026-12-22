@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { sign, verify } from 'hono/jwt';
 import {
+  canonicalWorkspaceId,
+  normalizeWorkspaceId,
   PairingRedeemSchema,
   RUNTIME_GRANT_TTL_SECONDS,
   RuntimeIdentitySchema,
@@ -29,7 +31,7 @@ function pairingStore(namespace: DurableObjectNamespace, workspaceId: string) {
 }
 
 runtimePairingRoutes.post('/:workspaceId/runtime/pairing', async (c) => {
-  const workspaceId = c.req.param('workspaceId').toLowerCase();
+  const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const userId = c.get('authUser').sub;
   if (typeof userId !== 'string' || !userId) return c.json({ error: 'Unauthorized' }, 401);
 
@@ -70,6 +72,7 @@ runtimePairingExchangeRoutes.post('/exchange', async (c) => {
   const input = PairingRedeemSchema.safeParse(await c.req.json().catch(() => null));
   if (!input.success) return c.json({ error: 'Invalid pairing request' }, 400);
   const { workspaceId, challengeId } = input.data;
+  if (!canonicalWorkspaceId(workspaceId)) return c.json({ error: 'Invalid workspace ID' }, 400);
   const room = c.env?.WORKSPACE_ROOM;
   const secret = resolveJwtSecret('runtime', c.env);
   if (!room || !secret.ok) return c.json({ error: 'Runtime pairing unavailable' }, 500);
@@ -103,7 +106,10 @@ runtimePairingExchangeRoutes.post('/exchange', async (c) => {
   return c.json({ token: await sign(grant, secret.secret, 'HS256'), grant });
 });
 
-/** Recheck an issued grant against current membership before local protected access. */
+/**
+ * Recheck an issued grant against current membership before local protected access.
+ * Throws when membership cannot be read, so an outage is never treated as a revocation.
+ */
 export async function runtimeGrantHasWriteAccess(grant: RuntimeGrant, env: Env['Bindings']) {
   const membership = await getProjectService(env).checkWorkspaceMembership(
     grant.workspaceId,

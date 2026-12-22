@@ -4,7 +4,11 @@ import * as syncProtocol from 'y-protocols/sync.js';
 import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
 import { fromBase64UrlEncoded } from 'lib0/buffer.js';
-import { PairingRedeemSchema, pairingProofPayload } from '@co-vibe/protocol';
+import {
+  PairingRedeemSchema,
+  pairingProofPayload,
+  ROOM_SAVE_STATUS_MESSAGE,
+} from '@co-vibe/protocol';
 import type { StoredPairing } from '../routes/runtimePairing.js';
 import { WORKSPACE_ROLE_HEADER } from '../routes/workspaceWs.js';
 
@@ -17,6 +21,8 @@ function isWorkspaceRole(role: unknown): role is 'owner' | 'editor' | 'viewer' {
 
 export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   private doc: Y.Doc;
+  private saveAttempt = 0;
+  private saveFailed = false;
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
@@ -35,7 +41,7 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     return state === undefined || state === WS_READY_STATE_OPEN;
   }
 
-  private broadcast(sender: WebSocket, message: ArrayBuffer | string): void {
+  private broadcast(sender: WebSocket | null, message: ArrayBuffer | Uint8Array | string): void {
     const sockets = typeof this.ctx.getWebSockets === 'function' ? this.ctx.getWebSockets() : [];
     for (const session of sockets) {
       if (session === sender || !this.isSocketOpen(session)) {
@@ -47,6 +53,37 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
         console.error('WorkspaceRoom broadcast error', err);
       }
     }
+  }
+
+  private saveStatusMessage(): Uint8Array {
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, ROOM_SAVE_STATUS_MESSAGE);
+    encoding.writeVarUint(encoder, this.saveFailed ? 0 : 1);
+    return encoding.toUint8Array(encoder);
+  }
+
+  /**
+   * The whole document is one storage value. Hosted Durable Objects reject values above
+   * their size limit, so a failed save has to reach the people whose edits are at risk.
+   */
+  private async saveDocument(): Promise<void> {
+    const attempt = ++this.saveAttempt;
+    const state = Y.encodeStateAsUpdate(this.doc);
+    let failed = false;
+    try {
+      await this.ctx.storage.put('docState', state);
+    } catch (err) {
+      failed = true;
+      console.error('WorkspaceRoom document was not saved', {
+        roomId: this.ctx.id?.toString(),
+        bytes: state.byteLength,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    // Only the newest attempt describes the current document.
+    if (attempt !== this.saveAttempt || failed === this.saveFailed) return;
+    this.saveFailed = failed;
+    this.broadcast(null, this.saveStatusMessage());
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -71,6 +108,7 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     encoding.writeVarUint(encoder, 0); // messageSync
     syncProtocol.writeSyncStep1(encoder, this.doc);
     server.send(encoding.toUint8Array(encoder));
+    if (this.saveFailed) server.send(this.saveStatusMessage());
 
     return new Response(null, {
       status: 101,
@@ -153,12 +191,7 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
         ) {
           syncProtocol.readSyncStep2(decoder, this.doc, null);
           this.broadcast(ws, message);
-          const state = Y.encodeStateAsUpdate(this.doc);
-          try {
-            await this.ctx.storage.put('docState', state);
-          } catch (persistErr) {
-            console.error('WorkspaceRoom storage persistence error', persistErr);
-          }
+          await this.saveDocument();
         }
       } else if (messageType === 1) {
         // Awareness is available to read-only collaborators.

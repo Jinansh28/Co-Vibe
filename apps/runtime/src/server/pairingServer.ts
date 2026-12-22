@@ -10,6 +10,7 @@ import {
   ChangeSetAcceptBodySchema,
   PairingVerifySchema,
   RuntimeWorkspaceIdSchema,
+  normalizeWorkspaceId,
   type AgentTaskProgressPayload,
 } from '@co-vibe/protocol';
 import { TokenManager } from '../auth/tokenManager.js';
@@ -278,10 +279,16 @@ export class InvalidWorkspaceIdError extends Error {
 }
 
 export function validateWorkspaceId(rawWorkspaceId: string): string {
-  if (!RuntimeWorkspaceIdSchema.safeParse(rawWorkspaceId).success) {
+  const parsed = RuntimeWorkspaceIdSchema.safeParse(rawWorkspaceId);
+  if (!parsed.success) {
     throw new InvalidWorkspaceIdError();
   }
-  return rawWorkspaceId;
+  return parsed.data;
+}
+
+function requestedWorkspaceId(req: http.IncomingMessage): string | undefined {
+  const header = req.headers['x-workspace-id'];
+  return typeof header === 'string' ? normalizeWorkspaceId(header) : undefined;
 }
 
 export function resolveWorkspaceRoot(workspaceId: string): string {
@@ -408,8 +415,7 @@ export function createPairingRequestHandler(
         return;
       }
 
-      const requestedWorkspace = req.headers['x-workspace-id'];
-      if (requestedWorkspace !== grant.workspaceId) {
+      if (requestedWorkspaceId(req) !== grant.workspaceId) {
         res.writeHead(403);
         res.end(
           JSON.stringify({
@@ -553,7 +559,7 @@ export function createPairingRequestHandler(
       const token = extractBearerToken(req);
       const grant = token ? tokenManager.verifyLocalGrant(token) : null;
       const access =
-        token && grant?.workspaceId === req.headers['x-workspace-id']
+        token && grant && grant.workspaceId === requestedWorkspaceId(req)
           ? await tokenManager.authorizeLocalGrant(token)
           : 'revoked';
       res.setHeader('Cache-Control', 'no-store');

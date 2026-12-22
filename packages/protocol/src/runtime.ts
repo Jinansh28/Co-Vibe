@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizeWorkspaceId } from './workspaceId.js';
 
 export const RuntimeStartSchema = z.object({
   runtimeId: z.string().min(1),
@@ -53,7 +54,8 @@ const RuntimeIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 export const RuntimeWorkspaceIdSchema = z
   .string()
   .regex(/^[a-zA-Z0-9._-]{1,128}$/)
-  .refine((id) => id !== '.' && !id.includes('..'));
+  .refine((id) => id !== '.' && !id.includes('..'))
+  .transform(normalizeWorkspaceId);
 
 export const RuntimeIdentitySchema = z.object({
   runtimeId: RuntimeIdSchema,
@@ -138,7 +140,7 @@ export const RuntimeRpcRequestSchema = z.object({
   type: z.literal('rpc.request'),
   requestId: z.string().min(1),
   method: RuntimeRpcMethodSchema,
-  workspaceId: z.string().min(1),
+  workspaceId: z.string().min(1).transform(normalizeWorkspaceId),
   params: z.record(z.unknown()).default({}),
 });
 

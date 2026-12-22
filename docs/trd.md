@@ -2976,6 +2976,8 @@ P0, M. Local runtime securely registers.
 
 The signed runtime credential includes the pairing account, runtime identity and workspace. `POST /api/v1/runtime/pairing/validate` accepts the Worker-issued runtime bearer credential and returns 204 for current owner/editor membership, 401 for an invalid credential, 403 for revoked access, or 503 when authorization is unavailable. Protected local runtime HTTP operations require a successful membership recheck. Existing deployments require a coordinated Worker/runtime update and new pairing.
 
+The Worker closes a runtime WebSocket with 1008 when access is revoked, which the daemon treats as final, and with 1013 when authorization is unavailable, which the daemon retries. Workspace UUIDs are lowercased before they are used as a room, grant or runtime key. A room reports failed document saves to its clients with message type 64 (`ROOM_SAVE_STATUS_MESSAGE`).
+
 **RT-002 — Docker lifecycle**  
 P0, L. Start/stop/recreate.
 

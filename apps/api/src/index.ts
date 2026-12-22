@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
 import type { HealthCheckResponse } from '@co-vibe/protocol';
 import { authMiddleware, type Env } from './middleware/auth.js';
 import { auditMiddleware } from './middleware/audit.js';
@@ -12,10 +13,27 @@ import { workspaceWsRoutes } from './routes/workspaceWs.js';
 import { gitRoutes } from './routes/git.js';
 import { changesetRoutes } from './routes/changesets.js';
 import { agentHistoryRoutes } from './routes/agentHistory.js';
+import { ServiceUnavailableError } from './services/serviceErrors.js';
 
 export { WorkspaceRoom } from './durable-objects/WorkspaceRoom.js';
 
 const app = new Hono<Env>();
+
+app.onError((err, c) => {
+  if (err instanceof ServiceUnavailableError) {
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      { error: 'Service Unavailable', message: 'A required service is temporarily unavailable' },
+      503
+    );
+  }
+  if (err instanceof HTTPException) {
+    const res = err.getResponse();
+    return c.newResponse(res.body, res);
+  }
+  console.error('[api] Unhandled error', err);
+  return c.text('Internal Server Error', 500);
+});
 
 const DEFAULT_DEV_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 

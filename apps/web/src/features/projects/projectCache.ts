@@ -1,14 +1,11 @@
-import { ProjectMemberRoleSchema } from '@co-vibe/protocol';
+import { isValidUuid, ProjectMemberRoleSchema } from '@co-vibe/protocol';
 import type { ProjectCardData } from './ProjectCard.js';
 import { RECENT_PROJECTS_PREFIX } from './recentProjects.js';
 
 const LEGACY_KEY = 'co_vibe_projects_cache';
 const CACHE_PREFIX = 'co-vibe.projects.v2.';
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export function isValidUuid(id: unknown): id is string {
-  return typeof id === 'string' && UUID_REGEX.test(id);
-}
+export { isValidUuid };
 
 export function projectCacheKey(userId: string) {
   return CACHE_PREFIX + encodeURIComponent(userId);

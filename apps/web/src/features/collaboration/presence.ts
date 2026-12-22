@@ -15,6 +15,8 @@ export interface CollaborationSnapshot {
   state: CollaborationState;
   participants: Participant[];
   sharedFiles: string[];
+  /** The room reported that its latest save failed. */
+  saveFailed?: boolean;
 }
 export const emptyCollaboration: CollaborationSnapshot = {
   state: 'offline',

@@ -86,3 +86,7 @@ The remaining high production advisory is [GHSA-mrhx-c7xc-m3w5](https://github.c
 The opt-in `tests/e2e/hosted-release.spec.ts` expects `COVIBE_HOSTED_RELEASE=1`, `TASK13_SUPABASE_URL`, `TASK13_SUPABASE_SERVICE_ROLE_KEY`, `TASK13_SUPABASE_ANON_KEY`, `TASK13_API_URL`, `TASK13_GEMINI_API_KEY`, `TASK13_GEMINI_MODEL` and `E2E_BASE_URL` scoped to an authorized development or staging environment. The test creates disposable identities and projects and checks cleanup. `COVIBE_LIVE_TERMINAL=1` and `COVIBE_LIVE_AGENT=1` enable the real local Docker and deterministic-model browser regression cases. The legacy staged lifecycle requires two explicitly distinct dedicated account credentials and skips when they are absent.
 
 On Windows, this run selected `DOCKER_HOST=npipe:////./pipe/dockerDesktopLinuxEngine` and `SANDBOX_DOCKER_IMAGE=co-vibe-sandbox:latest` for actual Docker verification.
+
+## 8. Addendum — TASK-063, 2026-12-23
+
+BUG-027 (outages reported as denials) and BUG-028 (workspace ID spelling) are fixed locally. BUG-029 (room documents above the hosted storage limit) now warns collaborators but remains open. None has been verified on a deployed Worker. The blockers in section 6 are unchanged and the recommendation remains **NO-GO**.

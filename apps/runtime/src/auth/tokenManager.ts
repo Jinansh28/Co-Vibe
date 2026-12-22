@@ -46,12 +46,12 @@ export class TokenManager {
     expiresAt: number,
     checkAccess: CheckRuntimeGrantAccess
   ): RuntimeTokenInfo {
-    RuntimeWorkspaceIdSchema.parse(workspaceId);
+    const canonicalId = RuntimeWorkspaceIdSchema.parse(workspaceId);
     for (const [token, grant] of this.grants) {
       if (grant.expiresAt <= Date.now()) this.grants.delete(token);
     }
     const token = crypto.randomBytes(32).toString('base64url');
-    this.grants.set(token, { workspaceId, expiresAt, checkAccess });
+    this.grants.set(token, { workspaceId: canonicalId, expiresAt, checkAccess });
     return { token, runtimeId: this.runtimeId, expiresAt };
   }
 

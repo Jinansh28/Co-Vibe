@@ -639,6 +639,36 @@ describe('Pairing Server HTTP Endpoints', () => {
     20000
   );
 
+  it('treats every spelling of a workspace UUID as one runtime workspace', async () => {
+    const id = 'abcdef01-1111-4111-8111-' + Date.now().toString(16).padStart(12, 'a');
+    const root = path.join(process.cwd(), '.workspaces', id);
+    try {
+      const grant = tokenManager.createLocalGrant(
+        id.toUpperCase(),
+        Date.now() + 60000,
+        async () => 'allowed'
+      );
+      const request = async (endpoint: string, workspaceId: string) =>
+        fetch(baseUrl + endpoint, {
+          headers: { Authorization: `Bearer ${grant.token}`, 'X-Workspace-Id': workspaceId },
+        });
+      for (const spelling of [id, id.toUpperCase()]) {
+        expect((await request('/api/v1/files', spelling)).status).toBe(200);
+        expect(await (await request('/api/v1/pairing/status', spelling)).json()).toMatchObject({
+          paired: true,
+        });
+      }
+      const other = id.replace('abcdef01', 'abcdef02');
+      expect((await request('/api/v1/files', other)).status).toBe(403);
+      expect((await request('/api/v1/files', `{${id}}`)).status).toBe(403);
+      // Folder names are case-sensitive on Linux, so two spellings would be two folders.
+      const folders = await fs.readdir(path.dirname(root));
+      expect(folders.filter((name) => name.toLowerCase() === id)).toEqual([id]);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('POST /api/v1/agent/run accepts optional visual snapshot image and passes to agent', async () => {
     process.env.AI_PROVIDER = 'mock';
     const testWsId = `test-ws-agent-vision-${Date.now()}`;

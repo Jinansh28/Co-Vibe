@@ -31,6 +31,7 @@ const { providerInstances, MockWebsocketProvider, mockAuthState } = vi.hoisted((
     destroy = () => this.disconnect();
     handlers: Record<string, Array<(arg: any) => void>> = {};
     disconnect = vi.fn();
+    messageHandlers: unknown[] = [];
     serverUrl: string;
     roomName: string;
 

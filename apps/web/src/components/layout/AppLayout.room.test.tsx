@@ -1,0 +1,71 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import React, { useEffect } from 'react';
+import { NotificationProvider } from '../../context/NotificationContext.js';
+import {
+  emptyCollaboration,
+  type CollaborationSnapshot,
+} from '../../features/collaboration/presence.js';
+import { AppLayout } from './AppLayout.js';
+
+const editor = vi.hoisted(() => ({
+  mounts: 0,
+  props: {} as { workspaceId?: string; onPresence?: (snapshot: unknown) => void },
+}));
+vi.mock('./EditorPane.js', () => ({
+  EditorPane: (props: typeof editor.props) => {
+    editor.props = props;
+    useEffect(() => void editor.mounts++, []);
+    return null;
+  },
+}));
+vi.mock('../../features/auth/useAuth.js', () => ({
+  useAuth: () => ({ user: { id: 'user-1', email: 'dev@example.com' } }),
+}));
+
+const id = 'abcdef01-1111-4111-8111-abcdefabcdef';
+const shell = (workspaceId: string) => (
+  <NotificationProvider>
+    <AppLayout workspaceId={workspaceId} />
+  </NotificationProvider>
+);
+
+describe('workspace room in the IDE shell', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    editor.mounts = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ ok: true, files: [], tasks: [] }))
+    );
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('uses the canonical workspace ID and does not remount for another spelling', () => {
+    const view = render(shell(id.toUpperCase()));
+    expect(editor.props.workspaceId).toBe(id);
+    view.rerender(shell(id));
+    expect(editor.mounts).toBe(1);
+    // Malformed IDs are passed on unchanged, for the server to reject.
+    view.rerender(shell(id.toUpperCase() + '0'));
+    expect(editor.props.workspaceId).toBe(id.toUpperCase() + '0');
+  });
+
+  it('keeps one warning on screen until the room saves again', () => {
+    render(shell(id));
+    const publish = (next: Partial<CollaborationSnapshot>) =>
+      act(() => editor.props.onPresence!({ ...emptyCollaboration, ...next }));
+    const warning = () => screen.queryAllByText(/shared edits are not saved on the server/i);
+
+    expect(warning()).toHaveLength(0);
+    publish({ saveFailed: true });
+    publish({ saveFailed: true, sharedFiles: ['a.ts'] });
+    expect(warning()).toHaveLength(1);
+    publish({});
+    expect(warning()).toHaveLength(0);
+  });
+});
