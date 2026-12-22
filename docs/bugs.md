@@ -334,6 +334,11 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED** | 2026-12-23 | TASK-063                                                              |
 | **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED** | 2026-12-23 | TASK-063                                                              |
 | **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **OPEN**  | 2026-12-23 | TASK-063                                                              |
+| **BUG-031** | CI fails on `main` because Git fixtures need a global Git identity                                                                          | S2       | CI / packages/git tests                    | **FIXED** | 2026-12-23 | TASK-065                                                              |
+| **BUG-032** | Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests                       | S1       | API Worker / Runtime                       | **FIXED** | 2026-12-23 | TASK-065                                                              |
+| **BUG-033** | A Worker without a working database serves from memory and reports healthy                                                                  | S1       | API Worker                                 | **FIXED** | 2026-12-23 | TASK-065                                                              |
+| **BUG-034** | Migrations fail or lock the Worker out on a new Supabase project                                                                            | S1       | Database                                   | **FIXED** | 2026-12-23 | TASK-065                                                              |
+| **BUG-035** | Deployment, migration and hosted-test commands reach production or development by default                                                   | S1       | Scripts / CI                               | **FIXED** | 2026-12-23 | TASK-065                                                              |
 
 ---
 
@@ -1066,3 +1071,79 @@ The room stores the complete document as one value under `docState`. Cloudflare 
 **Evidence.** `apps/api/tests/collaboration/roomPersistence.test.ts` applies the documented limit at the storage boundary. 131,072 bytes saves, and 131,073 bytes warns everyone and is lost on restart.
 
 **Remaining.** Storing larger documents needs an approved change: split the document across keys, or move the class to SQLite-backed storage. Either needs a hosted test.
+
+## BUG-031 — CI fails on `main` because Git fixtures need a global Git identity
+
+**Status:** Fixed locally on 2026-12-23. GitHub has not run the fix.
+
+**Severity:** S2 (Medium). The coverage gate and everything after it stopped working.
+
+**Component:** `packages/git/tests/gitManager.test.ts` and `worktree.test.ts`.
+
+The fixtures create a commit without setting an author. Developer computers have a global Git identity and clean runners do not, so eight tests fail with "Author identity unknown". The last twelve or more runs on `main` failed at **Run Vitest with Coverage**. The four most recent were checked in detail, and formatting had passed in each.
+
+**Evidence.** The job log needs a sign-in, so the cause comes from reproduction. The failing commit `fd24335` passed all 593 tests here, with coverage above every threshold (85.53% lines, 81.71% branches). The same commit with no Git identity failed exactly these eight tests.
+
+**Fix.** Each fixture repository sets its own identity. All 12 tests in the package pass without a global one.
+
+## BUG-032 — Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests
+
+**Status:** Fixed locally on 2026-12-23. The cross-request limit in TASK-061 remains.
+
+**Severity:** S1 (High), changes on another person's computer.
+
+**Component:** `apps/api/src/services/runtimeBridge.ts`, Git and changeset routes.
+
+The Worker kept one runtime per workspace. A second member's runtime closed the first with a final code, and later requests from anyone went to the newest runtime. TASK-061 hid this, because bridged requests fail on a real Worker.
+
+**Fix.** Connections belong to a workspace and the user in the signed grant. A request goes only to its sender's runtime. Without one, it gets the existing 503. The same user can still replace their own runtime.
+
+**Behavior change.** A viewer, who cannot pair a runtime, now gets the offline response from the Worker's Git status and diff routes.
+
+**Evidence.** `apps/api/tests/runtimeOwnership.test.ts`.
+
+**Remaining.** A member without a runtime can still record a rejection through the Worker. It changes no files, but the runtime that made the proposal is not told. TASK-062 covers that.
+
+## BUG-033 — A Worker without a working database serves from memory and reports healthy
+
+**Status:** Fixed locally on 2026-12-23.
+
+**Severity:** S1 (High), lost data behind a healthy report.
+
+**Component:** Worker services and health route.
+
+With missing database settings or tables, services used memory in every environment, and health always returned `ok`.
+
+**Fix.** Memory works only in development and tests. Elsewhere the Worker checks its settings before every route, and health checks all required tables. The rules and responses are in [the staging architecture](staging/architecture.md#worker-self-check).
+
+**Evidence.** `apps/api/tests/environmentCheck.test.ts`. In local `wrangler dev`, the staging file without secrets returned 503 on every route tried and `down` from health. Valid settings with an unreachable database returned `degraded`. A healthy report needs a real HTTPS database and has only been tested with stubbed responses.
+
+## BUG-034 — Migrations fail or lock the Worker out on a new Supabase project
+
+**Status:** Fixed locally on 2026-12-23. Not verified on a hosted Supabase project.
+
+**Severity:** S1 (High), blocks staging.
+
+**Component:** `scripts/migrate.ts`, `infrastructure/db/migrations`.
+
+New projects do not allow tables in the `auth` schema and no longer grant table access automatically. Migration 001 creates `auth.users`, and no migration granted access to the Worker.
+
+**Fix.** The runner leaves out that one block when `auth.users` already exists. File 001 is unchanged. Migration 010 grants access to the Worker's role and removes it from public roles. Each migration and its record now commit together.
+
+**Evidence.** `pnpm db:rehearse` passed on 2026-12-23 on a throwaway PostgreSQL 17. The unchanged 001 file was refused under Supabase-like limits, and the runner then applied all ten migrations. It also applied them on plain PostgreSQL without the Supabase roles. A second run changed nothing.
+
+**Remaining.** The rehearsal copies the documented limits of a new project, not Supabase itself. It starts from empty databases, so bringing the development project from 007 to 010 has not been rehearsed. That run also needs approval.
+
+## BUG-035 — Deployment, migration and hosted-test commands reach production or development by default
+
+**Status:** Fixed locally on 2026-12-23.
+
+**Severity:** S1 (High)
+
+**Component:** `scripts/`, `tests/e2e`, `.github/workflows/ci.yml`.
+
+`deploy:api` always targeted the production-named Worker. `deploy:web` built with development settings. `db:migrate` used the root `.env` without asking. `verify:staging` passed when checks were skipped. Hosted tests used any project they were given. CI could run browser tests against any address after a push to `main`.
+
+**Fix.** Each command needs a named environment and an exact match with the staging manifest or a typed development reference. Production is always refused. See the [command table](staging/deployment-runbook.md#commands).
+
+**Evidence.** `scripts/staging.test.ts` and `scripts/migrate.test.ts`. No command has run against a real staging account.

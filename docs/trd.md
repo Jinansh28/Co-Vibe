@@ -2358,7 +2358,7 @@ Initial setup:
 corepack enable
 pnpm install
 cp .env.example .env
-pnpm db:migrate
+pnpm db:migrate --target=local
 pnpm dev
 ```
 
@@ -3526,7 +3526,7 @@ pnpm test:e2e
 pnpm build
 
 # Database
-pnpm db:migrate
+pnpm db:migrate --target=local
 
 # Runtime
 pnpm --filter runtime dev

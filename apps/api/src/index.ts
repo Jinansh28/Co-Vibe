@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import type { HealthCheckResponse } from '@co-vibe/protocol';
-import { authMiddleware, type Env } from './middleware/auth.js';
+import { authMiddleware, isDevOrTestEnvironment, type Env } from './middleware/auth.js';
 import { auditMiddleware } from './middleware/audit.js';
 import { authRoutes } from './routes/auth.js';
 import { projectRoutes } from './routes/projects.js';
@@ -13,6 +13,7 @@ import { workspaceWsRoutes } from './routes/workspaceWs.js';
 import { gitRoutes } from './routes/git.js';
 import { changesetRoutes } from './routes/changesets.js';
 import { agentHistoryRoutes } from './routes/agentHistory.js';
+import { checkHealth, configurationProblems } from './services/environmentCheck.js';
 import { ServiceUnavailableError } from './services/serviceErrors.js';
 
 export { WorkspaceRoom } from './durable-objects/WorkspaceRoom.js';
@@ -59,12 +60,7 @@ export function getWorkerAllowedOrigins(env?: Env['Bindings']): string[] {
     return configured;
   }
 
-  const environment =
-    env?.ENVIRONMENT ||
-    (typeof process !== 'undefined'
-      ? process.env?.ENVIRONMENT || process.env?.NODE_ENV
-      : undefined);
-  return environment === 'production' ? [] : [...DEFAULT_DEV_ORIGINS];
+  return isDevOrTestEnvironment(env) ? [...DEFAULT_DEV_ORIGINS] : [];
 }
 
 app.use('*', async (c, next) => {
@@ -77,18 +73,30 @@ app.use('*', async (c, next) => {
   return corsMiddleware(c, next);
 });
 
-const handleHealthCheck = (c: Context<Env>) => {
+const handleHealthCheck = async (c: Context<Env>) => {
   const health: HealthCheckResponse = {
     service: 'api-worker',
-    status: 'ok',
     timestamp: Date.now(),
     version: '0.1.0',
+    ...(await checkHealth(c.env)),
   };
-  return c.json(health);
+  c.header('Cache-Control', 'no-store');
+  return c.json(health, health.status === 'ok' ? 200 : 503);
 };
 
 app.get('/health', handleHealthCheck);
 app.get('/api/v1/health', handleHealthCheck);
+
+// Outside development and tests, a wrong or missing setting stops every route below this line.
+// Routes that use a JWT secret already refuse an invalid one with their own 500 response.
+app.use('*', async (c, next) => {
+  const problems = configurationProblems(c.env).filter((name) => !name.endsWith('_JWT_SECRET'));
+  if (problems.length) {
+    console.error('[api] Refusing requests: invalid Worker configuration', { settings: problems });
+    throw new ServiceUnavailableError('Worker configuration');
+  }
+  return next();
+});
 
 app.get('/', (c) => {
   return c.json({ name: 'Co-Vibe API Worker', status: 'online' });

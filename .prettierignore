@@ -9,3 +9,5 @@ test-results
 playwright-report
 .workspaces
 pnpm-lock.yaml
+dist-staging
+staging-results

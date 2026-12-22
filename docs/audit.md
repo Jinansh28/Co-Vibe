@@ -969,3 +969,18 @@ This entry supersedes earlier tables where they differ. Full Task 13 evidence is
 | Dedicated staging                 | **Missing, release blocker**                                                                                                                     | TASK-059 |
 
 The local audit used the real Worker code in `wrangler dev` with a stub database and synthetic users. It is not hosted evidence. The release decision remains **NO-GO**.
+
+### Follow-up — TASK-065 staging safety (2026-12-23)
+
+| Area                           | Finding                                                                                                     | Tracking           |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------ |
+| Remote command targets         | Fixed locally. Commands could reach production or development without being told to                         | BUG-035            |
+| Worker without a database      | Fixed locally. It served from memory and reported healthy                                                   | BUG-033            |
+| Requests to another's computer | Fixed locally. The bridge used the newest runtime in the workspace                                          | BUG-032            |
+| CI secrets                     | Fixed locally. `ci.yml` gets none. The staging workflow is manual, pinned and prints no error detail        | BUG-035            |
+| New Supabase project           | Fixed locally. The rehearsal passed on a container that copies its limits. No hosted project has been tried | BUG-034            |
+| Production deployment history  | **Unknown.** No sign of a deployment was found, but the Cloudflare account was not visible                  | BUG-029            |
+| Development schema             | **Behind.** 008, 009 and 010 are not applied. Public keys still read no rows in the six tables checked      | BUG-034            |
+| Dedicated staging              | **Missing, release blocker.** The repository is ready for its setup                                         | TASK-065, TASK-059 |
+
+The release decision remains **NO-GO**. BUG-026 stays open until staging shows an authorization p95 below 300 ms and a deployed Worker passes its acceptance tests.

@@ -44,6 +44,8 @@ export class RuntimeRpcRemoteError extends Error {
 interface ConnectionRecord {
   runtimeId: string;
   workspaceId: string;
+  /** Verified owner of the runtime. Only this user's requests may reach it. */
+  userId: string;
   expiresAt: number;
   socket: RuntimeSocketLike;
 }
@@ -57,17 +59,25 @@ interface PendingRpc {
   reject: (reason?: any) => void;
   timer: ReturnType<typeof setTimeout>;
   workspaceId: string;
+  userId: string;
   socket: RuntimeSocketLike;
 }
 
+const ownerKey = (workspaceId: string, userId: string) => `${workspaceId}\n${userId}`;
+
+/**
+ * Each member has their own runtime. One member's runtime never replaces another's, and a request
+ * without a runtime of its own fails instead of running on another member's computer.
+ */
 class RuntimeBridge {
-  private byWorkspace = new Map<string, ActiveConnection>();
+  private byOwner = new Map<string, ActiveConnection>();
   private pending = new Map<string, PendingRpc>();
 
   public registerConnection(record: ConnectionRecord): () => void {
+    const key = ownerKey(record.workspaceId, record.userId);
     const cleanup = () => {
-      if (this.byWorkspace.get(record.workspaceId)?.socket === record.socket) {
-        this.byWorkspace.delete(record.workspaceId);
+      if (this.byOwner.get(key)?.socket === record.socket) {
+        this.byOwner.delete(key);
       }
 
       for (const [reqId, entry] of this.pending.entries()) {
@@ -78,7 +88,7 @@ class RuntimeBridge {
         }
       }
     };
-    const previous = this.byWorkspace.get(record.workspaceId);
+    const previous = this.byOwner.get(key);
     if (previous) {
       previous.cleanup();
       try {
@@ -87,12 +97,12 @@ class RuntimeBridge {
         // The old socket may already be closed.
       }
     }
-    this.byWorkspace.set(record.workspaceId, { ...record, cleanup });
+    this.byOwner.set(key, { ...record, cleanup });
     return cleanup;
   }
 
-  private getConnection(workspaceId: string): ActiveConnection | undefined {
-    const connection = this.byWorkspace.get(workspaceId);
+  private getConnection(workspaceId: string, userId: string): ActiveConnection | undefined {
+    const connection = this.byOwner.get(ownerKey(workspaceId, userId));
     if (connection && connection.expiresAt <= Date.now()) {
       connection.cleanup();
       return undefined;
@@ -100,8 +110,8 @@ class RuntimeBridge {
     return connection;
   }
 
-  public hasConnection(workspaceId: string): boolean {
-    return Boolean(this.getConnection(workspaceId));
+  public hasConnection(workspaceId: string, userId: string): boolean {
+    return Boolean(this.getConnection(workspaceId, userId));
   }
 
   public handleIncomingMessage(sender: RuntimeSocketLike, raw: unknown): boolean {
@@ -123,7 +133,7 @@ class RuntimeBridge {
     if (
       !pendingEntry ||
       pendingEntry.socket !== sender ||
-      this.getConnection(pendingEntry.workspaceId)?.socket !== sender
+      this.getConnection(pendingEntry.workspaceId, pendingEntry.userId)?.socket !== sender
     ) {
       return false;
     }
@@ -148,11 +158,12 @@ class RuntimeBridge {
 
   public sendRpc<TResult = unknown>(
     workspaceId: string,
+    userId: string,
     method: RuntimeRpcMethod,
     params: Record<string, unknown> = {},
     timeoutMs = 15000
   ): Promise<TResult> {
-    const conn = this.getConnection(workspaceId);
+    const conn = this.getConnection(workspaceId, userId);
     if (!conn) {
       return Promise.reject(new RuntimeOfflineError(workspaceId));
     }
@@ -181,6 +192,7 @@ class RuntimeBridge {
         reject,
         timer,
         workspaceId,
+        userId,
         socket: conn.socket,
       });
 
@@ -202,7 +214,7 @@ class RuntimeBridge {
       entry.reject(new RuntimeOfflineError(entry.workspaceId));
     }
     this.pending.clear();
-    this.byWorkspace.clear();
+    this.byOwner.clear();
   }
 }
 
@@ -210,9 +222,10 @@ export const runtimeBridge = new RuntimeBridge();
 
 export function sendRuntimeRpc<TResult = unknown>(
   workspaceId: string,
+  userId: string,
   method: RuntimeRpcMethod,
   params: Record<string, unknown> = {},
   timeoutMs = 15000
 ): Promise<TResult> {
-  return runtimeBridge.sendRpc<TResult>(workspaceId, method, params, timeoutMs);
+  return runtimeBridge.sendRpc<TResult>(workspaceId, userId, method, params, timeoutMs);
 }

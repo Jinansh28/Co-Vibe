@@ -9,6 +9,7 @@ import type {
 import { canonicalWorkspaceId, isValidUuid, ProjectMemberRoleSchema } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import { assertQueryAvailable, ServiceUnavailableError } from './serviceErrors.js';
+import { requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -178,15 +179,6 @@ function mapProject(row: any): Project {
   };
 }
 
-function isTableMissingError(err: any): boolean {
-  if (!err) return false;
-  return (
-    err.code === 'PGRST205' ||
-    (typeof err.message === 'string' &&
-      (err.message.includes('PGRST205') || err.message.includes('Could not find the table')))
-  );
-}
-
 function mapMember(row: any): ProjectMember {
   return {
     id: row.id,
@@ -216,7 +208,15 @@ function mapWorkspace(row: any): Workspace {
 export class SupabaseProjectService implements IProjectService {
   private fallback: InMemoryProjectService = inMemoryProjectService;
 
-  constructor(private client: SupabaseClient) {}
+  constructor(
+    private client: SupabaseClient,
+    private env?: Env['Bindings']
+  ) {}
+
+  /** Memory may replace a missing table in development and tests only. */
+  private tableMissing(err: unknown): boolean {
+    return useMemoryForMissingTable(err, this.env);
+  }
 
   /** With tables missing, the in-memory store can only answer for workspaces it holds. */
   private async fallbackMembership(workspaceId: string, authUserId: string) {
@@ -238,7 +238,7 @@ export class SupabaseProjectService implements IProjectService {
       .eq('auth_user_id', authUserId)
       .maybeSingle();
 
-    if (isTableMissingError(findErr)) {
+    if (this.tableMissing(findErr)) {
       return this.fallback.getOrCreateUser(authUserId, email);
     }
     assertQueryAvailable('find user', findErr);
@@ -263,7 +263,7 @@ export class SupabaseProjectService implements IProjectService {
       .single();
 
     if (error || !created) {
-      if (isTableMissingError(error)) {
+      if (this.tableMissing(error)) {
         return this.fallback.getOrCreateUser(authUserId, email);
       }
       // Handle race condition: check if inserted concurrently
@@ -307,7 +307,7 @@ export class SupabaseProjectService implements IProjectService {
       .select('*')
       .single();
 
-    if (isTableMissingError(pErr)) {
+    if (this.tableMissing(pErr)) {
       return this.fallback.createProject(authUserId, email, input);
     }
 
@@ -329,7 +329,7 @@ export class SupabaseProjectService implements IProjectService {
       .select('*')
       .single();
 
-    if (isTableMissingError(mErr)) {
+    if (this.tableMissing(mErr)) {
       return this.fallback.createProject(authUserId, email, input);
     }
 
@@ -355,7 +355,7 @@ export class SupabaseProjectService implements IProjectService {
         .select('*')
         .single();
 
-      if (isTableMissingError(rErr)) {
+      if (this.tableMissing(rErr)) {
         // Fallback if repositories table is not migrated yet
         project.repository = {
           id: generateUUID(),
@@ -399,7 +399,7 @@ export class SupabaseProjectService implements IProjectService {
       .eq('id', projectId)
       .maybeSingle();
 
-    if (isTableMissingError(pErr)) {
+    if (this.tableMissing(pErr)) {
       return this.fallback.getProject(projectId, authUserId);
     }
     assertQueryAvailable('read project', pErr);
@@ -444,7 +444,7 @@ export class SupabaseProjectService implements IProjectService {
       .eq('auth_user_id', authUserId)
       .maybeSingle();
 
-    if (isTableMissingError(uErr)) {
+    if (this.tableMissing(uErr)) {
       return this.fallback.listUserProjects(authUserId, email);
     }
     assertQueryAvailable('find user', uErr);
@@ -470,7 +470,7 @@ export class SupabaseProjectService implements IProjectService {
       )
       .eq('user_id', userId);
 
-    if (isTableMissingError(mErr)) {
+    if (this.tableMissing(mErr)) {
       return this.fallback.listUserProjects(authUserId, email);
     }
     assertQueryAvailable('list projects', mErr);
@@ -517,7 +517,7 @@ export class SupabaseProjectService implements IProjectService {
       .eq('id', projectId)
       .maybeSingle();
 
-    if (isTableMissingError(pErr)) {
+    if (this.tableMissing(pErr)) {
       return this.fallback.createWorkspace(projectId, authUserId, input);
     }
     assertQueryAvailable('read project', pErr);
@@ -568,7 +568,7 @@ export class SupabaseProjectService implements IProjectService {
       .select('*')
       .single();
 
-    if (isTableMissingError(wsErr)) {
+    if (this.tableMissing(wsErr)) {
       return this.fallback.createWorkspace(projectId, authUserId, input);
     }
 
@@ -593,7 +593,7 @@ export class SupabaseProjectService implements IProjectService {
       .eq('id', projectId)
       .maybeSingle();
 
-    if (isTableMissingError(pErr)) {
+    if (this.tableMissing(pErr)) {
       return this.fallback.listWorkspaces(projectId, authUserId);
     }
     assertQueryAvailable('read project', pErr);
@@ -630,7 +630,7 @@ export class SupabaseProjectService implements IProjectService {
       .select('*')
       .eq('project_id', projectId);
 
-    if (isTableMissingError(wsErr)) {
+    if (this.tableMissing(wsErr)) {
       return this.fallback.listWorkspaces(projectId, authUserId);
     }
 
@@ -655,7 +655,7 @@ export class SupabaseProjectService implements IProjectService {
       .eq('id', workspaceId)
       .maybeSingle();
 
-    if (isTableMissingError(wsErr)) {
+    if (this.tableMissing(wsErr)) {
       return this.fallbackMembership(workspaceId, authUserId);
     }
 
@@ -671,7 +671,7 @@ export class SupabaseProjectService implements IProjectService {
       .eq('auth_user_id', authUserId)
       .maybeSingle();
 
-    if (isTableMissingError(uErr)) {
+    if (this.tableMissing(uErr)) {
       return this.fallbackMembership(workspaceId, authUserId);
     }
 
@@ -688,7 +688,7 @@ export class SupabaseProjectService implements IProjectService {
       .eq('user_id', userRow.id)
       .maybeSingle();
 
-    if (isTableMissingError(mErr)) {
+    if (this.tableMissing(mErr)) {
       return this.fallbackMembership(workspaceId, authUserId);
     }
 
@@ -725,7 +725,7 @@ export class SupabaseProjectService implements IProjectService {
     if (signal) query = query.abortSignal(signal);
     const { data, error } = await query;
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       for (const userId of authUserIds) {
         const member = await this.fallbackMembership(workspaceId, userId);
         if (member.status === 'ok') roles.set(userId, member.role);
@@ -758,7 +758,7 @@ export class SupabaseProjectService implements IProjectService {
       .update({ active_branch: branchName, updated_at: new Date().toISOString() })
       .eq('id', workspaceId);
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       await this.fallback.updateWorkspaceBranch(workspaceId, branchName);
     }
   }
@@ -785,7 +785,7 @@ export class SupabaseProjectService implements IProjectService {
       .select('*')
       .single();
 
-    if (isTableMissingError(mErr)) {
+    if (this.tableMissing(mErr)) {
       return this.fallback.addMember(projectId, authUserId, email, role);
     }
 
@@ -807,7 +807,7 @@ export class SupabaseProjectService implements IProjectService {
       .eq('join_code', joinCode)
       .maybeSingle();
 
-    if (isTableMissingError(pErr)) {
+    if (this.tableMissing(pErr)) {
       return this.fallback.joinProjectByCode(joinCode, authUserId, email);
     }
     assertQueryAvailable('find project by join code', pErr);
@@ -845,7 +845,7 @@ export class SupabaseProjectService implements IProjectService {
       .select('*')
       .single();
 
-    if (isTableMissingError(mErr)) {
+    if (this.tableMissing(mErr)) {
       return this.fallback.joinProjectByCode(joinCode, authUserId, email);
     }
 
@@ -1255,8 +1255,9 @@ export function getProjectService(env?: Env['Bindings']): IProjectService {
       });
       cachedKey = keyPair;
     }
-    return new SupabaseProjectService(cachedClient);
+    return new SupabaseProjectService(cachedClient, env);
   }
 
+  requireMemoryAllowed(env);
   return inMemoryProjectService;
 }

@@ -91,14 +91,15 @@ changesetRoutes.post('/:id/accept', async (c) => {
   if (authz.errorResponse) return authz.errorResponse;
 
   const { changeSet, historyService } = authz;
+  const userId = c.get('authUser').sub;
 
-  if (runtimeBridge.hasConnection(changeSet.workspaceId)) {
+  if (runtimeBridge.hasConnection(changeSet.workspaceId, userId)) {
     try {
       const rpcResult = await sendRuntimeRpc<{
         status?: string;
         filePath?: string;
         message?: string;
-      }>(changeSet.workspaceId, 'changeset.accept', {
+      }>(changeSet.workspaceId, userId, 'changeset.accept', {
         changeSetId: id,
         acceptedHunks: parsed.data.acceptedHunks,
         expectedBaseRevision: parsed.data.expectedBaseRevision,
@@ -172,10 +173,11 @@ changesetRoutes.post('/:id/reject', async (c) => {
   if (authz.errorResponse) return authz.errorResponse;
 
   const { changeSet, historyService } = authz;
+  const userId = c.get('authUser').sub;
 
-  if (runtimeBridge.hasConnection(changeSet.workspaceId)) {
+  if (runtimeBridge.hasConnection(changeSet.workspaceId, userId)) {
     try {
-      await sendRuntimeRpc(changeSet.workspaceId, 'changeset.reject', {
+      await sendRuntimeRpc(changeSet.workspaceId, userId, 'changeset.reject', {
         changeSetId: id,
       });
     } catch (err) {

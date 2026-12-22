@@ -29,6 +29,7 @@ Do not restart or redesign these completed areas. Fix regressions only when supp
 The final recommendation in `docs/release-readiness-task13.md` is **NO-GO**.
 
 ### Verified integrations
+
 - Hosted Supabase authentication: passed.
 - BUG-024 cache isolation: passed; zero cross-account exposures in the reported hosted test.
 - Two-account Yjs collaboration: passed for the tested scenarios.
@@ -40,6 +41,7 @@ The final recommendation in `docs/release-readiness-task13.md` is **NO-GO**.
 - All three previously skipped Docker integration tests: passed in the isolated Docker suite.
 
 ### Failed or unresolved release gates
+
 1. **BUG-026 — Active collaboration authorization revocation.** An already-connected editor WebSocket retains write permission after the account is downgraded to viewer. This requires an approved membership-revocation architecture. A frontend role change or reconnect-only workaround is not sufficient.
 2. **TASK-061 — Worker runtime bridge.** Cross-request RPC through the Worker runtime bridge returns HTTP 503.
 3. **TASK-062 — Changeset synchronization.** Direct runtime review decisions are not durably synchronized across clients.
@@ -47,6 +49,7 @@ The final recommendation in `docs/release-readiness-task13.md` is **NO-GO**.
 5. **Dedicated deployed staging configuration.** Staging is unavailable, so final deployed staging verification cannot be completed.
 
 ### Task 13 regression results
+
 - Workspace test suite: 594 passed, 2 skipped.
 - Isolated Docker suite: 17 passed, including all three previously skipped cases.
 - Browser and room acceptance: 12 passed, 2 failed, 1 skipped.
@@ -59,11 +62,13 @@ Do not describe the browser suite as fully passing: two tests failed and one was
 Treat these as separate, reviewable work items. First reconcile this list with the current backlog and release report.
 
 ### Workstream A — BUG-026: active collaboration permission revocation
+
 **Priority: security-critical; architecture proposal first.**
 
 Required outcome: when a member is downgraded from editor to viewer or removed, an already-open WebSocket/Yjs session must stop accepting unauthorized writes within a clearly defined revocation window. The authoritative server-side membership/authorization state must govern writes. The solution must work across multiple workers/rooms/instances, not only within one process.
 
 Investigate:
+
 - Where membership/role is read and cached during WebSocket connection establishment.
 - Where Yjs updates are accepted, validated and persisted/broadcast.
 - How membership changes are committed and how revocation reaches existing live connections.
@@ -74,6 +79,7 @@ Investigate:
 Before implementation, propose an architecture decision with trust boundaries, revocation propagation, consistency guarantees, failure behavior, race analysis, rollback strategy and tests. Do not implement until the design is reviewed.
 
 Acceptance tests must include:
+
 - Editor A and another member collaborate in the same room.
 - Downgrade A to viewer while A's original socket remains open.
 - A's next Yjs write is rejected by the authoritative server; it must not reach other members or durable document state.
@@ -87,6 +93,7 @@ Acceptance tests must include:
 The already-fixed runtime permission-revocation path is a separate capability. Do not regress it or claim it solves BUG-026.
 
 ### Workstream B — Zod security advisory
+
 **Priority: high-severity dependency remediation; can be a small isolated change.**
 
 - Identify exact installed Zod versions and dependency paths from the lockfile.
@@ -118,6 +125,7 @@ The already-fixed runtime permission-revocation path is a separate capability. D
 ### Workstream E — dedicated staging environment
 
 Create/verify a dedicated staging configuration before final release sign-off:
+
 - Separate hosted project/resources from production.
 - Dedicated disposable test users and projects.
 - Correct auth redirect allowlist, Worker deployment/configuration, runtime endpoints and callback URLs.

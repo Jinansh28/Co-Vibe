@@ -83,7 +83,7 @@ The remaining high production advisory is [GHSA-mrhx-c7xc-m3w5](https://github.c
 
 ## 7. Reproduce the release checks
 
-The opt-in `tests/e2e/hosted-release.spec.ts` expects `COVIBE_HOSTED_RELEASE=1`, `TASK13_SUPABASE_URL`, `TASK13_SUPABASE_SERVICE_ROLE_KEY`, `TASK13_SUPABASE_ANON_KEY`, `TASK13_API_URL`, `TASK13_GEMINI_API_KEY`, `TASK13_GEMINI_MODEL` and `E2E_BASE_URL` scoped to an authorized development or staging environment. The test creates disposable identities and projects and checks cleanup. `COVIBE_LIVE_TERMINAL=1` and `COVIBE_LIVE_AGENT=1` enable the real local Docker and deterministic-model browser regression cases. The legacy staged lifecycle requires two explicitly distinct dedicated account credentials and skips when they are absent.
+**Superseded by section 10.** During Task 13, the opt-in `tests/e2e/hosted-release.spec.ts` expected `COVIBE_HOSTED_RELEASE=1`, `TASK13_SUPABASE_URL`, `TASK13_SUPABASE_SERVICE_ROLE_KEY`, `TASK13_SUPABASE_ANON_KEY`, `TASK13_API_URL`, `TASK13_GEMINI_API_KEY`, `TASK13_GEMINI_MODEL` and `E2E_BASE_URL` scoped to an authorized development or staging environment. The test creates disposable identities and projects and checks cleanup. `COVIBE_LIVE_TERMINAL=1` and `COVIBE_LIVE_AGENT=1` enable the real local Docker and deterministic-model browser regression cases. The legacy staged lifecycle requires two explicitly distinct dedicated account credentials and skips when they are absent.
 
 On Windows, this run selected `DOCKER_HOST=npipe:////./pipe/dockerDesktopLinuxEngine` and `SANDBOX_DOCKER_IMAGE=co-vibe-sandbox:latest` for actual Docker verification.
 
@@ -94,3 +94,9 @@ BUG-027 (outages reported as denials) and BUG-028 (workspace ID spelling) are fi
 ## 9. Addendum — TASK-064, 2026-12-23
 
 BUG-026 is implemented. The unchanged hosted regression passes against the hosted development Supabase project with a local Worker. Against a local stand-in it also passes, and fails on the previous commit. No deployed Worker has been tested, and authorization overhead has not been measured in staging. BUG-026 therefore remains a blocker and the recommendation remains **NO-GO**.
+
+## 10. Addendum — TASK-065, 2026-12-23
+
+The repository can now describe, check and deploy an isolated staging environment, but none exists. No blocker in section 6 is closed.
+
+Hosted tests no longer read `TASK13_*` names. They start only with `pnpm staging:test` and use only the project in `config/staging.manifest.json`, so they can no longer run against the development project. The recommendation remains **NO-GO**.

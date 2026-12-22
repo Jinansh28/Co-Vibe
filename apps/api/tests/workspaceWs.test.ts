@@ -50,13 +50,13 @@ describe('Workspace WebSocket Route Auth & RBAC (/api/v1/workspaces/:id/room)', 
     expect(res.status).toBe(401);
   });
 
-  it('fails closed (500) in production when no Supabase introspection or JWT secret is configured', async () => {
+  it('fails closed (503) in production when neither Supabase nor a JWT secret is configured', async () => {
     const res = await app.request(
       `/api/v1/workspaces/${workspaceId}/room?token=${memberToken}`,
       {},
       { ENVIRONMENT: 'production' } as any
     );
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
   });
 
   it('returns 400 for invalid workspace UUID', async () => {

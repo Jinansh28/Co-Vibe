@@ -21,7 +21,7 @@
 
 ```text
 Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-063 (Outage classification, workspace identity and room persistence visibility) — implemented, awaiting review
+Current Task:       TASK-065 (Isolated staging, "Task 15") — repository changes implemented, awaiting review
 Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verification)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -45,7 +45,7 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
 Next Task:          TASK-061 live Worker RPC, then TASK-062 durable outcomes, approval and cancellation, then the remaining TASK-059 staged release checks. The Zod remediation and staging prerequisites can proceed in parallel.
-Blocked Tasks:      - `pnpm db:migrate` (`DATABASE_URL`/`POSTGRES_URL` unset), Cloudflare Worker/Pages deploy (`wrangler whoami` unauthenticated), `pnpm verify:staging` (`STAGING_API_URL`/`STAGING_*`/`RUNTIME_URL` unset), and live Playwright E2E (`E2E_BASE_URL`/`E2E_USER_EMAIL`/`E2E_USER_PASSWORD` unset).
+Blocked Tasks:      - Staging deployment, migrations and hosted tests: the staging accounts do not exist, so `config/staging.manifest.json` is incomplete and every `staging:*` command stops. Production deployment is refused.
                     - TASK-061 live RPC for Git and change sets uses a WebSocket opened by a separate Worker request. Local Wrangler reproduced the cross-request I/O restriction and a 503.
 Known Risks:        - Long-lived 24h DO memory soak (`SOAK_DURATION_MS=86400000`) remains to be executed on staging Worker environment (local 60s soak `60159ms`/`894` cycles/`45849` persistedBytes/`70.88MB` peakHeapDelta and simulated-network CRDT bench `CRDT_NETWORK_DELAY_MS=50 CRDT_JITTER_MS=20` `p95=195.3ms` pass).
                     - Live Playwright E2E browser run (`COL-01`–`COL-03`, `CS-01`, `BUG-021`) and `AUTH-03` live verification require target staging/dev services and user credentials before production release.
@@ -2715,6 +2715,15 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Done:** `roomAuthorization.ts` (queue and membership checks), `WorkspaceRoom.ts` (enforcement), `workspaceWs.ts` (verified identity headers), `projectService.ts` (`getWorkspaceRoles`). The web client reads its role again after close code 4403. No migration or UI redesign.
 - **Validation:** 665 tests in 92 files, two-Worker acceptance, the browser presence spec, typecheck, lint and build passed. Results and measurements are in [testing.md](testing.md).
 - **Not done:** p95 overhead below 300 ms in dedicated staging, and acceptance on a deployed Worker. BUG-026 stays open until both pass.
+
+### TASK-065 — Isolated staging environment (Priority P0)
+
+- **Status:** REPOSITORY CHANGES IMPLEMENTED, AWAITING REVIEW (2026-12-23). No cloud resource exists.
+- **Depends on:** TASK-064. Known as "Task 15". The design is in [docs/staging](staging/architecture.md).
+- **Done:** CI fix, staging manifest and target checks, Worker self-check, runtime ownership per user, migration runner and 010, staging commands, and the manual staging workflow. Tracks BUG-031 to BUG-035.
+- **Validation:** see [testing.md](testing.md#task-065-verification--2026-12-23).
+- **Not done:** the p95 load test, the leftover-account command, and everything that needs real staging accounts.
+- **Next, each with its own approval:** create the accounts, fill in the manifest, migrate, deploy, run hosted tests, measure p95.
 
 ### Engineering audit follow-up — 2026-12-16
 

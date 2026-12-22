@@ -79,6 +79,7 @@ runtimeWsRoutes.get('/', async (c) => {
     const cleanup = runtimeBridge.registerConnection({
       runtimeId: payload.sub,
       workspaceId: payload.workspaceId,
+      userId: payload.userId,
       expiresAt: payload.exp * 1000,
       socket: server,
     });

@@ -1,4 +1,13 @@
-import { pathToFileURL } from 'node:url';
+import {
+  isEntrypoint,
+  redact,
+  refuseOverride,
+  requireVar,
+  runCommand,
+  selectEnvironment,
+} from './lib/guard.ts';
+import { loadManifest } from './lib/manifest.ts';
+import { checkWorkerHealth } from './staging/tests.ts';
 
 export interface StagingVerificationConfig {
   stagingApiUrl?: string;
@@ -272,41 +281,33 @@ export async function runStagingVerification(
   return results;
 }
 
+/** Every setting is required, and a skipped check fails. The addresses come from the manifest. */
 async function main() {
-  const results = await runStagingVerification(
-    {
-      stagingApiUrl: process.env.STAGING_API_URL,
-      stagingToken: process.env.STAGING_TOKEN,
-      stagingNonMemberToken: process.env.STAGING_NON_MEMBER_TOKEN,
-      stagingProjectId: process.env.STAGING_PROJECT_ID,
-      stagingWorkspaceId: process.env.STAGING_WORKSPACE_ID,
-      runtimeUrl: process.env.RUNTIME_URL,
-    },
-    {
-      displayPairingCode: process.stdout.isTTY
-        ? (code) =>
-            process.stdout.write(`Enter ${code} in the runtime terminal to approve RT-01.\n`)
-        : undefined,
-    }
-  );
+  selectEnvironment(process.argv.slice(2), ['staging']);
+  const manifest = loadManifest();
+  const env = process.env;
+  refuseOverride(env, 'STAGING_API_URL', manifest.cloudflare.workerUrl);
+  refuseOverride(env, 'RUNTIME_URL', manifest.runtime.endpoint);
+  const config = {
+    stagingApiUrl: manifest.cloudflare.workerUrl,
+    stagingToken: requireVar(env, 'STAGING_TOKEN'),
+    stagingNonMemberToken: requireVar(env, 'STAGING_NON_MEMBER_TOKEN'),
+    stagingProjectId: requireVar(env, 'STAGING_PROJECT_ID'),
+    stagingWorkspaceId: requireVar(env, 'STAGING_WORKSPACE_ID'),
+    runtimeUrl: manifest.runtime.endpoint,
+  };
+  await checkWorkerHealth(manifest, null);
+  const results = await runStagingVerification(config, {
+    displayPairingCode: process.stdout.isTTY
+      ? (code) => process.stdout.write(`Enter ${code} in the runtime terminal to approve RT-01.\n`)
+      : undefined,
+  });
 
   for (const r of results) {
-    console.log(`[${r.status.toUpperCase()}] ${r.id}: ${r.detail}`);
+    const detail = redact(r.detail, [config.stagingToken, config.stagingNonMemberToken]);
+    console.log(`[${r.status.toUpperCase()}] ${r.id}: ${detail}`);
   }
-
-  if (results.some((r) => r.status === 'failed')) {
-    process.exit(1);
-  }
+  if (results.some((r) => r.status !== 'passed')) process.exitCode = 1;
 }
 
-const isEntrypoint =
-  typeof process !== 'undefined' &&
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
-
-if (isEntrypoint) {
-  main().catch((err) => {
-    console.error(err instanceof Error ? err.message : String(err));
-    process.exit(1);
-  });
-}
+if (isEntrypoint(import.meta.url)) await runCommand(main);

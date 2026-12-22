@@ -730,7 +730,8 @@ tests/fixtures/
 | **Collaboration Tests** | Vitest + Miniflare DO simulation      | Runs in CI headless mode         | Automated smoke test against staging DO |
 | **Security Tests**      | Vitest security test suite            | Runs on every PR push            | Nightly vulnerability scanner           |
 | **Agent Loop Tests**    | Vitest + FakeAIProvider               | Runs on every PR push            | Evaluation suite with live Ollama model |
-| **E2E Tests**           | `pnpm test:e2e` (Headless Playwright) | Runs on `main` branch merge      | Pre-release staging execution           |
+| **E2E Tests**           | `pnpm test:e2e` (Headless Playwright) | Type check only                  | `pnpm staging:test`, started by hand    |
+| **Migrations**          | `pnpm db:rehearse` (needs Docker)     | Runs on every PR push            | `pnpm staging:db:plan`                  |
 
 ---
 
@@ -860,3 +861,17 @@ Delivery latency, from an edit to its arrival at each other client, with about f
 With 20 people the test machine was saturated. The old room reached a p95 of 5378.5 ms and the new room 1036.5 ms at 50 ms added delay, so that load needs staging.
 
 When two `wrangler dev` processes share a Durable Object, give each run its own `WRANGLER_REGISTRY_PATH`. Entries left by a killed process made cross-process joins fail with "Network connection lost".
+
+## TASK-065 verification — 2026-12-23
+
+All results are local with synthetic values. None is hosted or staging evidence.
+
+- **Full suite:** all 97 test files passed with no global Git identity, using the same command as CI: 771 tests passed and 3 live Docker tests skipped. Coverage was 87.56% lines and statements, 82.16% branches and 86.38% functions.
+- **Guards:** `scripts/staging.test.ts` covers a wrong project reference, account, Worker name, database and build, missing settings, refused production, and hosted tests against an unidentified project. It also checks the output filter and both workflows.
+- **Hosted tests refuse to start:** with only the old opt-in flag set, all four stopped before any request.
+- **Staging web build:** built with a synthetic manifest beside the real `.env.local`. The result held the staging addresses, and neither the development address nor its key.
+- **Real Worker code:** in `wrangler dev`, missing settings returned 503 on every route tried. An unreachable database was reported as `degraded`, including for simultaneous requests.
+- Lint, the build and every typecheck passed, including the scripts and browser tests.
+- `collaboration-presence.spec.ts` and `project-cache-isolation.spec.ts` passed in Chromium against the production build.
+- **Migration rehearsal:** `pnpm db:rehearse` passed on a throwaway PostgreSQL 17 container. All ten migrations applied on plain PostgreSQL and under Supabase-like limits, a second run changed nothing, and the public role was refused. Its first run stopped before any migration because of a mistake in the script, now fixed.
+- **Not run:** the staging workflow, every hosted test, and the other browser suites.
