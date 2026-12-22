@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { isDevOrTestEnvironment, type Env } from '../middleware/auth.js';
 import { getProjectService } from './projectService.js';
+import { requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
 
 export const DEV_GITHUB_ENCRYPTION_FALLBACK = 'dev-github-token-encryption-key-change-in-prod';
 
@@ -14,15 +15,6 @@ export interface GithubConnectionStatus {
   connected: boolean;
   githubUsername?: string;
   scope?: string;
-}
-
-function isTableMissingError(err: any): boolean {
-  if (!err) return false;
-  return (
-    err.code === 'PGRST205' ||
-    (typeof err.message === 'string' &&
-      (err.message.includes('PGRST205') || err.message.includes('Could not find the table')))
-  );
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -216,6 +208,11 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
     private env?: Env['Bindings']
   ) {}
 
+  /** Memory may replace a missing table in development and tests only. */
+  private tableMissing(err: unknown): boolean {
+    return useMemoryForMissingTable(err, this.env);
+  }
+
   public reset(): void {
     this.fallback.reset();
   }
@@ -246,7 +243,7 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
       { onConflict: 'user_id' }
     );
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       return this.fallback.saveToken(authUserId, email, input, effectiveEnv);
     }
     if (error) {
@@ -267,7 +264,7 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
       .eq('auth_user_id', authUserId)
       .maybeSingle();
 
-    if (isTableMissingError(uErr)) {
+    if (this.tableMissing(uErr)) {
       return this.fallback.getStatus(authUserId);
     }
     if (!userRow) {
@@ -280,7 +277,7 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
       .eq('user_id', userRow.id)
       .maybeSingle();
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       return this.fallback.getStatus(authUserId);
     }
     if (error || !data) {
@@ -305,7 +302,7 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
       .eq('auth_user_id', authUserId)
       .maybeSingle();
 
-    if (isTableMissingError(uErr)) {
+    if (this.tableMissing(uErr)) {
       return this.fallback.getDecryptedToken(authUserId, effectiveEnv);
     }
     if (!userRow) {
@@ -318,7 +315,7 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
       .eq('user_id', userRow.id)
       .maybeSingle();
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       return this.fallback.getDecryptedToken(authUserId, effectiveEnv);
     }
     if (error || !data) {
@@ -343,7 +340,7 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
       .eq('auth_user_id', authUserId)
       .maybeSingle();
 
-    if (isTableMissingError(uErr)) {
+    if (this.tableMissing(uErr)) {
       return this.fallback.deleteToken(authUserId);
     }
     if (!userRow) {
@@ -355,7 +352,7 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
       .delete()
       .eq('user_id', userRow.id);
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       return this.fallback.deleteToken(authUserId);
     }
   }
@@ -385,5 +382,6 @@ export function getGithubTokenService(env?: Env['Bindings']): IGithubTokenServic
     return new SupabaseGithubTokenService(cachedClient, env);
   }
 
+  requireMemoryAllowed(env);
   return inMemoryGithubTokenService;
 }

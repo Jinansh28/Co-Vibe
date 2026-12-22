@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "environment": "staging",
+  "supabase": {
+    "projectRef": null,
+    "url": null,
+    "region": "ap-south-1",
+    "poolerHost": null
+  },
+  "cloudflare": {
+    "accountId": null,
+    "workerName": "co-vibe-api-staging",
+    "workerUrl": null,
+    "pagesProject": "co-vibe-web-staging",
+    "pagesBranch": "main",
+    "durableObjects": [
+      { "binding": "WORKSPACE_ROOM", "class": "WorkspaceRoom", "storage": "sqlite" }
+    ],
+    "migrationTags": ["staging-v1"]
+  },
+  "web": {
+    "origin": null,
+    "allowedOrigins": []
+  },
+  "runtime": { "endpoint": "http://127.0.0.1:7891" },
+  "testIdentities": { "prefix": "covibe-staging-", "domain": "example.invalid" }
+}

@@ -1,0 +1,32 @@
+# Staging only. This file is complete on its own and inherits nothing from wrangler.toml.
+# Deploy with `pnpm staging:worker:deploy`, which compares every value here with
+# config/staging.manifest.json. NOT_CREATED marks values that do not exist yet.
+name = "co-vibe-api-staging"
+main = "src/index.ts"
+account_id = "NOT_CREATED"
+compatibility_date = "2024-11-06"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = true
+
+[secrets]
+required = ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_JWT_SECRET", "RUNTIME_JWT_SECRET"]
+
+[vars]
+ENVIRONMENT = "staging"
+SUPABASE_URL = "NOT_CREATED"
+EXPECTED_SUPABASE_REF = "NOT_CREATED"
+ALLOWED_ORIGINS = "NOT_CREATED"
+FRONTEND_URL = "NOT_CREATED"
+
+[[durable_objects.bindings]]
+name = "WORKSPACE_ROOM"
+class_name = "WorkspaceRoom"
+
+# SQLite storage from the first deployment. The storage type of a class can never be changed.
+[[migrations]]
+tag = "staging-v1"
+new_sqlite_classes = ["WorkspaceRoom"]

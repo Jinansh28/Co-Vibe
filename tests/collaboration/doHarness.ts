@@ -3,7 +3,8 @@ import * as syncProtocol from 'y-protocols/sync.js';
 import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
 import { WorkspaceRoom } from '../../apps/api/src/durable-objects/WorkspaceRoom.js';
-import { WORKSPACE_ROLE_HEADER } from '../../apps/api/src/routes/workspaceWs.js';
+import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../../apps/api/src/routes/workspaceWs.js';
+import { inMemoryProjectService } from '../../apps/api/src/services/projectService.js';
 
 export interface HarnessSocket {
   readyState: number;
@@ -18,6 +19,8 @@ export interface RoomHarnessOptions {
   networkDelayMs?: number;
   /** Optional jitter in milliseconds added to one-way latency (default: 0). */
   jitterMs?: number;
+  /** Simulated database round trip for each membership query in milliseconds (default: 0). */
+  authorizationDelayMs?: number;
 }
 
 export interface SimulatedClient {
@@ -40,10 +43,39 @@ export class WorkspaceRoomHarness {
   private readonly OriginalResponse = globalThis.Response;
   private readonly originalWebSocketPair = (globalThis as Record<string, unknown>).WebSocketPair;
 
+  private readonly authorizationDelayMs: number;
+  private workspaceId?: Promise<string>;
+  private connecting: Promise<unknown> = Promise.resolve();
+  /** Membership queries the room has made. */
+  public membershipQueries = 0;
+
   constructor(options: RoomHarnessOptions = {}) {
+    this.authorizationDelayMs = options.authorizationDelayMs ?? 0;
     this.networkDelayMs = options.networkDelayMs ?? 0;
     this.jitterMs = options.jitterMs ?? 0;
     this.room = this.instantiateRoom();
+  }
+
+  /** Real in-memory membership for one editor account, with an optional query delay. */
+  private async seedWorkspace(): Promise<string> {
+    const { project } = await inMemoryProjectService.createProject('harness', 'harness@test.dev', {
+      name: 'Harness',
+    });
+    const created = await inMemoryProjectService.createWorkspace(project.id, 'harness', {
+      name: 'Harness',
+    });
+    if (created.status !== 'ok') throw new Error('Failed to seed harness workspace');
+    const { id } = created.workspace;
+    const read = inMemoryProjectService.getWorkspaceRoles.bind(inMemoryProjectService);
+    inMemoryProjectService.getWorkspaceRoles = async (workspaceId, users) => {
+      if (workspaceId !== id) return read(workspaceId, users);
+      this.membershipQueries++;
+      const roles = await read(workspaceId, users);
+      if (this.authorizationDelayMs > 0)
+        await new Promise((resolve) => setTimeout(resolve, this.authorizationDelayMs));
+      return roles;
+    };
+    return id;
   }
 
   private instantiateRoom(): WorkspaceRoom {
@@ -57,6 +89,8 @@ export class WorkspaceRoomHarness {
         put: async (key: string, value: unknown) => {
           this.storage.set(key, value);
         },
+        getAlarm: async () => null,
+        setAlarm: async () => {},
       },
       acceptWebSocket: (ws: HarnessSocket) => {
         this.sockets.add(ws);
@@ -93,7 +127,15 @@ export class WorkspaceRoomHarness {
     }
   }
 
-  public async connectClient(clientId: string): Promise<SimulatedClient> {
+  /** Connections share patched globals, so they are opened one at a time. */
+  public connectClient(clientId: string): Promise<SimulatedClient> {
+    const next = this.connecting.then(() => this.openClient(clientId));
+    this.connecting = next.catch(() => {});
+    return next;
+  }
+
+  private async openClient(clientId: string): Promise<SimulatedClient> {
+    const workspaceId = await (this.workspaceId ??= this.seedWorkspace());
     const doc = new Y.Doc();
     let synced = false;
     let resolveSync!: () => void;
@@ -183,7 +225,11 @@ export class WorkspaceRoomHarness {
     try {
       const res = await this.room.fetch(
         new Request('https://api.test/api/v1/workspaces/ws-harness/room', {
-          headers: { Upgrade: 'websocket', [WORKSPACE_ROLE_HEADER]: 'editor' },
+          headers: {
+            Upgrade: 'websocket',
+            [ROOM_USER_HEADER]: 'harness',
+            [ROOM_WORKSPACE_HEADER]: workspaceId,
+          },
         })
       );
       if (res.status !== 101) {

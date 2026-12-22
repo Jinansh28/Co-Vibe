@@ -259,6 +259,31 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
     expect(client.getState()).toBe('closed');
   });
 
+  it.each([
+    [1013, 'authorization is temporarily unavailable', 2],
+    [1008, 'access is revoked', 1],
+  ])('on close %i because %s, opens %i socket(s) in total', async (code, _reason, sockets) => {
+    const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
+      workerUrl: 'ws://localhost:8787/ws/runtime',
+      token: 'token-123',
+      reconnectBackoffMs: [1000],
+      webSocketCtor: MockWebSocket as any,
+    });
+    void client.connect();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(client.getState()).toBe('connected');
+
+    const first = MockWebSocket.instances[0];
+    first.readyState = 3;
+    first.onclose!({ code });
+    await vi.advanceTimersByTimeAsync(1100);
+
+    expect(MockWebSocket.instances).toHaveLength(sockets);
+    expect(client.getState()).toBe(sockets === 2 ? 'connected' : 'closed');
+    client.disconnect();
+  });
+
   it('stops reconnection timers when manually disconnected', async () => {
     const client = new WorkerClient({
       grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },

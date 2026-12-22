@@ -21,7 +21,7 @@
 
 ```text
 Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-061 (Authorization implemented and locally verified; live Worker RPC coordination blocked)
+Current Task:       TASK-065 (Isolated staging, "Task 15") — repository changes implemented, awaiting review
 Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verification)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -44,8 +44,8 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          Resolve the TASK-061 live Worker RPC blocker, then TASK-062 agent approval and durable outcomes, then the remaining TASK-059 staged release checks. Staging prerequisites and targeted dependency remediation can proceed in parallel.
-Blocked Tasks:      - `pnpm db:migrate` (`DATABASE_URL`/`POSTGRES_URL` unset), Cloudflare Worker/Pages deploy (`wrangler whoami` unauthenticated), `pnpm verify:staging` (`STAGING_API_URL`/`STAGING_*`/`RUNTIME_URL` unset), and live Playwright E2E (`E2E_BASE_URL`/`E2E_USER_EMAIL`/`E2E_USER_PASSWORD` unset).
+Next Task:          TASK-061 live Worker RPC, then TASK-062 durable outcomes, approval and cancellation, then the remaining TASK-059 staged release checks. The Zod remediation and staging prerequisites can proceed in parallel.
+Blocked Tasks:      - Staging deployment, migrations and hosted tests: the staging accounts do not exist, so `config/staging.manifest.json` is incomplete and every `staging:*` command stops. Production deployment is refused.
                     - TASK-061 live RPC for Git and change sets uses a WebSocket opened by a separate Worker request. Local Wrangler reproduced the cross-request I/O restriction and a 503.
 Known Risks:        - Long-lived 24h DO memory soak (`SOAK_DURATION_MS=86400000`) remains to be executed on staging Worker environment (local 60s soak `60159ms`/`894` cycles/`45849` persistedBytes/`70.88MB` peakHeapDelta and simulated-network CRDT bench `CRDT_NETWORK_DELAY_MS=50 CRDT_JITTER_MS=20` `p95=195.3ms` pass).
                     - Live Playwright E2E browser run (`COL-01`–`COL-03`, `CS-01`, `BUG-021`) and `AUTH-03` live verification require target staging/dev services and user credentials before production release.
@@ -2691,6 +2691,40 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - Preserve or recover the actual Git apply outcome across a conflicting, repeated, or interrupted acceptance. Align loopback and bridged review with durable history.
 - Verify approved writes, denied actions, timeout cleanup and repeat or interrupted apply before the remaining TASK-059 staging gate.
 
+**Scope expanded on 2026-12-23 after the release-blocker audit.** Each part needs its own acceptance evidence.
+
+1. **Durable changeset replay.** The browser sends decisions straight to the local daemon, whose pending map is in memory, so the database record stays `pending`. `recordProgressEvent` saves JSON diff data instead of an applicable Git patch, `updateChangeSetStatus` ignores write errors, and the Worker reject route records `rejected` even when the runtime is offline. Accept when a proposal can be rebuilt and decided after a daemon restart, each change applies at most once, two clients agree after reload and retry, and a failed status write is reported.
+2. **Base revisions.** `saveChangeSet` always stores `HEAD`. Accept when the actual commit is recorded at proposal time and an apply against a different base is reported as stale or conflicted without changing files.
+3. **Approval before sensitive tools.** The tool registry has no approval input. Accept when a sensitive tool cannot start without an approval bound to the actor, workspace, tool and arguments, and a denied, expired or mismatched approval causes no side effect.
+4. **Real cancellation.** A registry timeout settles the response while the tool keeps running. Accept when cancelling or timing out stops the provider request, tool and process, with no later file, process or Git effect.
+5. **Separate computers.** Each browser talks to its own machine's daemon. Task 13 used one shared daemon, so review by two people on two computers still needs a defined contract and a test.
+
+### TASK-063 — Outage classification, workspace identity and room persistence visibility (Priority P0)
+
+- **Status:** IMPLEMENTED, AWAITING REVIEW (2026-12-23)
+- **Depends on:** None. Precedes BUG-026.
+- Tracks BUG-027, BUG-028 and BUG-029. No database migration, storage-format change, UI redesign or deployment.
+- **Done:** outages return 503 and keep runtime pairings, one canonical workspace ID, and visible room save failures. Root causes and evidence are in [bugs.md](bugs.md).
+- **Validation:** 629 tests in 91 files, typecheck, lint and build passed. Results are in [testing.md](testing.md).
+- **Not done:** BUG-029 stays open because rooms above the hosted value limit still cannot be saved. Choosing a storage format needs approval. Nothing was verified on a deployed Worker.
+
+### TASK-064 — Fresh authorization for open collaboration rooms (Priority P0)
+
+- **Status:** IMPLEMENTED, HOSTED REGRESSION PASSED, APPROVED FOR COMMIT, AWAITING STAGING (2026-12-23)
+- **Depends on:** TASK-063. Tracks BUG-026 ("Task 14"). The approved design is ADR-015 in [architecture.md](architecture.md).
+- **Done:** `roomAuthorization.ts` (queue and membership checks), `WorkspaceRoom.ts` (enforcement), `workspaceWs.ts` (verified identity headers), `projectService.ts` (`getWorkspaceRoles`). The web client reads its role again after close code 4403. No migration or UI redesign.
+- **Validation:** 665 tests in 92 files, two-Worker acceptance, the browser presence spec, typecheck, lint and build passed. Results and measurements are in [testing.md](testing.md).
+- **Not done:** p95 overhead below 300 ms in dedicated staging, and acceptance on a deployed Worker. BUG-026 stays open until both pass.
+
+### TASK-065 — Isolated staging environment (Priority P0)
+
+- **Status:** REPOSITORY CHANGES IMPLEMENTED, AWAITING REVIEW (2026-12-23). No cloud resource exists.
+- **Depends on:** TASK-064. Known as "Task 15". The design is in [docs/staging](staging/architecture.md).
+- **Done:** CI fix, staging manifest and target checks, Worker self-check, runtime ownership per user, migration runner and 010, staging commands, and the manual staging workflow. Tracks BUG-031 to BUG-035.
+- **Validation:** see [testing.md](testing.md#task-065-verification--2026-12-23).
+- **Not done:** the p95 load test, the leftover-account command, and everything that needs real staging accounts.
+- **Next, each with its own approval:** create the accounts, fill in the manifest, migrate, deploy, run hosted tests, measure p95.
+
 ### Engineering audit follow-up — 2026-12-16
 
 - **Active task remains TASK-061.** Choose the approved Worker connection owner and verify Git and change-set RPC across real request boundaries. Preserve the locally verified pairing and viewer controls.
@@ -2813,3 +2847,9 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - Remediated non-owner join-code responses, account-bound runtime authorization and revocation, model secret/path access and unsafe agent command isolation. Prepared RLS provisioning migration 009 and verified it on disposable PostgreSQL. Corrected the observed Ollama tool response format and patched compatible critical/high production dependencies.
 - Final broad validation passed all 87 test files (594 tests passed, two live Docker cases explicitly skipped). The standalone Docker run passed 17 tests, including all three actual live cases. Chromium and the separate room acceptance probe returned 12 passes, two release-blocking failures and one staged-environment skip. Workspace and E2E type checks, lint, formatting and production build passed. Production dependency audit reports zero critical findings and one remaining high advisory.
 - BUG-026 is an open release blocker: a live editor room socket retained write permission after its hosted role changed to viewer. The active-session authorization contract requires an approved architecture decision. TASK-061 remains open. Real cross-request Worker runtime RPC returned HTTP 503 despite a connected runtime. TASK-062 remains open for durable review reconciliation. Zod's high advisory requires a compatible major-version migration. Coordinated staging deployment and acceptance remain release prerequisites.
+
+### Release-blocker audit — 2026-12-23
+
+- Reconciled Task 13 with the source. The two failing browser cases are both in `tests/e2e/hosted-release.spec.ts`: `hosted identities, real Worker room and local runtime pairing` (TASK-061) and `hosted room denies document writes from a connection opened before role downgrade` (BUG-026). The skipped case is the staged lifecycle in `tests/e2e/workspace.spec.ts`.
+- Zod `3.25.76` is the single installed version. The advisory's patched release is `4.6.6`, a major-version migration that must preserve agent tool schemas (BUG-015).
+- New findings are BUG-027, BUG-028 and BUG-029. TASK-062 is expanded above. The release decision remains **NO-GO**.

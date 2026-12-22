@@ -7,9 +7,32 @@ import * as decoding from 'lib0/decoding.js';
 import app from '../../src/index.js';
 import { WorkspaceRoom } from '../../src/durable-objects/WorkspaceRoom.js';
 import { inMemoryProjectService } from '../../src/services/projectService.js';
-import { WORKSPACE_ROLE_HEADER } from '../../src/routes/workspaceWs.js';
+import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../../src/routes/workspaceWs.js';
 
 const SECRET = 'dev-secret-key-change-in-prod';
+
+/** Seeded for every test. Account IDs match the role each account holds. */
+let workspaceId: string;
+const identity = (userId: string) => ({ userId, workspaceId });
+const roomHeaders = (userId: string) => ({
+  Upgrade: 'websocket',
+  [ROOM_USER_HEADER]: userId,
+  [ROOM_WORKSPACE_HEADER]: workspaceId,
+});
+
+beforeEach(async () => {
+  inMemoryProjectService.reset();
+  const { project } = await inMemoryProjectService.createProject('owner', 'owner@co-vibe.dev', {
+    name: 'DO Test Project',
+  });
+  for (const role of ['editor', 'viewer'] as const)
+    await inMemoryProjectService.addMember(project.id, role, `${role}@co-vibe.dev`, role);
+  const created = await inMemoryProjectService.createWorkspace(project.id, 'owner', {
+    name: 'DO Test Workspace',
+  });
+  if (created.status !== 'ok') throw new Error('Failed to seed workspace');
+  workspaceId = created.workspace.id;
+});
 
 interface MockWebSocket {
   readyState: number;
@@ -20,8 +43,8 @@ interface MockWebSocket {
   deserializeAttachment: () => unknown;
 }
 
-function createMockWebSocket(readyState = 1, role?: string): MockWebSocket {
-  let attachment: unknown = role;
+function createMockWebSocket(readyState = 1, userId?: string): MockWebSocket {
+  let attachment: unknown = userId && identity(userId);
   const socket: MockWebSocket = {
     readyState,
     sent: [],
@@ -54,6 +77,8 @@ function createHibernatableMockCtx(initialStorage?: Map<string, unknown>) {
       put: async (key: string, val: unknown) => {
         storageMap.set(key, val);
       },
+      getAlarm: async () => null,
+      setAlarm: async () => {},
     },
     acceptWebSocket: (ws: MockWebSocket) => {
       sockets.add(ws);
@@ -82,34 +107,20 @@ function applySyncPayloadToDoc(doc: Y.Doc, payload: ArrayBuffer): Uint8Array | n
 }
 
 describe('WorkspaceRoom Route (/api/v1/workspaces/:id/room)', () => {
-  let workspaceId: string;
-
-  beforeEach(async () => {
-    inMemoryProjectService.reset();
-    const { project } = await inMemoryProjectService.createProject('user1', 'user1@co-vibe.dev', {
-      name: 'DO Test Project',
-    });
-    const wsRes = await inMemoryProjectService.createWorkspace(project.id, 'user1', {
-      name: 'DO Test Workspace',
-    });
-    if (wsRes.status !== 'ok') throw new Error('Failed to seed workspace');
-    workspaceId = wsRes.workspace.id;
-  });
-
   it('returns 401 when no token is provided', async () => {
     const res = await app.request(`/api/v1/workspaces/${workspaceId}/room`);
     expect(res.status).toBe(401);
   });
 
   it('returns 426 when Upgrade header is missing (token provided via query param)', async () => {
-    const token = await sign({ sub: 'user1' }, SECRET, 'HS256');
+    const token = await sign({ sub: 'owner' }, SECRET, 'HS256');
     const res = await app.request(`/api/v1/workspaces/${workspaceId}/room?token=${token}`);
     expect(res.status).toBe(426);
     expect(await res.text()).toBe('Expected Upgrade: websocket');
   });
 
   it('returns 500 when Durable Object is not bound (token provided via query param)', async () => {
-    const token = await sign({ sub: 'user1' }, SECRET, 'HS256');
+    const token = await sign({ sub: 'owner' }, SECRET, 'HS256');
     const res = await app.request(`/api/v1/workspaces/${workspaceId}/room?token=${token}`, {
       headers: {
         Upgrade: 'websocket',
@@ -182,8 +193,8 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
   it('broadcasts updates across hibernated WebSockets after DO wake without in-memory session state', async () => {
     const storageMap = new Map<string, unknown>();
     const ws1 = createMockWebSocket(1, 'editor');
-    const ws2 = createMockWebSocket(1);
-    const closedWs = createMockWebSocket(3);
+    const ws2 = createMockWebSocket(1, 'viewer');
+    const closedWs = createMockWebSocket(3, 'viewer');
     const sockets = new Set<MockWebSocket>([ws1, ws2, closedWs]);
 
     // Simulate a freshly re-instantiated DO waking from hibernation with sockets still attached via getWebSockets()
@@ -242,7 +253,7 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
     const room1 = new WorkspaceRoom(ctx as unknown as DurableObjectState, {});
     const res1 = await room1.fetch(
       new Request('https://api.test/room', {
-        headers: { Upgrade: 'websocket', [WORKSPACE_ROLE_HEADER]: 'editor' },
+        headers: roomHeaders('editor'),
       })
     );
     expect(res1.status).toBe(101);
@@ -271,7 +282,7 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
 
     await room2.fetch(
       new Request('https://api.test/room', {
-        headers: { Upgrade: 'websocket', [WORKSPACE_ROLE_HEADER]: 'viewer' },
+        headers: roomHeaders('viewer'),
       })
     );
     const serverWs2 = currentPair[1];
@@ -311,9 +322,7 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
     const connect = (room: WorkspaceRoom, role?: string) =>
       room.fetch(
         new Request('https://api.test/room', {
-          headers: role
-            ? { Upgrade: 'websocket', [WORKSPACE_ROLE_HEADER]: role }
-            : { Upgrade: 'websocket' },
+          headers: role ? roomHeaders(role) : { Upgrade: 'websocket' },
         })
       );
     const initialRoom = new WorkspaceRoom(ctx as unknown as DurableObjectState, {});
@@ -343,16 +352,20 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
     const proposedUpdate = encodeYjsUpdate(proposedDoc, Y.encodeStateAsUpdate(proposedDoc));
     expect(editor.sent).toHaveLength(1);
     await send(viewer, encoding.toUint8Array(syncStep2).slice().buffer);
-    await send(viewer, proposedUpdate);
     await send(createMockWebSocket(), proposedUpdate);
     expect(editor.sent).toHaveLength(1);
-    expect(storageMap.get('docState')).toBe(editorState);
     await send(viewer, new Uint8Array([1, 0]).buffer);
     expect(editor.sent).toHaveLength(2);
+    // An edit from a viewer is dropped and ends the connection (ADR-015).
+    expect(viewer.readyState).toBe(1);
+    await send(viewer, proposedUpdate);
+    expect(viewer.readyState).toBe(3);
+    expect(editor.sent).toHaveLength(2);
+    expect(storageMap.get('docState')).toBe(editorState);
 
     wokenRoom.webSocketClose(viewer as unknown as WebSocket, 1000, 'reconnect', true);
     await connect(wokenRoom, 'viewer');
-    await send(socket, proposedUpdate);
+    await send(socket, encoding.toUint8Array(syncStep2).slice().buffer);
     expect(editor.sent).toHaveLength(2);
     const step1 = encoding.createEncoder();
     encoding.writeVarUint(step1, 0);
@@ -372,6 +385,7 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
         throw new Error('broken socket');
       },
       close: vi.fn(),
+      deserializeAttachment: () => identity('editor'),
     } as unknown as WebSocket;
 
     const senderSocket = createMockWebSocket(1, 'owner');

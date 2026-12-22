@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { resolveBaseURL } from './hostedTarget.js';
 
 export default defineConfig({
   testDir: './',
@@ -12,7 +13,7 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: 'html',
   use: {
-    baseURL: process.env.E2E_BASE_URL || 'http://localhost:5173',
+    baseURL: resolveBaseURL(),
     trace: 'on-first-retry',
   },
   projects: [

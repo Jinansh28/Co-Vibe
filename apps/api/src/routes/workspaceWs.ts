@@ -1,9 +1,13 @@
 import { Hono } from 'hono';
+import { normalizeWorkspaceId } from '@co-vibe/protocol';
 import { resolveJwtSecret, verifyAuthToken, type Env } from '../middleware/auth.js';
 import { getProjectService } from '../services/projectService.js';
+import { ServiceUnavailableError } from '../services/serviceErrors.js';
 
 export const workspaceWsRoutes = new Hono<Env>();
-export const WORKSPACE_ROLE_HEADER = 'X-Co-Vibe-Workspace-Role';
+/** Identity this route verified, for the room. Any value sent by the client is overwritten. */
+export const ROOM_USER_HEADER = 'X-Co-Vibe-User-Id';
+export const ROOM_WORKSPACE_HEADER = 'X-Co-Vibe-Workspace-Id';
 
 // GET /api/v1/workspaces/:id/room
 // This route is intentionally mounted OUTSIDE the authMiddleware chain because
@@ -11,6 +15,7 @@ export const WORKSPACE_ROLE_HEADER = 'X-Co-Vibe-Workspace-Role';
 // access token is passed as the ?token= query parameter and verified inline
 // (via Supabase /auth/v1/user introspection when configured, or fail-closed JWT
 // verification otherwise), followed by workspace/project RBAC verification.
+// The room reads membership again for the join and for every document operation.
 workspaceWsRoutes.get('/:id/room', async (c) => {
   const token = c.req.query('token');
   if (!token) {
@@ -38,6 +43,10 @@ workspaceWsRoutes.get('/:id/room', async (c) => {
       return c.text('Authentication service unavailable', 503);
     }
 
+    if (userRes.status >= 500 || userRes.status === 429) {
+      return c.text('Authentication service unavailable', 503);
+    }
+
     if (!userRes.ok) {
       return c.text('Invalid or expired token', 401);
     }
@@ -61,7 +70,8 @@ workspaceWsRoutes.get('/:id/room', async (c) => {
     try {
       const payload = await verifyAuthToken(token, supabaseUrl, secretResolution.secret);
       authUserId = payload?.sub;
-    } catch {
+    } catch (err) {
+      if (err instanceof ServiceUnavailableError) throw err;
       return c.text('Invalid or expired token', 401);
     }
 
@@ -70,7 +80,7 @@ workspaceWsRoutes.get('/:id/room', async (c) => {
     }
   }
 
-  const id = c.req.param('id');
+  const id = normalizeWorkspaceId(c.req.param('id'));
   const membership = await getProjectService(c.env).checkWorkspaceMembership(id, authUserId);
 
   if (membership.status === 'invalid_id') {
@@ -99,7 +109,8 @@ workspaceWsRoutes.get('/:id/room', async (c) => {
   const stub = DO.get(doId);
 
   const headers = new Headers(c.req.raw.headers);
-  headers.set(WORKSPACE_ROLE_HEADER, membership.role);
+  headers.set(ROOM_USER_HEADER, authUserId);
+  headers.set(ROOM_WORKSPACE_HEADER, membership.workspaceId);
   const roomUrl = new URL(c.req.url);
   roomUrl.search = '';
   return stub.fetch(new Request(roomUrl, { headers }));

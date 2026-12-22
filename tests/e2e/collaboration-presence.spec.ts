@@ -34,6 +34,7 @@ test('two browser clients synchronize real Yjs presence, selections, tabs and vi
   // Controlled local relay mirrors WorkspaceRoom's sync and awareness contract.
   const sockets = new Map<WebSocketRoute, string>();
   const socketCounts = new Map<string, number>();
+  const roles = new Map<string, 'owner' | 'viewer'>();
   const errors: string[] = [];
   const writes: string[] = [];
   const contexts = await Promise.all([
@@ -42,6 +43,7 @@ test('two browser clients synchronize real Yjs presence, selections, tabs and vi
   ]);
   const [ada, grace] = await Promise.all(contexts.map((context) => context.newPage()));
   async function configure(page: Page, name: string, role: 'owner' | 'viewer') {
+    roles.set(name, role);
     const user = {
       id: randomUUID(),
       email: name.toLowerCase() + '@example.invalid',
@@ -77,7 +79,7 @@ test('two browser clients synchronize real Yjs presence, selections, tabs and vi
           sync.readSyncStep1(decoder, response, room);
           socket.send(Buffer.from(encoding.toUint8Array(response)));
         } else if (
-          role !== 'viewer' &&
+          roles.get(name) !== 'viewer' &&
           (message === sync.messageYjsSyncStep2 || message === sync.messageYjsUpdate)
         ) {
           sync.readSyncStep2(decoder, room, null);
@@ -106,7 +108,11 @@ test('two browser clients synchronize real Yjs presence, selections, tabs and vi
       if (path.endsWith('/auth/v1/user')) return route.fulfill({ json: user });
       if (path.endsWith('/api/v1/projects/' + project))
         return route.fulfill({
-          json: { project: { id: project }, role, workspaces: [{ id: workspace }] },
+          json: {
+            project: { id: project },
+            role: roles.get(name),
+            workspaces: [{ id: workspace }],
+          },
         });
       if (path.endsWith('/api/v1/projects'))
         return route.fulfill({
@@ -269,9 +275,21 @@ test('two browser clients synchronize real Yjs presence, selections, tabs and vi
     await expect(grace.locator('.monaco-editor .view-lines').first()).toContainText(
       '// live update'
     );
+    // A downgrade closes the open socket. The page then reads the new role and rejoins to match.
+    await expect(ada.getByText('Read-only', { exact: true })).toHaveCount(0);
+    roles.set('Ada', 'viewer');
+    [...sockets]
+      .find(([, name]) => name === 'Ada')?.[0]
+      .close({ code: 4403, reason: 'Workspace is read-only' });
+    await expect(ada.getByText('Read-only', { exact: true }).first()).toBeVisible();
+    await expect(count(ada, 2)).toBeVisible();
+    expect(socketCounts.get('Ada')).toBe(2);
+    await expect(ada.locator('.monaco-editor .view-lines').first()).toContainText('// live update');
+
     ada.once('dialog', (dialog) => dialog.accept());
     await ada.getByRole('button', { name: 'Back to Projects' }).click();
-    await expect(count(grace, 1)).toBeVisible();
+    // The closed socket could not say goodbye, so Yjs expires its presence after 30 seconds.
+    await expect(count(grace, 1)).toBeVisible({ timeout: 40_000 });
     await expect(grace.locator('.cv-remote-label', { hasText: 'Ada' })).toHaveCount(0);
     expect(writes).toEqual([]);
     expect(errors).toEqual([]);

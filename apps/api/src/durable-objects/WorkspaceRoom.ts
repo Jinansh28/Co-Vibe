@@ -4,19 +4,74 @@ import * as syncProtocol from 'y-protocols/sync.js';
 import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
 import { fromBase64UrlEncoded } from 'lib0/buffer.js';
-import { PairingRedeemSchema, pairingProofPayload } from '@co-vibe/protocol';
+import {
+  PairingRedeemSchema,
+  pairingProofPayload,
+  ROOM_ACCESS_DENIED_CLOSE,
+  ROOM_SAVE_STATUS_MESSAGE,
+} from '@co-vibe/protocol';
 import type { StoredPairing } from '../routes/runtimePairing.js';
-import { WORKSPACE_ROLE_HEADER } from '../routes/workspaceWs.js';
+import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../routes/workspaceWs.js';
+import { getProjectService } from '../services/projectService.js';
+import { canWrite, RoomAuthorizationQueue, type MembershipCheck } from './roomAuthorization.js';
 
 const WS_READY_STATE_OPEN = 1;
 const PAIRING_KEY_PREFIX = 'runtimePairing:';
+/** WebSocket "Try Again Later". Clients reconnect and send their unsaved edits again. */
+const RETRY_CLOSE = 1013;
+const PRESENCE_MAX_AGE_MS = 5000;
+const SWEEP_INTERVAL_MS = 30_000;
+const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
 
-function isWorkspaceRole(role: unknown): role is 'owner' | 'editor' | 'viewer' {
-  return role === 'owner' || role === 'editor' || role === 'viewer';
+/** Who a socket belongs to. It deliberately holds no role. */
+interface SocketIdentity {
+  userId: string;
+  workspaceId: string;
+}
+
+type RoomOperation =
+  | { kind: 'join'; userId: string; workspaceId: string; response?: Response }
+  | {
+      kind: 'write';
+      userId: string;
+      socket: WebSocket;
+      frame: ArrayBuffer;
+      update: Uint8Array;
+      edit: boolean;
+    }
+  | { kind: 'read'; userId: string; socket: WebSocket; stateVector: Uint8Array }
+  | { kind: 'presence'; userId: string; socket: WebSocket; frame: ArrayBuffer }
+  | { kind: 'sweep'; userId?: undefined };
+
+function readIdentity(socket: WebSocket): SocketIdentity | null {
+  const value = socket.deserializeAttachment() as Partial<SocketIdentity> | null | undefined;
+  return typeof value?.userId === 'string' && typeof value.workspaceId === 'string'
+    ? { userId: value.userId, workspaceId: value.workspaceId }
+    : null;
 }
 
 export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   private doc: Y.Doc;
+  private saveFailed = false;
+  private workspaceId?: string;
+  private queuedBytes = 0;
+  /** Used for presence only. Document operations always wait for a new check. */
+  private lastCheck?: MembershipCheck;
+  /** Sockets this room closed. Frames still in flight from them are ignored. */
+  private readonly closed = new WeakSet<WebSocket>();
+  private readonly operations = new RoomAuthorizationQueue<RoomOperation>({
+    loadRoles: (userIds, signal) => {
+      if (!this.workspaceId) throw new Error('Room has no workspace');
+      return getProjectService(this.env as never).getWorkspaceRoles(
+        this.workspaceId,
+        userIds,
+        signal
+      );
+    },
+    connectedUsers: () => this.openSockets().map(({ userId }) => userId),
+    process: (batch, check) => this.process(batch, check),
+    unavailable: (batch) => this.refuse(batch),
+  });
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
@@ -35,18 +90,149 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     return state === undefined || state === WS_READY_STATE_OPEN;
   }
 
-  private broadcast(sender: WebSocket, message: ArrayBuffer | string): void {
-    const sockets = typeof this.ctx.getWebSockets === 'function' ? this.ctx.getWebSockets() : [];
-    for (const session of sockets) {
-      if (session === sender || !this.isSocketOpen(session)) {
-        continue;
-      }
+  private openSockets(): Array<SocketIdentity & { socket: WebSocket }> {
+    const open = [];
+    for (const socket of this.ctx.getWebSockets()) {
+      if (this.closed.has(socket) || !this.isSocketOpen(socket)) continue;
+      const identity = readIdentity(socket);
+      if (!identity) continue;
+      this.workspaceId ??= identity.workspaceId;
+      open.push({ socket, ...identity });
+    }
+    return open;
+  }
+
+  private closeSocket(socket: WebSocket, code: number, reason: string): void {
+    this.closed.add(socket);
+    try {
+      socket.close(code, reason);
+    } catch {
+      // Ignore already-closed sockets
+    }
+  }
+
+  /** Sends only to users this check confirmed as current members. */
+  private broadcast(
+    sender: WebSocket | null,
+    message: ArrayBuffer | Uint8Array,
+    check: MembershipCheck
+  ): void {
+    for (const { socket, userId } of this.openSockets()) {
+      if (socket === sender || !check.roles.has(userId)) continue;
       try {
-        session.send(message);
+        socket.send(message);
       } catch (err) {
         console.error('WorkspaceRoom broadcast error', err);
       }
     }
+  }
+
+  private saveStatusMessage(): Uint8Array {
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, ROOM_SAVE_STATUS_MESSAGE);
+    encoding.writeVarUint(encoder, this.saveFailed ? 0 : 1);
+    return encoding.toUint8Array(encoder);
+  }
+
+  /**
+   * The whole document is one storage value. Hosted Durable Objects reject values above
+   * their size limit, so a failed save has to reach the people whose edits are at risk.
+   * Batches run one at a time, so saves never overlap. Returns whether the status changed.
+   */
+  private async saveDocument(): Promise<boolean> {
+    const state = Y.encodeStateAsUpdate(this.doc);
+    let failed = false;
+    try {
+      await this.ctx.storage.put('docState', state);
+    } catch (err) {
+      failed = true;
+      console.error('WorkspaceRoom document was not saved', {
+        roomId: this.ctx.id?.toString(),
+        bytes: state.byteLength,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    const changed = failed !== this.saveFailed;
+    this.saveFailed = failed;
+    return changed;
+  }
+
+  /** Everything here is judged by one check that started after the whole batch arrived. */
+  private async process(batch: RoomOperation[], check: MembershipCheck): Promise<void> {
+    this.lastCheck = check;
+    for (const { socket, userId } of this.openSockets()) {
+      if (check.users.has(userId) && !check.roles.has(userId))
+        this.closeSocket(socket, ROOM_ACCESS_DENIED_CLOSE, 'Workspace access removed');
+    }
+
+    const applied: Array<{ socket: WebSocket; frame: ArrayBuffer }> = [];
+    for (const item of batch) {
+      if (item.kind !== 'write' || this.closed.has(item.socket)) continue;
+      if (!canWrite(check.roles.get(item.userId))) {
+        // Yjs clients answer the handshake with their state, viewers included. That reply is
+        // dropped. An actual edit means the client still believes it may write.
+        if (item.edit)
+          this.closeSocket(item.socket, ROOM_ACCESS_DENIED_CLOSE, 'Workspace is read-only');
+        continue;
+      }
+      try {
+        Y.applyUpdate(this.doc, item.update);
+        applied.push(item);
+      } catch (err) {
+        console.error('Yjs sync error', err);
+      }
+    }
+
+    if (applied.length > 0) {
+      const statusChanged = await this.saveDocument();
+      for (const { socket, frame } of applied) this.broadcast(socket, frame, check);
+      if (statusChanged) this.broadcast(null, this.saveStatusMessage(), check);
+    }
+
+    for (const item of batch) {
+      if (item.kind === 'join') {
+        item.response = check.roles.has(item.userId)
+          ? this.accept(item)
+          : new Response('Forbidden', { status: 403 });
+      } else if (item.kind === 'read' || item.kind === 'presence') {
+        if (this.closed.has(item.socket) || !check.roles.has(item.userId)) continue;
+        if (item.kind === 'presence') this.broadcast(item.socket, item.frame, check);
+        else this.sendDocument(item.socket, item.stateVector);
+      }
+    }
+  }
+
+  /** Fails closed: nothing is applied or sent, and clients that were waiting retry. */
+  private refuse(batch: RoomOperation[]): void {
+    for (const item of batch) {
+      if ((item.kind === 'write' || item.kind === 'read') && !this.closed.has(item.socket))
+        this.closeSocket(item.socket, RETRY_CLOSE, 'Workspace authorization unavailable');
+    }
+  }
+
+  private sendDocument(socket: WebSocket, stateVector: Uint8Array): void {
+    try {
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, 0); // messageSync
+      syncProtocol.writeSyncStep2(encoder, this.doc, stateVector);
+      socket.send(encoding.toUint8Array(encoder));
+    } catch (err) {
+      console.error('Yjs sync error', err);
+    }
+  }
+
+  private accept({ userId, workspaceId }: SocketIdentity): Response {
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ userId, workspaceId } satisfies SocketIdentity);
+
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, 0); // messageSync
+    syncProtocol.writeSyncStep1(encoder, this.doc);
+    server.send(encoding.toUint8Array(encoder));
+    if (this.saveFailed) server.send(this.saveStatusMessage());
+
+    return new Response(null, { status: 101, webSocket: client });
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -60,22 +246,26 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
       return new Response('Expected Upgrade: websocket', { status: 426 });
     }
 
-    const role = request.headers.get(WORKSPACE_ROLE_HEADER);
-    if (!isWorkspaceRole(role)) return new Response('Missing workspace role', { status: 403 });
+    // Only the Worker can reach this object, and it sets both headers from verified values.
+    const userId = request.headers.get(ROOM_USER_HEADER);
+    const workspaceId = request.headers.get(ROOM_WORKSPACE_HEADER);
+    if (!userId || !workspaceId) return new Response('Missing room identity', { status: 403 });
+    this.openSockets();
+    this.workspaceId ??= workspaceId;
+    if (this.workspaceId !== workspaceId) return new Response('Wrong room', { status: 403 });
 
-    const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server);
-    server.serializeAttachment(role);
+    const join: RoomOperation = { kind: 'join', userId, workspaceId };
+    await this.operations.submit(join);
+    if (join.response?.status === 101 && (await this.ctx.storage.getAlarm()) === null)
+      await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+    return join.response ?? new Response('Workspace authorization unavailable', { status: 503 });
+  }
 
-    const encoder = encoding.createEncoder();
-    encoding.writeVarUint(encoder, 0); // messageSync
-    syncProtocol.writeSyncStep1(encoder, this.doc);
-    server.send(encoding.toUint8Array(encoder));
-
-    return new Response(null, {
-      status: 101,
-      webSocket: client,
-    });
+  /** Closes idle sockets of removed members, which no document traffic would reveal. */
+  async alarm(): Promise<void> {
+    if (this.openSockets().length === 0) return;
+    await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+    await this.operations.submit({ kind: 'sweep' });
   }
 
   private async runtimePairing(request: Request, challengeId: string): Promise<Response> {
@@ -128,44 +318,53 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   }
 
   async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): Promise<void> {
-    if (typeof message === 'string') return;
-    const role: unknown = ws.deserializeAttachment();
-    if (!isWorkspaceRole(role)) {
+    if (typeof message === 'string' || this.closed.has(ws)) return;
+    const identity = readIdentity(ws);
+    if (!identity) {
       ws.close(1008, 'Workspace authorization required');
       return;
     }
+    this.workspaceId ??= identity.workspaceId;
 
-    try {
-      const decoder = decoding.createDecoder(new Uint8Array(message));
-      const messageType = decoding.readVarUint(decoder);
-
-      if (messageType === 0) {
-        const syncMessageType = decoding.readVarUint(decoder);
-        if (syncMessageType === syncProtocol.messageYjsSyncStep1) {
-          const encoder = encoding.createEncoder();
-          encoding.writeVarUint(encoder, 0); // messageSync
-          syncProtocol.readSyncStep1(decoder, encoder, this.doc);
-          ws.send(encoding.toUint8Array(encoder));
-        } else if (
-          role !== 'viewer' &&
-          (syncMessageType === syncProtocol.messageYjsSyncStep2 ||
-            syncMessageType === syncProtocol.messageYjsUpdate)
-        ) {
-          syncProtocol.readSyncStep2(decoder, this.doc, null);
-          this.broadcast(ws, message);
-          const state = Y.encodeStateAsUpdate(this.doc);
-          try {
-            await this.ctx.storage.put('docState', state);
-          } catch (persistErr) {
-            console.error('WorkspaceRoom storage persistence error', persistErr);
-          }
-        }
-      } else if (messageType === 1) {
-        // Awareness is available to read-only collaborators.
-        this.broadcast(ws, message);
+    const operation = this.parse(ws, identity.userId, message);
+    if (!operation) return;
+    if (operation.kind === 'presence') {
+      const recent = this.lastCheck;
+      if (
+        recent?.users.has(identity.userId) &&
+        Date.now() - recent.startedAt < PRESENCE_MAX_AGE_MS
+      ) {
+        if (recent.roles.has(identity.userId)) this.broadcast(ws, message, recent);
+        return;
       }
-    } catch (e) {
-      console.error('Yjs sync error', e);
+    }
+
+    if (this.queuedBytes + message.byteLength > MAX_QUEUED_BYTES) {
+      this.closeSocket(ws, RETRY_CLOSE, 'Room is busy');
+      return;
+    }
+    this.queuedBytes += message.byteLength;
+    await this.operations.submit(operation);
+    this.queuedBytes -= message.byteLength;
+  }
+
+  private parse(socket: WebSocket, userId: string, frame: ArrayBuffer): RoomOperation | null {
+    try {
+      const decoder = decoding.createDecoder(new Uint8Array(frame));
+      const messageType = decoding.readVarUint(decoder);
+      // Awareness is available to read-only collaborators.
+      if (messageType === 1) return { kind: 'presence', userId, socket, frame };
+      if (messageType !== 0) return null;
+      const syncType = decoding.readVarUint(decoder);
+      if (syncType === syncProtocol.messageYjsSyncStep1)
+        return { kind: 'read', userId, socket, stateVector: decoding.readVarUint8Array(decoder) };
+      const edit = syncType === syncProtocol.messageYjsUpdate;
+      if (!edit && syncType !== syncProtocol.messageYjsSyncStep2) return null;
+      const update = decoding.readVarUint8Array(decoder);
+      return { kind: 'write', userId, socket, frame, update, edit };
+    } catch (err) {
+      console.error('Yjs sync error', err);
+      return null;
     }
   }
 

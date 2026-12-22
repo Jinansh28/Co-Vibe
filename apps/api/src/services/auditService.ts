@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Env } from '../middleware/auth.js';
 import { isValidUuid } from './projectService.js';
+import { requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -12,15 +13,6 @@ function generateUUID(): string {
     const v = c === 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
-}
-
-function isTableMissingError(err: any): boolean {
-  if (!err) return false;
-  return (
-    err.code === 'PGRST205' ||
-    (typeof err.message === 'string' &&
-      (err.message.includes('PGRST205') || err.message.includes('Could not find the table')))
-  );
 }
 
 export interface AuditLogEvent {
@@ -66,7 +58,15 @@ export class InMemoryAuditService implements IAuditService {
 export class SupabaseAuditService implements IAuditService {
   private fallback: InMemoryAuditService = inMemoryAuditService;
 
-  constructor(private client: SupabaseClient) {}
+  constructor(
+    private client: SupabaseClient,
+    private env?: Env['Bindings']
+  ) {}
+
+  /** Memory may replace a missing table in development and tests only. */
+  private tableMissing(err: unknown): boolean {
+    return useMemoryForMissingTable(err, this.env);
+  }
 
   public reset(): void {
     this.fallback.reset();
@@ -88,7 +88,7 @@ export class SupabaseAuditService implements IAuditService {
         .eq('auth_user_id', event.userId)
         .maybeSingle();
 
-      if (isTableMissingError(userErr)) {
+      if (this.tableMissing(userErr)) {
         return this.fallback.logEvent(event);
       }
       if (userRow?.id) {
@@ -112,7 +112,7 @@ export class SupabaseAuditService implements IAuditService {
       created_at: createdAt,
     });
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       return this.fallback.logEvent(event);
     }
 
@@ -155,8 +155,9 @@ export function getAuditService(env?: Env['Bindings']): IAuditService {
       });
       cachedKey = keyPair;
     }
-    return new SupabaseAuditService(cachedClient);
+    return new SupabaseAuditService(cachedClient, env);
   }
 
+  requireMemoryAllowed(env);
   return inMemoryAuditService;
 }

@@ -15,6 +15,10 @@ export interface CollaborationSnapshot {
   state: CollaborationState;
   participants: Participant[];
   sharedFiles: string[];
+  /** The room reported that its latest save failed. */
+  saveFailed?: boolean;
+  /** The room refused this connection because of the current role. */
+  accessDenied?: boolean;
 }
 export const emptyCollaboration: CollaborationSnapshot = {
   state: 'offline',

@@ -79,6 +79,7 @@ runtimeWsRoutes.get('/', async (c) => {
     const cleanup = runtimeBridge.registerConnection({
       runtimeId: payload.sub,
       workspaceId: payload.workspaceId,
+      userId: payload.userId,
       expiresAt: payload.exp * 1000,
       socket: server,
     });
@@ -95,10 +96,18 @@ runtimeWsRoutes.get('/', async (c) => {
         const msg: { type?: unknown; id?: unknown } | null = JSON.parse(rawData);
 
         if (msg?.type === 'ping') {
-          const allowed = await runtimeGrantHasWriteAccess(payload, c.env).catch(() => false);
+          let allowed: boolean;
+          try {
+            allowed = await runtimeGrantHasWriteAccess(payload, c.env);
+          } catch {
+            // Fail closed, but let the daemon reconnect. It treats 1008 as a permanent denial.
+            cleanup();
+            server.close(1013, 'Runtime authorization unavailable');
+            return;
+          }
           if (!allowed) {
             cleanup();
-            server.close(1008, 'Runtime authorization unavailable or revoked');
+            server.close(1008, 'Runtime access revoked');
             return;
           }
           server.send(

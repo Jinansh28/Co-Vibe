@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from 'hono';
 import { verify } from 'hono/jwt';
 import { getCookie } from 'hono/cookie';
+import { ServiceUnavailableError } from '../services/serviceErrors.js';
 
 export interface AuthUser {
   sub: string;
@@ -24,6 +25,10 @@ export type Env = {
     ALLOWED_ORIGINS?: string;
     FRONTEND_URL?: string;
     ENVIRONMENT?: string;
+    /** The Supabase project this Worker must use. Required in staging. */
+    EXPECTED_SUPABASE_REF?: string;
+    /** Set by the deployment script. */
+    DEPLOY_COMMIT?: string;
     NODE_ENV?: string;
   };
   Variables: {
@@ -111,7 +116,7 @@ async function getJwksKey(supabaseUrl: string, kid: string): Promise<CryptoKey |
   if (!jwksCache || now - jwksCachedAt > JWKS_TTL_MS) {
     try {
       const res = await fetch(`${supabaseUrl}/auth/v1/.well-known/jwks.json`);
-      if (!res.ok) return null;
+      if (!res.ok) throw new Error(`Signing key request returned ${res.status}`);
       const jwks = (await res.json()) as { keys: any[] };
       const newCache = new Map<string, CryptoKey>();
       for (const jwk of jwks.keys) {
@@ -130,8 +135,12 @@ async function getJwksKey(supabaseUrl: string, kid: string): Promise<CryptoKey |
       }
       jwksCache = newCache;
       jwksCachedAt = now;
-    } catch {
-      return null;
+    } catch (err) {
+      // The token has not been judged yet, so this must not be reported as an invalid token.
+      console.error('[auth] Could not load signing keys', {
+        error: err instanceof Error ? err.message : 'Unknown error',
+      });
+      throw new ServiceUnavailableError('load signing keys');
     }
   }
   return jwksCache?.get(kid) ?? null;
@@ -203,10 +212,10 @@ export const authMiddleware: MiddlewareHandler<Env> = async (c, next) => {
     c.env?.SUPABASE_URL || (typeof process !== 'undefined' ? process.env?.SUPABASE_URL : undefined);
 
   try {
-    const payload = await verifyAuthToken(token, supabaseUrl, secretResolution.secret);
-    c.set('authUser', payload);
-    await next();
-  } catch (_err) {
+    c.set('authUser', await verifyAuthToken(token, supabaseUrl, secretResolution.secret));
+  } catch (err) {
+    if (err instanceof ServiceUnavailableError) throw err;
     return c.json({ error: 'Unauthorized', message: 'Invalid or expired token' }, 401);
   }
+  await next();
 };

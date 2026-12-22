@@ -104,13 +104,21 @@ RUNTIME_JWT_SECRET=your-runtime-jwt-secret
 
 ### Database
 
-Run the provided migrations against your Supabase Postgres instance to set up the schema:
+Set `DATABASE_URL` in `.env` or your shell, then name the database you mean:
 
 ```bash
-pnpm db:migrate
+# A database on this computer
+pnpm db:migrate --target=local
+
+# The hosted development project. The reference must match DATABASE_URL.
+pnpm db:migrate --target=development --project-ref=your-project-reference
 ```
 
-_(Ensure you have configured `DATABASE_URL` in `.env` or your environment first)_.
+The command shows the target and the pending migrations, and asks before it changes anything. `pnpm db:rehearse` runs every migration on a throwaway Docker database instead.
+
+### Staging
+
+Staging has its own commands, all named `staging:*`. See the [staging deployment runbook](docs/staging/deployment-runbook.md). `pnpm deploy:api` and `pnpm deploy:web` refuse to run, because production is not approved.
 
 ## Execution Commands
 

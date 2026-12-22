@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Env } from '../middleware/auth.js';
+import { assertQueryAvailable } from './serviceErrors.js';
+import { requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -21,15 +23,6 @@ function getMonotonicIsoString(): string {
   }
   lastTimestamp = now;
   return new Date(now).toISOString();
-}
-
-function isTableMissingError(err: any): boolean {
-  if (!err) return false;
-  return (
-    err.code === 'PGRST205' ||
-    (typeof err.message === 'string' &&
-      (err.message.includes('PGRST205') || err.message.includes('Could not find the table')))
-  );
 }
 
 export interface AgentTaskSummary {
@@ -97,7 +90,23 @@ export interface IAgentHistoryService {
 export class SupabaseAgentHistoryService implements IAgentHistoryService {
   private fallback: InMemoryAgentHistoryService = inMemoryAgentHistoryService;
 
-  constructor(private client: SupabaseClient) {}
+  constructor(
+    private client: SupabaseClient,
+    private env?: Env['Bindings']
+  ) {}
+
+  /** Memory may replace a missing table in development and tests only. */
+  private tableMissing(err: unknown): boolean {
+    return useMemoryForMissingTable(err, this.env);
+  }
+
+  /** A failed detail query must not look like a task without runs or changes. */
+  private assertDetailAvailable(
+    operation: string,
+    error: Parameters<typeof assertQueryAvailable>[1]
+  ): void {
+    if (!this.tableMissing(error)) assertQueryAvailable(operation, error);
+  }
 
   public reset(): void {
     this.fallback.reset();
@@ -110,10 +119,11 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       .eq('id', taskId)
       .maybeSingle();
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       return this.fallback.getTaskWorkspaceId(taskId);
     }
-    if (error || !task) {
+    assertQueryAvailable('find agent task', error);
+    if (!task) {
       return null;
     }
     return task.workspace_id ?? null;
@@ -126,10 +136,11 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       .eq('id', changeSetId)
       .maybeSingle();
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       return this.fallback.getChangeSetById(changeSetId);
     }
-    if (error || !cs) {
+    assertQueryAvailable('find change set', error);
+    if (!cs) {
       return null;
     }
 
@@ -171,7 +182,7 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       .update({ status, updated_at: now })
       .eq('id', changeSetId);
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       await this.fallback.updateChangeSetStatus(changeSetId, status);
     }
   }
@@ -183,20 +194,23 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       .eq('workspace_id', workspaceId)
       .order('created_at', { ascending: false });
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       return this.fallback.listWorkspaceTasks(workspaceId);
     }
-    if (error || !tasks || tasks.length === 0) return [];
+    assertQueryAvailable('list agent tasks', error);
+    if (!tasks || tasks.length === 0) return [];
 
     const taskIds = tasks.map((t: any) => t.id);
-    const { data: runs } = await this.client
+    const { data: runs, error: runsErr } = await this.client
       .from('agent_runs')
       .select('id, task_id')
       .in('task_id', taskIds);
-    const { data: changeSets } = await this.client
+    this.assertDetailAvailable('list agent runs', runsErr);
+    const { data: changeSets, error: changesErr } = await this.client
       .from('change_sets')
       .select('id, task_id, patch, changed_files')
       .in('task_id', taskIds);
+    this.assertDetailAvailable('list change sets', changesErr);
 
     return tasks.map((t: any) => {
       const taskRuns = (runs || []).filter((r: any) => r.task_id === t.id);
@@ -235,28 +249,33 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       .eq('id', taskId)
       .maybeSingle();
 
-    if (isTableMissingError(tErr)) return this.fallback.getTaskDetails(taskId);
-    if (tErr || !task) return null;
+    if (this.tableMissing(tErr)) return this.fallback.getTaskDetails(taskId);
+    assertQueryAvailable('read agent task', tErr);
+    if (!task) return null;
 
-    const { data: runs } = await this.client
+    const { data: runs, error: runsErr } = await this.client
       .from('agent_runs')
       .select('*')
       .eq('task_id', taskId)
       .order('started_at');
+    this.assertDetailAvailable('list agent runs', runsErr);
     const runIds = (runs || []).map((r: any) => r.id);
-    const { data: toolCalls } = runIds.length
+    const { data: toolCalls, error: toolsErr } = runIds.length
       ? await this.client.from('tool_calls').select('*').in('run_id', runIds).order('started_at')
-      : { data: [] };
-    const { data: convos } = await this.client
+      : { data: [], error: null };
+    this.assertDetailAvailable('list tool calls', toolsErr);
+    const { data: convos, error: convosErr } = await this.client
       .from('ai_conversations')
       .select('*')
       .eq('task_id', taskId)
       .order('created_at');
-    const { data: changeSets } = await this.client
+    this.assertDetailAvailable('list agent conversations', convosErr);
+    const { data: changeSets, error: changesErr } = await this.client
       .from('change_sets')
       .select('*')
       .eq('task_id', taskId)
       .order('created_at', { ascending: false });
+    this.assertDetailAvailable('list change sets', changesErr);
 
     const latestCS = changeSets?.[0] || null;
     let parsedDiffData: any = undefined;
@@ -345,7 +364,7 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       updated_at: now,
     });
 
-    if (isTableMissingError(tErr)) {
+    if (this.tableMissing(tErr)) {
       return this.fallback.createTask(workspaceId, prompt);
     }
     if (tErr) throw new Error(`Failed to create task: ${tErr.message}`);
@@ -380,7 +399,7 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       created_at: now,
       updated_at: now,
     });
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       await this.fallback.addConversation(taskId, role, content, toolCalls);
     }
   }
@@ -411,7 +430,7 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
         created_at: now,
         updated_at: now,
       });
-      if (isTableMissingError(error)) {
+      if (this.tableMissing(error)) {
         await this.fallback.recordProgressEvent(taskId, runId, event);
       }
     }
@@ -457,7 +476,7 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       updated_at: now,
     });
 
-    if (isTableMissingError(error)) {
+    if (this.tableMissing(error)) {
       return this.fallback.saveChangeSet(taskId, runId, patch, changedFiles, changeSetId);
     }
     return changeSetId;
@@ -470,7 +489,7 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       .update({ status, updated_at: now })
       .eq('id', taskId);
 
-    if (isTableMissingError(tErr)) {
+    if (this.tableMissing(tErr)) {
       return this.fallback.updateTaskStatus(taskId, status, error);
     }
 
@@ -799,8 +818,9 @@ export function getAgentHistoryService(env?: Env['Bindings']): IAgentHistoryServ
       });
       cachedKey = keyPair;
     }
-    return new SupabaseAgentHistoryService(cachedClient);
+    return new SupabaseAgentHistoryService(cachedClient, env);
   }
 
+  requireMemoryAllowed(env);
   return inMemoryAgentHistoryService;
 }

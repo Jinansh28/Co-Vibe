@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { YjsMonacoAdapter, presenceName } from '@co-vibe/collaboration';
+import { ROOM_ACCESS_DENIED_CLOSE, ROOM_SAVE_STATUS_MESSAGE } from '@co-vibe/protocol';
 import type { editor } from 'monaco-editor';
 import { useAuth } from '../auth/useAuth.js';
 import { fetchRuntime } from '../../lib/runtimeConfig.js';
@@ -99,6 +100,8 @@ export function useCollaboration(
     let transport = false;
     let synchronized = false;
     let hasSynced = false;
+    let saveFailed = false;
+    let accessDenied = false;
     let lastSignature = '';
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
@@ -113,7 +116,13 @@ export function useCollaboration(
           ? readParticipants(awareness.getStates(), doc.clientID, profile.current)
           : [];
       const sharedFiles = hasSynced ? [...doc.share.keys()].filter(validSharedPath).sort() : [];
-      const next = { state, participants, sharedFiles };
+      const next = {
+        state,
+        participants,
+        sharedFiles,
+        ...(saveFailed && { saveFailed }),
+        ...(accessDenied && { accessDenied }),
+      };
       const signature = JSON.stringify(next);
       if (signature === lastSignature) return;
       lastSignature = signature;
@@ -153,13 +162,20 @@ export function useCollaboration(
       if (discovered && awareness.getLocalState()) updateProfile();
       publish();
     }
+    provider.messageHandlers[ROOM_SAVE_STATUS_MESSAGE] = (_reply, message) => {
+      saveFailed = message.arr[message.pos] === 0;
+      publish();
+    };
     awareness.on('change', presenceChanged);
     doc.on('update', publish);
     provider.on('status', (event: { status: string }) => {
       const wasConnected = transport;
       transport = event.status === 'connected';
-      if (transport && !wasConnected)
+      if (transport && !wasConnected) {
+        // The room repeats the warning on connect, or after the resync, if it still applies.
+        saveFailed = false;
         awareness.setLocalStateField('connectionEpoch', ++connectionEpoch);
+      }
       if (!transport) synchronized = false;
       if (offline) {
         change('offline');
@@ -185,11 +201,13 @@ export function useCollaboration(
       if (!offline) change('failed');
     });
     provider.on('connection-close', (event: CloseEvent | null) => {
+      accessDenied = event?.code === ROOM_ACCESS_DENIED_CLOSE;
       if (!offline && event && event.code >= 4400 && event.code <= 4499) change('failed');
     });
     function connect() {
       if (offline) return;
       synchronized = false;
+      accessDenied = false;
       change(hasSynced ? 'reconnecting' : 'connecting');
       armTimeout();
       updateProfile();

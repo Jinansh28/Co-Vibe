@@ -326,6 +326,19 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-019** | Worker `/api/v1/git/*` and `/changesets/*` routes are stubs, `ProjectsPage` drops `repoUrl`, and worktree 3-way patch manager is unwired    | S1       | API Worker / Git / Runtime                 | **FIXED** | 2026-11-27 | `TASK-057`                                                            |
 | **BUG-020** | Missing workspace/project membership RBAC checks on `workspaceWs.ts` and `agentHistory.ts`, plus in-memory-only `auditService.ts`           | S1       | API Worker / AuthZ / Audit                 | **FIXED** | —          | `TASK-056`                                                            |
 | **BUG-021** | `tests/e2e/workspace.spec.ts` (`TASK-040`) contains only commented-out workflow steps and `expect(true).toBe(true)` placeholders            | S2       | QA / Playwright E2E                        | **FIXED** | 2026-11-30 | `TASK-059` (`tests/e2e/workspace.spec.ts`, `tests/e2e/tsconfig.json`) |
+| **BUG-022** | Change-set acceptance reported success without an applied patch                                                                             | S1       | API Worker / Runtime                       | **FIXED** | 2026-12-01 | TASK-060                                                              |
+| **BUG-023** | Opening a project could create a workspace after an unsuccessful list request                                                               | S1       | Frontend / Projects                        | **FIXED** | 2026-12-16 | None                                                                  |
+| **BUG-024** | Dashboard project cache carries data across accounts on a shared browser                                                                    | S1       | Frontend / Privacy                         | **FIXED** | 2026-12-22 | Task 12, Task 13                                                      |
+| **BUG-025** | Previously paired runtime grant retained access after a membership downgrade                                                                | S1       | API Worker / Runtime / AuthZ               | **FIXED** | 2026-12-22 | Task 13                                                               |
+| **BUG-026** | An already-open collaboration socket retains its former editing role, or access after removal                                               | S1       | API Worker / Collaboration / AuthZ         | **OPEN**  | 2026-12-22 | TASK-064. Staging checks due                                          |
+| **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED** | 2026-12-23 | TASK-063                                                              |
+| **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED** | 2026-12-23 | TASK-063                                                              |
+| **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **OPEN**  | 2026-12-23 | TASK-063                                                              |
+| **BUG-031** | CI fails on `main` because Git fixtures need a global Git identity                                                                          | S2       | CI / packages/git tests                    | **FIXED** | 2026-12-23 | TASK-065                                                              |
+| **BUG-032** | Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests                       | S1       | API Worker / Runtime                       | **FIXED** | 2026-12-23 | TASK-065                                                              |
+| **BUG-033** | A Worker without a working database serves from memory and reports healthy                                                                  | S1       | API Worker                                 | **FIXED** | 2026-12-23 | TASK-065                                                              |
+| **BUG-034** | Migrations fail or lock the Worker out on a new Supabase project                                                                            | S1       | Database                                   | **FIXED** | 2026-12-23 | TASK-065                                                              |
+| **BUG-035** | Deployment, migration and hosted-test commands reach production or development by default                                                   | S1       | Scripts / CI                               | **FIXED** | 2026-12-23 | TASK-065                                                              |
 
 ---
 
@@ -989,7 +1002,7 @@ The mandatory same-browser acceptance also passed using actual hosted Supabase A
 
 ## BUG-026 — An already-open collaboration socket retains its former editing role
 
-**Status:** Open, release blocker.
+**Status:** Open, release blocker. Implemented by TASK-064. The hosted regression passes. Staging latency and deployed Worker acceptance are outstanding.
 
 **Severity:** S1 (High)
 
@@ -998,3 +1011,139 @@ The mandatory same-browser acceptance also passed using actual hosted Supabase A
 A real hosted editor account joined a workspace and delivered a synthetic Yjs update. After its hosted membership was downgraded to viewer, its existing room socket successfully delivered another update to the owner's client. A new viewer socket could not deliver a write. `workspaceWs.ts` checks membership on upgrade, while `WorkspaceRoom` serializes only the role and authorizes subsequent frames from that snapshot. The room has no authoritative account-bound invalidation mechanism for existing connections.
 
 The new `hosted room denies document writes from a connection opened before role downgrade` regression reproduces this on real hosted Auth and the local Durable Object. No production records were used. A coordinated active-session revocation design is required to enforce changes for senders and recipients while preserving the approved collaboration latency. Production release remains blocked.
+
+**Release-blocker audit, 2026-12-23.** The defect is wider than first recorded. A local `wrangler dev` reproduction with synthetic users showed that a downgraded editor's write reached the owner, was persisted and triggered no membership query. A member who had been removed entirely could still write and still received the owner's later edits. No API changes or removes a role, so a notification sent from an API route cannot be the only remedy. A design was proposed on 2026-12-23 and approved.
+
+**Implementation, TASK-064, 2026-12-23.** Sockets now store the verified user and workspace, never a role. The room checks current membership in the database for every batch of writes, document requests and joins, in a query that starts after the batch arrived. Denied writes are not applied, saved or sent. Removed members and stale editors are closed with 4403. An unavailable database closes only the waiting sockets, with the retryable code 1013. The ordering rule is in [ADR-015](architecture.md).
+
+The unchanged hosted regression fails on commit `6997de0` and passes on this change when both run against a local Worker, a Supabase stand-in and real PostgreSQL.
+
+**Hosted acceptance, 2026-12-23.** The same unchanged test passed against the hosted development Supabase project with a local Worker. The editor's first write arrived, and its write after the downgrade did not. The fixture accounts and project were confirmed deleted. Close this bug only after authorization overhead is measured below 300 ms p95 in dedicated staging and the acceptance tests pass on a deployed Worker.
+
+## BUG-027 — Database and authentication outages are reported as access denials, missing records or empty lists
+
+**Status:** Fixed locally on 2026-12-23. Not verified on a deployed Worker.
+
+**Severity:** S1 (High)
+
+**Component:** `apps/api` project, history and authentication services, Worker runtime routes, runtime pairing.
+
+Service methods treated a query error the same as an empty result. During a database outage an authorized member received 403 or 404. `POST /api/v1/runtime/pairing/validate` returned 403 instead of its documented 503, and the daemon discards a pairing on 403. Workspace and project lists returned an empty success, which is the condition the dashboard uses before creating a workspace or replacing its cached list. A failed heartbeat check closed the runtime socket with code 1008, which the daemon treats as permanent. An unreachable token-verification service returned 401.
+
+No case granted access. The harm is lost pairings, misleading denials and a possible duplicate workspace.
+
+**Fix.** Services raise `ServiceUnavailableError` when a query fails, and one error handler in `apps/api/src/index.ts` returns 503 with `Cache-Control: no-store` and no internal detail. Unreachable signing keys and token verification also return 503. Confirmed results keep 401, 403 and 404. When tables are missing, the in-memory fallback answers only for workspaces it holds. A heartbeat that cannot be authorized closes with 1013, so the daemon reconnects. Confirmed revocation still closes with 1008.
+
+**Evidence.** `apps/api/tests/outage.test.ts` fails each lookup on 13 routes with both an HTTP 500 and a network error, using the real Supabase client over a stubbed HTTP boundary. A local `wrangler dev` run confirmed 503 with CORS headers, close code 1013, 204 after recovery and 403 after removal.
+
+**Remaining.** A failed insert returns 500. Agent-history and branch-name writes still ignore some database errors. The history writes belong to TASK-062.
+
+## BUG-028 — Uppercase and lowercase forms of one workspace UUID open separate rooms and documents
+
+**Status:** Fixed locally on 2026-12-23. Not verified on a deployed Worker.
+
+**Severity:** S1 (High)
+
+**Component:** `apps/api/src/routes/workspaceWs.ts`, runtime bridge and client workspace references.
+
+PostgreSQL compares UUIDs without case, so both spellings pass authorization. `workspaceWs.ts` then named the Durable Object from the raw URL value. Two members using different spellings were each authorized but edited different documents. Reproduced locally on 2026-12-23. The database always returns lowercase IDs, so normal navigation does not trigger it.
+
+**Fix.** `packages/protocol/src/workspaceId.ts` holds the only canonical form. HTTP routes, room upgrades, runtime pairing, RPC, runtime headers and the IDE shell use it before the ID becomes a key. Only exact UUIDs are lowercased. Malformed values pass through unchanged and are rejected. Pairing exchange now rejects a non-UUID workspace before it names a Durable Object.
+
+**Evidence.** `apps/api/tests/workspaceIdentity.test.ts` checks one room, one document and one runtime across three spellings, and nine malformed forms. The local `wrangler dev` reproduction that failed before the fix now sees the existing document.
+
+**Rollout.** Content in a room previously opened through a hand-typed uppercase URL is not merged into the canonical room.
+
+## BUG-029 — Room documents above the hosted Durable Object value limit stop being saved, with only a server log
+
+**Status:** Open. Failures are now visible. The size limit remains.
+
+**Severity:** S1 (High), potential loss of shared edits.
+
+**Component:** `apps/api/src/durable-objects/WorkspaceRoom.ts`.
+
+The room stores the complete document as one value under `docState`. Cloudflare documents a 128 KiB value limit for key-value-backed Durable Objects, which is what `wrangler.toml` requests, and a 2 MB limit for SQLite-backed ones. A failed save is caught and logged. Collaborators keep editing without any sign that the server copy is stale.
+
+**Layer.** The limit is Durable Object storage. Local runs with documents from 128 KiB to 2.5 MB were delivered to peers, kept the socket open and survived a restart on both storage types, so application validation, Worker handling, WebSocket transport and Yjs encoding are not the cause. PostgreSQL does not store room documents. Local workerd does not enforce the hosted limit, so the hosted failure itself has not been observed.
+
+**Change.** The room logs the size and error without content, and sends collaborators a save-status message. The IDE shows a persistent notice until a save succeeds. New collaborators receive the current status. The last saved copy is kept.
+
+**Evidence.** `apps/api/tests/collaboration/roomPersistence.test.ts` applies the documented limit at the storage boundary. 131,072 bytes saves, and 131,073 bytes warns everyone and is lost on restart.
+
+**Remaining.** Storing larger documents needs an approved change: split the document across keys, or move the class to SQLite-backed storage. Either needs a hosted test.
+
+## BUG-031 — CI fails on `main` because Git fixtures need a global Git identity
+
+**Status:** Fixed locally on 2026-12-23. GitHub has not run the fix.
+
+**Severity:** S2 (Medium). The coverage gate and everything after it stopped working.
+
+**Component:** `packages/git/tests/gitManager.test.ts` and `worktree.test.ts`.
+
+The fixtures create a commit without setting an author. Developer computers have a global Git identity and clean runners do not, so eight tests fail with "Author identity unknown". The last twelve or more runs on `main` failed at **Run Vitest with Coverage**. The four most recent were checked in detail, and formatting had passed in each.
+
+**Evidence.** The job log needs a sign-in, so the cause comes from reproduction. The failing commit `fd24335` passed all 593 tests here, with coverage above every threshold (85.53% lines, 81.71% branches). The same commit with no Git identity failed exactly these eight tests.
+
+**Fix.** Each fixture repository sets its own identity. All 12 tests in the package pass without a global one.
+
+## BUG-032 — Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests
+
+**Status:** Fixed locally on 2026-12-23. The cross-request limit in TASK-061 remains.
+
+**Severity:** S1 (High), changes on another person's computer.
+
+**Component:** `apps/api/src/services/runtimeBridge.ts`, Git and changeset routes.
+
+The Worker kept one runtime per workspace. A second member's runtime closed the first with a final code, and later requests from anyone went to the newest runtime. TASK-061 hid this, because bridged requests fail on a real Worker.
+
+**Fix.** Connections belong to a workspace and the user in the signed grant. A request goes only to its sender's runtime. Without one, it gets the existing 503. The same user can still replace their own runtime.
+
+**Behavior change.** A viewer, who cannot pair a runtime, now gets the offline response from the Worker's Git status and diff routes.
+
+**Evidence.** `apps/api/tests/runtimeOwnership.test.ts`.
+
+**Remaining.** A member without a runtime can still record a rejection through the Worker. It changes no files, but the runtime that made the proposal is not told. TASK-062 covers that.
+
+## BUG-033 — A Worker without a working database serves from memory and reports healthy
+
+**Status:** Fixed locally on 2026-12-23.
+
+**Severity:** S1 (High), lost data behind a healthy report.
+
+**Component:** Worker services and health route.
+
+With missing database settings or tables, services used memory in every environment, and health always returned `ok`.
+
+**Fix.** Memory works only in development and tests. Elsewhere the Worker checks its settings before every route, and health checks all required tables. The rules and responses are in [the staging architecture](staging/architecture.md#worker-self-check).
+
+**Evidence.** `apps/api/tests/environmentCheck.test.ts`. In local `wrangler dev`, the staging file without secrets returned 503 on every route tried and `down` from health. Valid settings with an unreachable database returned `degraded`. A healthy report needs a real HTTPS database and has only been tested with stubbed responses.
+
+## BUG-034 — Migrations fail or lock the Worker out on a new Supabase project
+
+**Status:** Fixed locally on 2026-12-23. Not verified on a hosted Supabase project.
+
+**Severity:** S1 (High), blocks staging.
+
+**Component:** `scripts/migrate.ts`, `infrastructure/db/migrations`.
+
+New projects do not allow tables in the `auth` schema and no longer grant table access automatically. Migration 001 creates `auth.users`, and no migration granted access to the Worker.
+
+**Fix.** The runner leaves out that one block when `auth.users` already exists. File 001 is unchanged. Migration 010 grants access to the Worker's role and removes it from public roles. Each migration and its record now commit together.
+
+**Evidence.** `pnpm db:rehearse` passed on 2026-12-23 on a throwaway PostgreSQL 17. The unchanged 001 file was refused under Supabase-like limits, and the runner then applied all ten migrations. It also applied them on plain PostgreSQL without the Supabase roles. A second run changed nothing.
+
+**Remaining.** The rehearsal copies the documented limits of a new project, not Supabase itself. It starts from empty databases, so bringing the development project from 007 to 010 has not been rehearsed. That run also needs approval.
+
+## BUG-035 — Deployment, migration and hosted-test commands reach production or development by default
+
+**Status:** Fixed locally on 2026-12-23.
+
+**Severity:** S1 (High)
+
+**Component:** `scripts/`, `tests/e2e`, `.github/workflows/ci.yml`.
+
+`deploy:api` always targeted the production-named Worker. `deploy:web` built with development settings. `db:migrate` used the root `.env` without asking. `verify:staging` passed when checks were skipped. Hosted tests used any project they were given. CI could run browser tests against any address after a push to `main`.
+
+**Fix.** Each command needs a named environment and an exact match with the staging manifest or a typed development reference. Production is always refused. See the [command table](staging/deployment-runbook.md#commands).
+
+**Evidence.** `scripts/staging.test.ts` and `scripts/migrate.test.ts`. No command has run against a real staging account.

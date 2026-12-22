@@ -1,5 +1,10 @@
 import { Hono, type Context } from 'hono';
-import { GitBranchBodySchema, GitCloneBodySchema, GitCommitBodySchema } from '@co-vibe/protocol';
+import {
+  GitBranchBodySchema,
+  GitCloneBodySchema,
+  GitCommitBodySchema,
+  normalizeWorkspaceId,
+} from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import { getProjectService } from '../services/projectService.js';
 import { getGithubTokenService } from '../services/githubTokenService.js';
@@ -73,12 +78,12 @@ function handleGitRpcError(c: Context<Env>, err: unknown): Response {
 }
 
 gitRoutes.get('/:workspaceId/status', async (c) => {
-  const workspaceId = c.req.param('workspaceId');
+  const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, false);
   if (authError) return authError;
 
   try {
-    const status = await sendRuntimeRpc(workspaceId, 'git.status', {});
+    const status = await sendRuntimeRpc(workspaceId, c.get('authUser').sub, 'git.status', {});
     return c.json({ status });
   } catch (err) {
     return handleGitRpcError(c, err);
@@ -86,12 +91,17 @@ gitRoutes.get('/:workspaceId/status', async (c) => {
 });
 
 gitRoutes.get('/:workspaceId/diff', async (c) => {
-  const workspaceId = c.req.param('workspaceId');
+  const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, false);
   if (authError) return authError;
 
   try {
-    const result = await sendRuntimeRpc<{ diff?: string } | string>(workspaceId, 'git.diff', {});
+    const result = await sendRuntimeRpc<{ diff?: string } | string>(
+      workspaceId,
+      c.get('authUser').sub,
+      'git.diff',
+      {}
+    );
     const diff = typeof result === 'string' ? result : (result?.diff ?? '');
     return c.json({ diff });
   } catch (err) {
@@ -100,7 +110,7 @@ gitRoutes.get('/:workspaceId/diff', async (c) => {
 });
 
 gitRoutes.post('/:workspaceId/branch', async (c) => {
-  const workspaceId = c.req.param('workspaceId');
+  const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, true);
   if (authError) return authError;
 
@@ -124,7 +134,7 @@ gitRoutes.post('/:workspaceId/branch', async (c) => {
   }
 
   try {
-    await sendRuntimeRpc(workspaceId, 'git.branch', {
+    await sendRuntimeRpc(workspaceId, c.get('authUser').sub, 'git.branch', {
       branchName: parsed.data.branchName,
     });
     await getProjectService(c.env).updateWorkspaceBranch(workspaceId, parsed.data.branchName);
@@ -139,7 +149,7 @@ gitRoutes.post('/:workspaceId/branch', async (c) => {
 });
 
 gitRoutes.post('/:workspaceId/commit', async (c) => {
-  const workspaceId = c.req.param('workspaceId');
+  const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, true);
   if (authError) return authError;
 
@@ -165,7 +175,7 @@ gitRoutes.post('/:workspaceId/commit', async (c) => {
   const authUser = c.get('authUser');
 
   try {
-    await sendRuntimeRpc(workspaceId, 'git.commit', {
+    await sendRuntimeRpc(workspaceId, c.get('authUser').sub, 'git.commit', {
       message: parsed.data.message,
       stageAll: parsed.data.stageAll ?? false,
       authorName:
@@ -183,7 +193,7 @@ gitRoutes.post('/:workspaceId/commit', async (c) => {
 });
 
 gitRoutes.post('/:workspaceId/clone', async (c) => {
-  const workspaceId = c.req.param('workspaceId');
+  const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, true);
   if (authError) return authError;
 
@@ -218,6 +228,7 @@ gitRoutes.post('/:workspaceId/clone', async (c) => {
   try {
     const result = await sendRuntimeRpc<{ branch?: string }>(
       workspaceId,
+      c.get('authUser').sub,
       'git.clone',
       {
         repoUrl: parsed.data.repoUrl,

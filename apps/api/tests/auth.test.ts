@@ -4,6 +4,12 @@ import app from '../src/index.js';
 
 const SECRET = 'dev-secret-key-change-in-prod';
 
+// Outside development the Worker needs a database, so these settings are part of each case.
+const DATABASE = {
+  SUPABASE_URL: 'https://fixture.supabase.co',
+  SUPABASE_SERVICE_ROLE_KEY: 'fixture-service-key',
+};
+
 describe('Worker JWT Authentication Middleware', () => {
   it('returns 401 Unauthorized when no token is provided', async () => {
     const res = await app.request('/api/v1/auth/me');
@@ -137,7 +143,7 @@ describe('Worker JWT Authentication Middleware', () => {
       {
         headers: { Authorization: `Bearer ${devToken}` },
       },
-      { ENVIRONMENT: 'production' } as any
+      { ...DATABASE, ENVIRONMENT: 'production' } as any
     );
     expect(res.status).toBe(500);
     const body = (await res.json()) as Record<string, any>;
@@ -155,7 +161,13 @@ describe('Worker JWT Authentication Middleware', () => {
       {
         headers: { Authorization: `Bearer ${devToken}` },
       },
-      { ENVIRONMENT: 'staging', SUPABASE_JWT_SECRET: SECRET } as any
+      {
+        ...DATABASE,
+        ENVIRONMENT: 'staging',
+        EXPECTED_SUPABASE_REF: 'fixture',
+        ALLOWED_ORIGINS: 'https://web.example.invalid',
+        SUPABASE_JWT_SECRET: SECRET,
+      } as any
     );
     expect(res.status).toBe(500);
   });
@@ -172,7 +184,7 @@ describe('Worker JWT Authentication Middleware', () => {
       {
         headers: { Authorization: `Bearer ${token}` },
       },
-      { ENVIRONMENT: 'production', SUPABASE_JWT_SECRET: prodSecret } as any
+      { ...DATABASE, ENVIRONMENT: 'production', SUPABASE_JWT_SECRET: prodSecret } as any
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, any>;

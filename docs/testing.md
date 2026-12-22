@@ -730,7 +730,8 @@ tests/fixtures/
 | **Collaboration Tests** | Vitest + Miniflare DO simulation      | Runs in CI headless mode         | Automated smoke test against staging DO |
 | **Security Tests**      | Vitest security test suite            | Runs on every PR push            | Nightly vulnerability scanner           |
 | **Agent Loop Tests**    | Vitest + FakeAIProvider               | Runs on every PR push            | Evaluation suite with live Ollama model |
-| **E2E Tests**           | `pnpm test:e2e` (Headless Playwright) | Runs on `main` branch merge      | Pre-release staging execution           |
+| **E2E Tests**           | `pnpm test:e2e` (Headless Playwright) | Type check only                  | `pnpm staging:test`, started by hand    |
+| **Migrations**          | `pnpm db:rehearse` (needs Docker)     | Runs on every PR push            | `pnpm staging:db:plan`                  |
 
 ---
 
@@ -819,3 +820,58 @@ Use `pnpm test --maxWorkers=2 --minWorkers=1` and `pnpm test:coverage --maxWorke
 - `projectCacheIsolation.test.tsx` covers legacy-cache deletion, sequential authentication, direct identity changes, pending list and stale initial authentication responses, same-account reload/offline fallback, authoritative empty results, access denial, non-owner join-code omission and late create/join completion after an account switch. All ten regressions passed after correcting a test selector.
 - `apps/api/tests/projects.test.ts` verifies that the API lists only the authenticated account’s memberships and that project-list responses use `Cache-Control: private, no-store`. All 16 project API tests passed.
 - `tests/e2e/project-cache-isolation.spec.ts` runs in Chromium against a production build. The real Supabase SDK signs two local fixture identities in and out using controlled token responses. Their signed JWTs are validated by the actual Hono auth middleware and project routes using isolated in-memory data. The test records A’s online and offline cache, B’s controlled outage with DOM/storage exposure observation, B’s successful retry, A’s reauthentication and a direct SDK identity event, all in one browser tab. The account switches keep the same document. The acceptance scenario passed with zero exposure events and no browser page errors. It does not exercise hosted Supabase or deployed infrastructure.
+
+## Task 13 verification — 2026-12-22
+
+- The recorded suite passed 594 tests in 87 files with two live Docker cases skipped. A separate Docker run passed 17 tests, including all three live cases.
+- Browser and room acceptance recorded 12 passes, two failures and one skip across 15 cases. The failures are the hosted runtime RPC case (TASK-061) and the hosted role-downgrade case (BUG-026), both in `tests/e2e/hosted-release.spec.ts`. The skip is the staged lifecycle in `tests/e2e/workspace.spec.ts`.
+- Hosted cases create real accounts. They need an explicitly authorized development or staging project and the variables listed in the [release-readiness report](release-readiness-task13.md). Never point them at production.
+- Hosted development evidence used a local Wrangler Worker. It does not demonstrate a deployed Worker.
+
+## TASK-063 verification — 2026-12-23
+
+- All 629 non-browser tests in 91 files passed: 302 web, 141 API, 63 runtime, 109 package and 14 root tests. Three live Docker cases skipped while suites ran in parallel, because the Docker check timed out. They passed when run alone.
+- Typecheck, lint and build passed. `format:check` reports only the untracked handoff files `docs/CLAUDE.md` and `docs/CLAUDE_CODE_HANDOFF.md`.
+- `apps/api/tests/helpers/supabaseStub.ts` runs the real Supabase client against a stubbed HTTP boundary. Use it for outage and authorization tests instead of mocking services.
+- Run suites with one `--project` flag per suite. The path filter `tests/` also matches every package's test folder and runs the runtime pairing suite twice on one port.
+- Local `wrangler dev` checks used a stub database and synthetic users. Browser and hosted suites were not rerun. This is not hosted evidence.
+
+## TASK-064 verification — 2026-12-23
+
+All results are local except the hosted run named below. None is deployed or staging evidence.
+
+- All 665 non-browser tests in 92 files passed: 306 web, 221 API, protocol, security and shared, 71 other package, 63 runtime and 4 root integration tests. The RT-04 Docker timeout test missed its 1500 ms limit once while lint and formatting ran beside it, then passed when the suite ran alone.
+- Typecheck, lint and build passed. `format:check` reports only `docs/CLAUDE.md` and `docs/CLAUDE_CODE_HANDOFF.md`.
+- `roomAuthorization.test.ts` covers writes, reads, the linearization point, outages, presence, isolation and forged headers with controlled timing. Of its first run with the identity suite, 28 of 37 tests failed before the fix.
+- Twenty live checks passed with two separate `wrangler dev` processes sharing one Durable Object, and role changes written directly to PostgreSQL 17. They include an outage, an idle removed member and a killed and restarted room.
+- The unmodified `hosted room denies document writes from a connection opened before role downgrade` test fails on `6997de0` and passes on this change against the same stand-in. The stand-in implements only part of PostgREST.
+- **Hosted development:** the same unmodified test passed against the hosted development Supabase project with a local Worker. The project reference was checked in the Supabase dashboard and the owner confirmed it is development only. This also exercised the membership query on real PostgREST. No fixture accounts or projects remained.
+- `collaboration-presence.spec.ts` passed in Chromium. It now checks that a downgraded page becomes read-only and rejoins without a click.
+
+Delivery latency, from an edit to its arrival at each other client, with about five edits a second per person. The added delay applies to every database request.
+
+| Room      | People | Added database delay | Query p95 | Delivery p50 | Delivery p95 | Maximum  |
+| --------- | ------ | -------------------- | --------- | ------------ | ------------ | -------- |
+| `6997de0` | 5      | none, no query made  | none      | 5.0 ms       | 19.8 ms      | 38.1 ms  |
+| TASK-064  | 5      | 0 ms                 | 8.7 ms    | 19.7 ms      | 39.7 ms      | 69.3 ms  |
+| TASK-064  | 5      | 20 ms                | 39.4 ms   | 69.7 ms      | 101.3 ms     | 108.8 ms |
+| TASK-064  | 5      | 50 ms                | 71.5 ms   | 124.3 ms     | 164.3 ms     | 694.3 ms |
+| TASK-064  | 5      | 100 ms               | 119.1 ms  | 206.2 ms     | 261.9 ms     | 738.2 ms |
+
+With 20 people the test machine was saturated. The old room reached a p95 of 5378.5 ms and the new room 1036.5 ms at 50 ms added delay, so that load needs staging.
+
+When two `wrangler dev` processes share a Durable Object, give each run its own `WRANGLER_REGISTRY_PATH`. Entries left by a killed process made cross-process joins fail with "Network connection lost".
+
+## TASK-065 verification — 2026-12-23
+
+All results are local with synthetic values. None is hosted or staging evidence.
+
+- **Full suite:** all 97 test files passed with no global Git identity, using the same command as CI: 771 tests passed and 3 live Docker tests skipped. Coverage was 87.56% lines and statements, 82.16% branches and 86.38% functions.
+- **Guards:** `scripts/staging.test.ts` covers a wrong project reference, account, Worker name, database and build, missing settings, refused production, and hosted tests against an unidentified project. It also checks the output filter and both workflows.
+- **Hosted tests refuse to start:** with only the old opt-in flag set, all four stopped before any request.
+- **Staging web build:** built with a synthetic manifest beside the real `.env.local`. The result held the staging addresses, and neither the development address nor its key.
+- **Real Worker code:** in `wrangler dev`, missing settings returned 503 on every route tried. An unreachable database was reported as `degraded`, including for simultaneous requests.
+- Lint, the build and every typecheck passed, including the scripts and browser tests.
+- `collaboration-presence.spec.ts` and `project-cache-isolation.spec.ts` passed in Chromium against the production build.
+- **Migration rehearsal:** `pnpm db:rehearse` passed on a throwaway PostgreSQL 17 container. All ten migrations applied on plain PostgreSQL and under Supabase-like limits, a second run changed nothing, and the public role was refused. Its first run stopped before any migration because of a mistake in the script, now fixed.
+- **Not run:** the staging workflow, every hosted test, and the other browser suites.

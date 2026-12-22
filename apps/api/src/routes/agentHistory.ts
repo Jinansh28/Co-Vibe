@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
+import { normalizeWorkspaceId } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import { getAgentHistoryService } from '../services/agentHistoryService.js';
 import { getProjectService } from '../services/projectService.js';
@@ -73,7 +74,7 @@ const UpdateTaskStatusSchema = z.object({
 
 // GET /api/v1/workspaces/:wsId/agent/tasks
 agentHistoryRoutes.get('/workspaces/:wsId/agent/tasks', async (c) => {
-  const wsId = c.req.param('wsId');
+  const wsId = normalizeWorkspaceId(c.req.param('wsId'));
   const authError = await authorizeWorkspaceAccess(c, wsId, false);
   if (authError) return authError;
 
@@ -84,7 +85,7 @@ agentHistoryRoutes.get('/workspaces/:wsId/agent/tasks', async (c) => {
 
 // POST /api/v1/workspaces/:wsId/agent/tasks
 agentHistoryRoutes.post('/workspaces/:wsId/agent/tasks', async (c) => {
-  const wsId = c.req.param('wsId');
+  const wsId = normalizeWorkspaceId(c.req.param('wsId'));
   const authError = await authorizeWorkspaceAccess(c, wsId, true);
   if (authError) return authError;
 
