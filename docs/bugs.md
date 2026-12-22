@@ -1074,7 +1074,7 @@ The room stores the complete document as one value under `docState`. Cloudflare 
 
 ## BUG-031 — CI fails on `main` because Git fixtures need a global Git identity
 
-**Status:** Fixed locally on 2026-12-23. GitHub has not run the fix.
+**Status:** Fixed on 2026-12-23. Confirmed by GitHub on the pull request and on `main`.
 
 **Severity:** S2 (Medium). The coverage gate and everything after it stopped working.
 
@@ -1084,7 +1084,7 @@ The fixtures create a commit without setting an author. Developer computers have
 
 **Evidence.** The job log needs a sign-in, so the cause comes from reproduction. The failing commit `fd24335` passed all 593 tests here, with coverage above every threshold (85.53% lines, 81.71% branches). The same commit with no Git identity failed exactly these eight tests.
 
-**Fix.** Each fixture repository sets its own identity. All 12 tests in the package pass without a global one.
+**Fix.** Each fixture repository sets its own identity. All 12 tests in the package pass without a global one. CI passed every step, including coverage and the migration rehearsal, on `d14c383` and on the merge commit `3a902c0`.
 
 ## BUG-032 — Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests
 

@@ -101,13 +101,29 @@ describe('environment selection', () => {
 });
 
 describe('staging manifest', () => {
-  it('refuses the committed file until the resources exist, and names what is missing', () => {
-    const committed = JSON.parse(
+  it.each([
+    'supabase.projectRef',
+    'supabase.url',
+    'supabase.poolerHost',
+    'cloudflare.accountId',
+    'cloudflare.workerUrl',
+    'web.origin',
+    'web.allowedOrigins',
+  ])('refuses a manifest where only %s is not set, and names it', (name) => {
+    const [group, key] = name.split('.');
+    const input = fixture();
+    input[group][key] = null;
+    expect(() => parseManifest(input)).toThrow(new RegExp(`Not set: ${name}$`));
+    expect(exitCode(() => parseManifest(input))).toBe(EXIT.missing);
+  });
+
+  it('refuses the committed file until every resource exists', () => {
+    const { supabase, cloudflare, web } = JSON.parse(
       fs.readFileSync(path.join(rootDir, 'config/staging.manifest.json'), 'utf8')
     );
-    if (committed.supabase.projectRef !== null) return void expect(loadManifest()).toBeTruthy();
-    expect(() => loadManifest()).toThrow(/supabase\.projectRef.*cloudflare\.accountId/);
-    expect(exitCode(() => loadManifest())).toBe(EXIT.missing);
+    const values = [supabase, cloudflare, web].flatMap((group) => Object.values(group));
+    const incomplete = values.some((value: any) => value === null || value.length === 0);
+    expect(exitCode(() => loadManifest())).toBe(incomplete ? EXIT.missing : undefined);
   });
 
   it('refuses a missing or unreadable file', () => {
@@ -146,12 +162,18 @@ describe('staging manifest', () => {
 
 describe('staging Worker configuration', () => {
   const filled = async () => {
-    const text = fs
-      .readFileSync(STAGING_CONFIG, 'utf8')
-      .replace('account_id = "NOT_CREATED"', `account_id = "${ACCOUNT}"`)
-      .replace('SUPABASE_URL = "NOT_CREATED"', `SUPABASE_URL = "${manifest.supabase.url}"`)
-      .replace('SUPABASE_REF = "NOT_CREATED"', `SUPABASE_REF = "${REF}"`)
-      .replaceAll('"NOT_CREATED"', `"${manifest.web.origin}"`);
+    let text = fs.readFileSync(STAGING_CONFIG, 'utf8');
+    for (const [key, value] of Object.entries({
+      account_id: ACCOUNT,
+      SUPABASE_URL: manifest.supabase.url,
+      EXPECTED_SUPABASE_REF: REF,
+      ALLOWED_ORIGINS: manifest.web.origin,
+      FRONTEND_URL: manifest.web.origin,
+    })) {
+      const line = new RegExp(`^${key} = ".*"$`, 'm');
+      expect(text, key).toMatch(line);
+      text = text.replace(line, `${key} = "${value}"`);
+    }
     const file = path.join(dir, 'wrangler.toml');
     fs.writeFileSync(file, text);
     return readWranglerConfig(file);
@@ -163,11 +185,10 @@ describe('staging Worker configuration', () => {
     expect(() => checkWranglerConfig(config, manifest)).not.toThrow();
   });
 
-  it('refuses the committed placeholders and the production file', async () => {
+  it('matches the committed manifest, and refuses another project and the production file', async () => {
     const committed = await readWranglerConfig();
-    if (committed.account_id === 'NOT_CREATED') {
-      expect(() => checkWranglerConfig(committed, manifest)).toThrow(/account_id does not match/);
-    }
+    expect(() => checkWranglerConfig(committed, loadManifest())).not.toThrow();
+    expect(() => checkWranglerConfig(committed, manifest)).toThrow(/account_id does not match/);
     const production = await readWranglerConfig(path.join(rootDir, 'apps/api/wrangler.toml'));
     expect(() => checkWranglerConfig(production, manifest)).toThrow(/name does not match/);
   });
@@ -481,8 +502,12 @@ describe('browser tests', () => {
       hostedTarget({ ...settings, SUPABASE_URL: `https://${OTHER_REF}.supabase.co` }, load).supabase
     ).toBe(`https://${REF}.supabase.co`);
 
-    // The committed manifest names no project yet.
-    expect(exitCode(() => hostedTarget(settings))).toBe(EXIT.missing);
+    // A manifest that names no project stops the tests, whatever the environment says.
+    const unidentified = fixture();
+    unidentified.supabase.projectRef = null;
+    expect(exitCode(() => hostedTarget(settings, () => parseManifest(unidentified)))).toBe(
+      EXIT.missing
+    );
     expect(exitCode(() => hostedTarget({ ...settings, COVIBE_HOSTED_TARGET: '1' }, load))).toBe(
       EXIT.mismatch
     );

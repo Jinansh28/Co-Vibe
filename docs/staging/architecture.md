@@ -1,6 +1,6 @@
 # Staging architecture
 
-**Status:** Approved. Repository changes from TASK 15 Phase C are implemented locally, 2026-12-23. **No cloud resource exists**, nothing has been deployed, and no migration has run on a hosted project. Each of those still needs separate approval.
+**Status:** Approved. Repository changes from TASK 15 Phase C are merged to `main`, 2026-12-23. The Cloudflare account, empty Pages project, Supabase project and GitHub environment exist. **Nothing has been deployed**, and no migration has run on a hosted project. Each of those still needs separate approval.
 
 **Release decision:** still NO-GO. BUG-026 stays open until its deployed-Worker tests and p95 target pass in staging.
 
@@ -173,7 +173,7 @@ The check reads no rows. A good result is reused for 60 seconds and a bad one fo
 
 ### Separate configuration file
 
-`apps/api/wrangler.staging.toml`, with `NOT_CREATED` in place of each value that does not exist yet:
+`apps/api/wrangler.staging.toml`. Its account, Supabase and web values are copies of the manifest, and the target check requires an exact match:
 
 ```toml
 name = "co-vibe-api-staging"
@@ -368,7 +368,7 @@ This design needs its own approval as part of TASK-061. The first staging deploy
 ### Staging runtime setup
 
 - Port 7891, so a development runtime on 7890 is never mistaken for it.
-- Settings come from one staging file outside the repository. The launcher turns off `.env` loading, which needs a small source change.
+- Settings come from one staging file outside the repository. The launcher refuses to start if the runtime could also find a `.env` file.
 - A new, empty workspace folder. The launcher refuses a folder inside the repository or one used by development.
 - At startup, the runtime reads the Worker's health check and stops unless it reports `staging`.
 - Each tester runs it on their own computer. Nothing is hosted.
@@ -476,7 +476,7 @@ Phase C updated the tracking documents, `CLAUDE.md`, `README.md` and `.env.examp
 
 ## 14. Order for Phase C
 
-Steps 1 to 5 are implemented in the repository and await review. They created nothing outside it. The container rehearsal in step 4 passed on 2026-12-23. The hosted load test in step 5 is not built.
+Steps 1 to 5 are implemented and merged to `main`. They created no cloud resource. The container rehearsal in step 4 passed on 2026-12-23. The hosted load test in step 5 is not built.
 
 1. Find and fix the coverage failure in CI, and the two unformatted files.
 2. Add the manifest, its checker, and refusal in the existing deploy and migrate commands.

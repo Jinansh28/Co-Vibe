@@ -21,7 +21,7 @@
 
 ```text
 Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-065 (Isolated staging, "Task 15") — repository changes implemented, awaiting review
+Current Task:       TASK-066 (Staging provisioning, "Task 16") — the four approved resources exist, nothing is deployed
 Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verification)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -2718,12 +2718,22 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 ### TASK-065 — Isolated staging environment (Priority P0)
 
-- **Status:** REPOSITORY CHANGES IMPLEMENTED, AWAITING REVIEW (2026-12-23). No cloud resource exists.
+- **Status:** MERGED to `main` in `3a902c0` (2026-12-23). It created no cloud resource.
 - **Depends on:** TASK-064. Known as "Task 15". The design is in [docs/staging](staging/architecture.md).
 - **Done:** CI fix, staging manifest and target checks, Worker self-check, runtime ownership per user, migration runner and 010, staging commands, and the manual staging workflow. Tracks BUG-031 to BUG-035.
 - **Validation:** see [testing.md](testing.md#task-065-verification--2026-12-23).
 - **Not done:** the p95 load test, the leftover-account command, and everything that needs real staging accounts.
 - **Next, each with its own approval:** create the accounts, fill in the manifest, migrate, deploy, run hosted tests, measure p95.
+
+### TASK-066 — Staging provisioning (Priority P0)
+
+- **Status:** IN PROGRESS (2026-12-23). Known as "Task 16". Depends on TASK-065.
+- **Done:** the merge and CI were verified, the `staging-infrastructure` branch was created, and tools and account access were checked without changing anything.
+- **Created and verified:** the GitHub `staging` environment, without secrets, the Supabase project, without migrations, the Cloudflare account, and the Pages project, without a deployment.
+- **Configured:** the manifest and the staging Worker file. `staging:check` passes. This proves the files agree, not that staging works.
+- **Next:** the owner creates the keys and secrets.
+- **Still to build here:** the load test with room timing, saved IDs for cleanup, the leftover-account command, and hosted tests for member removal, large documents, failed writes and two runtimes.
+- **Gates:** creating resources, migrating, deploying the Worker, deploying Pages and running hosted tests each need separate approval.
 
 ### Engineering audit follow-up — 2026-12-16
 

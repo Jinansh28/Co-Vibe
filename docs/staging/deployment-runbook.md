@@ -90,14 +90,15 @@ This changes only repository scripts. It does not touch production resources.
 
 Do these only after Phase C is reviewed. I cannot create accounts, accept terms or enter secrets for you.
 
-- [ ] **Cloudflare:** create a separate account for staging. Turn on two-factor authentication. Note the account ID.
-- [ ] **Cloudflare:** choose a `workers.dev` name and create the Pages project `co-vibe-web-staging` with direct upload. Note both addresses. Cloudflare may add characters to the Pages address.
+- [x] **Cloudflare:** create a separate account for staging. Done on 2026-12-23. Its ID is in the manifest. The owner reports that two-factor authentication is on. This could not be checked from here.
+- [x] **Cloudflare:** create the empty Pages project `co-vibe-web-staging`. Done on 2026-12-23, with production branch `main`, no Git connection and no deployments. When an AI agent runs `wrangler pages project create`, Wrangler 4.133 redirects it to a Workers deployment. `--force` creates a plain Pages project instead.
+- [x] **Cloudflare:** note the `workers.dev` name. It is `cicada3301`, confirmed from the owner's dashboard on 2026-12-23. The account held no Workers then.
 - [ ] **Cloudflare:** create a token with only Workers Scripts and Pages edit permissions. I could not confirm that a token can be limited to one Worker, which is another reason for a separate account. Set an expiry date.
-- [ ] **Supabase:** create the project with [these settings](migration-runbook.md#project-setup).
+- [x] **Supabase:** create the project with [these settings](migration-runbook.md#project-setup). Created on 2026-12-23. Its name, reference, region and pooler host were verified, and it signs with ES256. Keys, sign-in settings and SSL enforcement are still to do.
 - [ ] **Secrets:** generate `RUNTIME_JWT_SECRET` and, if the project uses ES256, a separate `SUPABASE_JWT_SECRET`.
 - [ ] **AI provider:** create a staging-only key with a spending limit.
-- [ ] **GitHub:** create the `staging` environment with the rules below.
-- [ ] **Manifest:** send me the non-secret values, or fill them in and commit after review.
+- [x] **GitHub:** create the `staging` environment with the rules below. Created and verified on 2026-12-23, ID `31803401168`. Reviewer `Jinansh28`, `main` only, administrator bypass off. It has no secrets or variables yet.
+- [x] **Manifest:** all values are filled in and verified, and `apps/api/wrangler.staging.toml` matches them. `staging:check` passes.
 
 ## Normal procedure
 
@@ -133,7 +134,7 @@ Do these only after Phase C is reviewed. I cannot create accounts, accept terms 
 
 ### What was checked
 
-- `Jinansh28/Co-Vibe` is **public** and owned by a personal account. It has no environments.
+- `Jinansh28/Co-Vibe` is **public** and owned by a personal account. It had no environments before `staging` was created on 2026-12-23.
 - The account's paid plan is not visible publicly. It does not matter while the repository is public: GitHub offers [required reviewers, wait timers and branch rules on public repositories](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) with every plan.
 - If the repository becomes private, required reviewers are lost on Free, Pro and Team. On Free, environment secrets are lost too. Staging deployment must then move back to the owner's computer.
 - Repository variables and secrets could not be listed without a sign-in.
@@ -151,7 +152,7 @@ Do these only after Phase C is reviewed. I cannot create accounts, accept terms 
 
 ### Workflow
 
-[`.github/workflows/staging.yml`](../../.github/workflows/staging.yml). GitHub shows the manual start button only when the file is on `main`. It has not run yet.
+[`.github/workflows/staging.yml`](../../.github/workflows/staging.yml). The file is on `main`, so GitHub shows its manual start button. **Do not start it until the secrets are set and the operation is approved.** It has not run yet.
 
 | Operation       | Does                                                        | `confirm` input       |
 | --------------- | ----------------------------------------------------------- | --------------------- |
@@ -189,4 +190,4 @@ The repository is public, so assume anyone can read logs and download reports.
 - The `staging-e2e` job is gone. It would have run on every push to `main` once `E2E_BASE_URL` was set, without checking the target or asking for approval.
 - It receives no secrets or variables, and its token can only read the repository. A test keeps it that way.
 - It now also typechecks the scripts and rehearses the migrations on a throwaway database.
-- The coverage failure is fixed locally. GitHub confirms it only after a push.
+- The coverage failure is fixed. CI passed on `main` on 2026-12-23.
