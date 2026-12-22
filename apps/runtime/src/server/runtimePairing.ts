@@ -4,12 +4,17 @@ import {
   type PairingVerifyRequest,
   type RuntimeGrant,
 } from '@co-vibe/protocol';
-import type { TokenManager } from '../auth/tokenManager.js';
+import type { CheckRuntimeGrantAccess, TokenManager } from '../auth/tokenManager.js';
+
+export interface PairingApproval {
+  grant: RuntimeGrant;
+  checkAccess: CheckRuntimeGrantAccess;
+}
 
 export type ApproveRuntimePairing = (
   request: PairingVerifyRequest,
   signal: AbortSignal
-) => Promise<RuntimeGrant | null>;
+) => Promise<PairingApproval | null>;
 
 async function readPairingCode(workspaceId: string, signal: AbortSignal): Promise<string> {
   if (!process.stdin.isTTY) return '';
@@ -56,7 +61,24 @@ export function createRuntimePairing(
       }
       signal.throwIfAborted();
       onGrant(grant, token);
-      return grant;
+      return {
+        grant,
+        checkAccess: async () => {
+          try {
+            const validation = await fetch(new URL('/api/v1/runtime/pairing/validate', workerUrl), {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${token}` },
+              redirect: 'error',
+              signal: AbortSignal.timeout(10000),
+            });
+            if (validation.status === 204) return 'allowed';
+            if (validation.status === 401 || validation.status === 403) return 'revoked';
+            return 'unavailable';
+          } catch {
+            return 'unavailable';
+          }
+        },
+      };
     } finally {
       awaitingApproval = false;
     }

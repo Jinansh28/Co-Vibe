@@ -56,4 +56,18 @@ describe('redactSecrets', () => {
     expect(redactSecrets(null as any)).toBe(null);
     expect(redactSecrets(undefined as any)).toBe(undefined);
   });
+  it('redacts ordinary environment assignments for secrets and credentials', () => {
+    expect(
+      redactSecrets(
+        'FIXTURE_SECRET=fixture-not-a-provider-token\nDATABASE_URL="postgres://user:pass@localhost/db"\nNODE_ENV=test'
+      )
+    ).toBe('FIXTURE_SECRET=[REDACTED_SECRET]\nDATABASE_URL=[REDACTED_SECRET]\nNODE_ENV=test');
+  });
+  it('redacts multiline private key material in ordinary content', () => {
+    expect(
+      redactSecrets(
+        'before\n-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----\nafter'
+      )
+    ).toBe('before\n[REDACTED_SECRET]\nafter');
+  });
 });

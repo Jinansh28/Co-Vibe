@@ -3,6 +3,7 @@ import { verify } from 'hono/jwt';
 import { RuntimeGrantSchema, type RuntimeGrant } from '@co-vibe/protocol';
 import { resolveJwtSecret, type Env } from '../middleware/auth.js';
 import { runtimeBridge } from '../services/runtimeBridge.js';
+import { runtimeGrantHasWriteAccess } from './runtimePairing.js';
 
 export const runtimeWsRoutes = new Hono<Env>();
 
@@ -61,6 +62,13 @@ runtimeWsRoutes.get('/', async (c) => {
     );
   }
 
+  try {
+    if (!(await runtimeGrantHasWriteAccess(payload, c.env)))
+      return c.json({ error: 'Runtime access revoked' }, 403);
+  } catch {
+    return c.json({ error: 'Runtime authorization unavailable' }, 503);
+  }
+
   const isWsUpgrade = c.req.header('Upgrade') === 'websocket';
 
   if (isWsUpgrade && typeof WebSocketPair !== 'undefined') {
@@ -75,7 +83,7 @@ runtimeWsRoutes.get('/', async (c) => {
       socket: server,
     });
 
-    server.addEventListener('message', (event) => {
+    server.addEventListener('message', async (event) => {
       try {
         if (Date.now() >= payload.exp * 1000) {
           cleanup();
@@ -87,6 +95,12 @@ runtimeWsRoutes.get('/', async (c) => {
         const msg: { type?: unknown; id?: unknown } | null = JSON.parse(rawData);
 
         if (msg?.type === 'ping') {
+          const allowed = await runtimeGrantHasWriteAccess(payload, c.env).catch(() => false);
+          if (!allowed) {
+            cleanup();
+            server.close(1008, 'Runtime authorization unavailable or revoked');
+            return;
+          }
           server.send(
             JSON.stringify({
               type: 'pong',

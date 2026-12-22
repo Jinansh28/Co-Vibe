@@ -15,7 +15,7 @@ describe('DockerManager Unit & Integration Tests', () => {
     try {
       const pingPromise = dockerManager.getDockerInstance().ping();
       const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('timeout')), 1500)
+        setTimeout(() => reject(new Error('timeout')), 5000)
       );
       await Promise.race([pingPromise, timeoutPromise]);
 
@@ -36,7 +36,7 @@ describe('DockerManager Unit & Integration Tests', () => {
       void err;
       isDockerAvailable = false;
     }
-  });
+  }, 30000);
 
   describe('Security & Configuration Validation', () => {
     afterEach(() => {
@@ -69,7 +69,7 @@ describe('DockerManager Unit & Integration Tests', () => {
       ]);
     });
 
-    it('RT-03: throws an error if hostPath attempts to mount docker.sock', async () => {
+    it('RT-03: throws an error if hostPath attempts to mount docker.sock', async ({ skip }) => {
       await expect(
         dockerManager.createContainer({
           workspaceId: 'test-security',
@@ -153,9 +153,11 @@ describe('DockerManager Unit & Integration Tests', () => {
       }
     });
 
-    it('RT-02 & RT-03: spawns sandbox container with CapDrop ALL, no-new-privileges, UID 10001, --network=none, and inaccessible docker.sock', async () => {
+    it('RT-02 & RT-03: spawns sandbox container with CapDrop ALL, no-new-privileges, UID 10001, --network=none, and inaccessible docker.sock', async ({
+      skip,
+    }) => {
       if (!isDockerAvailable) {
-        console.warn('Docker daemon not reachable; skipping live container integration test.');
+        skip();
         return;
       }
 

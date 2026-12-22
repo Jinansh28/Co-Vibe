@@ -5,13 +5,19 @@ import { getProjectService } from '../services/projectService.js';
 
 export const projectRoutes = new Hono<Env>();
 
+function projectForMember<T extends { joinCode?: string }>(project: T, role: string | undefined) {
+  if (role === 'owner') return project;
+  const { joinCode: _ownerInvite, ...visible } = project;
+  return visible;
+}
+
 // GET /api/v1/projects - List user's projects
 projectRoutes.get('/', async (c) => {
   c.header('Cache-Control', 'private, no-store');
   const authUser = c.get('authUser');
   const service = getProjectService(c.env);
   const projects = await service.listUserProjects(authUser.sub, authUser.email);
-  return c.json({ projects });
+  return c.json({ projects: projects.map((project) => projectForMember(project, project.role)) });
 });
 
 // POST /api/v1/projects - Create project
@@ -95,7 +101,7 @@ projectRoutes.get('/:id', async (c) => {
   }
 
   return c.json({
-    project: result.project,
+    project: projectForMember(result.project, result.role),
     role: result.role,
     members: result.members,
     workspaces: result.workspaces,
@@ -138,5 +144,8 @@ projectRoutes.post('/join', async (c) => {
     return c.json({ error: 'Conflict', message: 'You are already a member of this project' }, 409);
   }
 
-  return c.json({ project: result.project, member: result.member }, 201);
+  return c.json(
+    { project: projectForMember(result.project, result.member.role), member: result.member },
+    201
+  );
 });

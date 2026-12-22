@@ -4,6 +4,7 @@ import { ContextRetriever } from '@co-vibe/context';
 import { AgentTaskProgressPayload } from '@co-vibe/protocol';
 import { AIProvider, AIMessage } from './model/interface.js';
 import { ToolRegistry } from './tools/registry.js';
+import { isSensitiveWorkspacePath, redactSecrets } from '@co-vibe/security';
 
 export interface RepairLoopOptions {
   stateMachine: AgentStateMachine;
@@ -41,7 +42,7 @@ export async function runRepairLoop(
       );
     }
 
-    const failureMessage = formatTestFailures(currentFailure);
+    const failureMessage = redactSecrets(formatTestFailures(currentFailure));
     const repairPrompt = `The previous code changes resulted in test failures. Please fix the following issues:\n\n${failureMessage}\n\nAnalyze the failures and modify the code to make the tests pass.`;
 
     const stackTrace = currentFailure.failedSpecs.map((s) => s.message).join('\n');
@@ -50,7 +51,10 @@ export async function runRepairLoop(
       options.workspaceFiles,
       stackTrace
     );
-    const contextString = contextChunks.map((c) => `File: ${c.file}\n${c.content}`).join('\n\n');
+    const contextString = contextChunks
+      .filter((c) => !isSensitiveWorkspacePath(c.file))
+      .map((c) => `File: ${c.file}\n${redactSecrets(c.content)}`)
+      .join('\n\n');
 
     const messages: AIMessage[] = [
       ...previousMessages,
@@ -119,7 +123,9 @@ export async function runRepairLoop(
     if (currentFailure.passed) {
       if (options.onProgress)
         options.onProgress('SUCCESS', 'Repair Successful', 'Tests passed after repair', 100);
-      return messages[messages.length - 1].content || 'Repair completed successfully.';
+      return (
+        redactSecrets(messages[messages.length - 1].content) || 'Repair completed successfully.'
+      );
     }
   }
 
@@ -132,6 +138,6 @@ export async function runRepairLoop(
       100
     );
   throw new Error(
-    `Failed to repair tests after ${maxAttempts} attempts.\n${formatTestFailures(currentFailure)}`
+    `Failed to repair tests after ${maxAttempts} attempts.\n${redactSecrets(formatTestFailures(currentFailure))}`
   );
 }

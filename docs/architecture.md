@@ -1747,6 +1747,10 @@ Recommended heartbeat:
 
 These are implementation defaults, not external service guarantees.
 
+A Worker-issued runtime grant binds the approved runtime identity, workspace and authenticated pairing account. The daemon verifies current workspace write membership through the Worker before protected local HTTP operations, including pairing-status checks. A revoked grant is discarded. An unavailable authorization service blocks new protected operations with HTTP 503 until the service returns. The outbound runtime WebSocket also checks membership on registration and heartbeat. Existing processes authorized before a role change are subject to their existing process lifetime and cancellation behavior.
+
+The browser's disconnected Yjs editing and project-list offline cache continue independently of the runtime authorization service. A deployment must update the Worker and runtime together because older runtime grants do not have the pairing-account claim.
+
 Pairing codes must be:
 
 - short-lived;

@@ -2974,6 +2974,8 @@ P0, M. Presence/cursors/selections synchronize.
 **RT-001 — Runtime pairing**  
 P0, M. Local runtime securely registers.
 
+The signed runtime credential includes the pairing account, runtime identity and workspace. `POST /api/v1/runtime/pairing/validate` accepts the Worker-issued runtime bearer credential and returns 204 for current owner/editor membership, 401 for an invalid credential, 403 for revoked access, or 503 when authorization is unavailable. Protected local runtime HTTP operations require a successful membership recheck. Existing deployments require a coordinated Worker/runtime update and new pairing.
+
 **RT-002 — Docker lifecycle**  
 P0, L. Start/stop/recreate.
 

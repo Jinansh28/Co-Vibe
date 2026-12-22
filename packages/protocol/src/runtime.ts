@@ -93,6 +93,7 @@ export const RuntimeGrantSchema = z
     iss: z.literal('co-vibe-worker'),
     aud: z.literal('co-vibe-runtime-bridge'),
     sub: RuntimeIdSchema,
+    userId: z.string().min(1),
     role: z.literal('runtime'),
     workspaceId: RuntimeWorkspaceIdSchema,
     iat: z.number().int().positive(),

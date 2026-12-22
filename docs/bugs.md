@@ -970,3 +970,31 @@ The dashboard now uses an authenticated, account-keyed cache in sessionStorage f
 The mandatory Chromium acceptance scenario passed against the production build using two distinct local signed fixture identities, the actual Supabase client and the real Hono project-list authorization middleware and in-memory service. User A's project and code were cached, survived a same-account offline reload, and were removed on sign-out. User B's pending and forced-failure states contained zero A cards, code controls or project/code values in browser storage, including checks during DOM changes and across all dashboard project views. B retrieved its own project on retry, A retrieved its project after signing back in, and an SDK identity event switched directly to B without a page reload. All ten focused cache-isolation tests and 16 project API tests passed. The hosted staging release scenario remains separate.
 
 The December 1 runtime/room row above is historical. Scoped local grants, RPC sender checks and viewer restrictions have since been implemented and tested. TASK-061 remains blocked on live Worker cross-request RPC ownership. [Current audit](audit.md#186-security)
+
+### Task 13 hosted integration evidence
+
+The mandatory same-browser acceptance also passed using actual hosted Supabase Auth and PostgreSQL, a local Wrangler Worker, and disposable A/B identities. The hosted project rows were confirmed, A's join code and cached card were removed on logout, B's project-list failure produced the intended error, and an observer recorded zero A-data exposures in the DOM or browser storage. B's direct database query for A's exact fixture row and the anonymous query returned zero rows. A reauthenticated successfully. All fixture accounts were removed and their project rows were confirmed deleted. A deployed staging Worker is still outside this verification environment.
+
+## BUG-025 — Previously paired runtime grant retained access after a membership downgrade
+
+**Severity:** S1 (High)
+
+**Component:** Worker runtime pairing and WebSocket authorization, runtime local grant handling.
+
+**Observed:** Two actual hosted accounts paired with the same local runtime. After B's membership was downgraded from editor to viewer, the previously issued local grant still returned HTTP 200 for protected workspace files. A new pairing attempt was correctly rejected.
+
+**Fix:** The Worker-signed runtime grant now includes the account that paired it. Protected runtime HTTP requests recheck current write membership through the Worker; revoked grants are discarded and an unavailable authorization service fails closed. Runtime WebSocket registration and heartbeat also recheck membership. Existing running processes retain their existing cancellation/lifetime behavior. Worker and runtime require a coordinated release and re-pairing. See the [Task 13 release-readiness report](release-readiness-task13.md) for current acceptance results and deployment status.
+
+**Hosted retest:** B's previous grant returned HTTP 403 after the membership downgrade, a replay returned 401, and a new Worker runtime registration with B's grant returned 403. A retained protected access. The scoped runtime defect is fixed in the tested development environment.
+
+## BUG-026 — An already-open collaboration socket retains its former editing role
+
+**Status:** Open, release blocker.
+
+**Severity:** S1 (High)
+
+**Component:** `apps/api/src/routes/workspaceWs.ts`, `apps/api/src/durable-objects/WorkspaceRoom.ts`.
+
+A real hosted editor account joined a workspace and delivered a synthetic Yjs update. After its hosted membership was downgraded to viewer, its existing room socket successfully delivered another update to the owner's client. A new viewer socket could not deliver a write. `workspaceWs.ts` checks membership on upgrade, while `WorkspaceRoom` serializes only the role and authorizes subsequent frames from that snapshot. The room has no authoritative account-bound invalidation mechanism for existing connections.
+
+The new `hosted room denies document writes from a connection opened before role downgrade` regression reproduces this on real hosted Auth and the local Durable Object. No production records were used. A coordinated active-session revocation design is required to enforce changes for senders and recipients while preserving the approved collaboration latency. Production release remains blocked.

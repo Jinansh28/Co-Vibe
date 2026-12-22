@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
-import { sign } from 'hono/jwt';
+import { sign, verify } from 'hono/jwt';
 import {
   PairingRedeemSchema,
   RUNTIME_GRANT_TTL_SECONDS,
   RuntimeIdentitySchema,
+  RuntimeGrantSchema,
   type RuntimeGrant,
 } from '@co-vibe/protocol';
 import { resolveJwtSecret, type Env } from '../middleware/auth.js';
@@ -92,6 +93,7 @@ runtimePairingExchangeRoutes.post('/exchange', async (c) => {
     iss: 'co-vibe-worker',
     aud: 'co-vibe-runtime-bridge',
     sub: runtimeId,
+    userId,
     role: 'runtime',
     workspaceId,
     iat,
@@ -99,4 +101,34 @@ runtimePairingExchangeRoutes.post('/exchange', async (c) => {
   };
   c.header('Cache-Control', 'no-store');
   return c.json({ token: await sign(grant, secret.secret, 'HS256'), grant });
+});
+
+/** Recheck an issued grant against current membership before local protected access. */
+export async function runtimeGrantHasWriteAccess(grant: RuntimeGrant, env: Env['Bindings']) {
+  const membership = await getProjectService(env).checkWorkspaceMembership(
+    grant.workspaceId,
+    grant.userId
+  );
+  return membership.status === 'ok' && ['owner', 'editor'].includes(membership.role);
+}
+
+runtimePairingExchangeRoutes.post('/validate', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  const secret = resolveJwtSecret('runtime', c.env);
+  if (!secret.ok) return c.json({ error: 'Runtime authorization unavailable' }, 503);
+  const token = c.req.header('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
+  if (!token) return c.json({ error: 'Missing runtime grant' }, 401);
+  let grant: RuntimeGrant;
+  try {
+    grant = RuntimeGrantSchema.parse(await verify(token, secret.secret, 'HS256'));
+  } catch {
+    return c.json({ error: 'Invalid or expired runtime grant' }, 401);
+  }
+  try {
+    if (!(await runtimeGrantHasWriteAccess(grant, c.env)))
+      return c.json({ error: 'Runtime access revoked' }, 403);
+    return c.body(null, 204);
+  } catch {
+    return c.json({ error: 'Runtime authorization unavailable' }, 503);
+  }
 });

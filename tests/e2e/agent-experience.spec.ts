@@ -164,13 +164,17 @@ test('agent panel consumes real runtime progress, stages changes, preserves stat
       if (request.workspaceId !== workspace || request.challengeId !== challengeId) return null;
       const iat = Math.floor(Date.now() / 1000);
       return {
-        workspaceId: workspace,
-        sub: identity.runtimeId,
-        iat,
-        exp: iat + 300,
-        role: 'runtime',
-        iss: 'co-vibe-worker',
-        aud: 'co-vibe-runtime-bridge',
+        grant: {
+          workspaceId: workspace,
+          userId: 'fixture-account',
+          sub: identity.runtimeId,
+          iat,
+          exp: iat + 300,
+          role: 'runtime',
+          iss: 'co-vibe-worker',
+          aud: 'co-vibe-runtime-bridge',
+        },
+        checkAccess: async () => 'allowed',
       };
     },
   });

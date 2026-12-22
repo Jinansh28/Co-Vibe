@@ -118,14 +118,16 @@ describe('Runtime pairing Worker and daemon exchange', () => {
 
     userInput = challenge.code;
     const grant = await approve(request, new AbortController().signal);
-    expect(grant).toMatchObject({
+    expect(grant?.grant).toMatchObject({
       sub: manager.getIdentity().runtimeId,
+      userId: 'editor',
       workspaceId,
       role: 'runtime',
     });
     expect(onGrant).toHaveBeenCalledOnce();
     const [claims, token] = onGrant.mock.calls[0];
-    expect(claims).toEqual(grant);
+    expect(claims).toEqual(grant?.grant);
+    expect(await grant?.checkAccess()).toBe('allowed');
     const registration = await app.request(
       '/ws/runtime',
       {
@@ -136,6 +138,19 @@ describe('Runtime pairing Worker and daemon exchange', () => {
     expect(registration.status).toBe(200);
     expect(await registration.json()).toMatchObject({ workspaceId, runtimeId: claims.sub });
     expect((await redeem(challenge)).status).toBe(401);
+    const lookup = vi.spyOn(inMemoryProjectService, 'checkWorkspaceMembership');
+    try {
+      lookup.mockRejectedValueOnce(new Error('fixture service outage'));
+      expect(await grant?.checkAccess()).toBe('unavailable');
+      lookup.mockResolvedValue({ status: 'forbidden' });
+      expect(await grant?.checkAccess()).toBe('revoked');
+      expect(
+        (await app.request('/ws/runtime', { headers: { Authorization: `Bearer ${token}` } }, env))
+          .status
+      ).toBe(403);
+    } finally {
+      lookup.mockRestore();
+    }
   });
 
   it('rejects missing, mismatched, wrong-key, wrong-code and expired challenges', async () => {

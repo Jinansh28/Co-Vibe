@@ -120,7 +120,11 @@ describe('Pairing Server HTTP Endpoints', () => {
 
   beforeAll(async () => {
     tokenManager = new TokenManager();
-    authToken = tokenManager.createLocalGrant(defaultWorkspace, Date.now() + 60_000).token;
+    authToken = tokenManager.createLocalGrant(
+      defaultWorkspace,
+      Date.now() + 60_000,
+      async () => 'allowed'
+    ).token;
     sandboxMocks = createMockDockerDeps();
     server = createPairingServer(tokenManager, {
       dockerManager: sandboxMocks.dockerManager,
@@ -129,13 +133,17 @@ describe('Pairing Server HTTP Endpoints', () => {
         if (challengeId !== approvedChallenge) return null;
         const iat = Math.floor(Date.now() / 1000);
         return {
-          workspaceId,
-          sub: tokenManager.getIdentity().runtimeId,
-          iat,
-          exp: iat + 60,
-          role: 'runtime',
-          iss: 'co-vibe-worker',
-          aud: 'co-vibe-runtime-bridge',
+          grant: {
+            workspaceId,
+            userId: 'fixture-account',
+            sub: tokenManager.getIdentity().runtimeId,
+            iat,
+            exp: iat + 60,
+            role: 'runtime',
+            iss: 'co-vibe-worker',
+            aud: 'co-vibe-runtime-bridge',
+          },
+          checkAccess: async () => 'allowed',
         };
       },
     });
@@ -158,7 +166,8 @@ describe('Pairing Server HTTP Endpoints', () => {
     const token =
       workspaceId === defaultWorkspace || !validId
         ? authToken
-        : tokenManager.createLocalGrant(workspaceId, Date.now() + 60_000).token;
+        : tokenManager.createLocalGrant(workspaceId, Date.now() + 60_000, async () => 'allowed')
+            .token;
     return { Authorization: `Bearer ${token}`, 'X-Workspace-Id': workspaceId, ...extra };
   }
 
@@ -259,9 +268,17 @@ describe('Pairing Server HTTP Endpoints', () => {
   });
 
   it('rejects unauthenticated, malformed, invalid, and expired bearer tokens with 401 across protected endpoints', async () => {
-    const expiredToken = tokenManager.createLocalGrant('ws-1', Date.now() - 60_000).token;
+    const expiredToken = tokenManager.createLocalGrant(
+      'ws-1',
+      Date.now() - 60_000,
+      async () => 'allowed'
+    ).token;
     const otherTm = new TokenManager();
-    const wrongSigToken = otherTm.createLocalGrant('ws-1', Date.now() + 60_000).token;
+    const wrongSigToken = otherTm.createLocalGrant(
+      'ws-1',
+      Date.now() + 60_000,
+      async () => 'allowed'
+    ).token;
 
     const endpoints: Array<{ url: string; method: string; body?: string }> = [
       { url: `${baseUrl}/api/v1/files`, method: 'GET' },
@@ -320,7 +337,11 @@ describe('Pairing Server HTTP Endpoints', () => {
   });
 
   it('returns 403 Forbidden for a missing or mismatched workspace header', async () => {
-    const scopedToken = tokenManager.createLocalGrant('ws-alpha', Date.now() + 60_000).token;
+    const scopedToken = tokenManager.createLocalGrant(
+      'ws-alpha',
+      Date.now() + 60_000,
+      async () => 'allowed'
+    ).token;
 
     const mismatchRes = await fetch(`${baseUrl}/api/v1/files`, {
       headers: {
@@ -512,6 +533,111 @@ describe('Pairing Server HTTP Endpoints', () => {
       .rm(path.join(process.cwd(), '.workspaces', testWsId), { recursive: true, force: true })
       .catch(() => {});
   });
+
+  it('revalidates an issued runtime grant and denies protected requests when access is revoked or unavailable', async () => {
+    const workspace = 'fixture-revocation-' + Date.now();
+    try {
+      let access: 'allowed' | 'revoked' | 'unavailable' = 'allowed';
+      const grant = tokenManager.createLocalGrant(
+        workspace,
+        Date.now() + 60000,
+        async () => access
+      );
+      const headers = { Authorization: `Bearer ${grant.token}`, 'X-Workspace-Id': workspace };
+      expect((await fetch(`${baseUrl}/api/v1/files`, { headers })).status).toBe(200);
+      access = 'unavailable';
+      expect((await fetch(`${baseUrl}/api/v1/files`, { headers })).status).toBe(503);
+      access = 'allowed';
+      expect((await fetch(`${baseUrl}/api/v1/files`, { headers })).status).toBe(200);
+      access = 'revoked';
+      expect((await fetch(`${baseUrl}/api/v1/files`, { headers })).status).toBe(403);
+      expect((await fetch(`${baseUrl}/api/v1/files`, { headers })).status).toBe(401);
+      expect(
+        await (await fetch(`${baseUrl}/api/v1/pairing/status`, { headers })).json()
+      ).toMatchObject({ paired: false });
+    } finally {
+      await fs.rm(path.join(process.cwd(), '.workspaces', workspace), {
+        recursive: true,
+        force: true,
+      });
+    }
+  });
+
+  it.each([false, true])(
+    'blocks agent commands and excludes protected context (Git: %s)',
+    async (isGit) => {
+      const { MockAIProvider } = await import('@co-vibe/agent');
+      const id = 'ws-agent-protected-' + Date.now();
+      const root = path.join(process.cwd(), '.workspaces', id);
+      await fs.mkdir(root, { recursive: true });
+      await fs.writeFile(path.join(root, '.env'), 'fixture confidential marker');
+      if (isGit) {
+        const { execFile } = await import('node:child_process');
+        const { promisify } = await import('node:util');
+        const git = promisify(execFile);
+        for (const args of [
+          ['init'],
+          ['config', 'user.name', 'Release fixture'],
+          ['config', 'user.email', 'fixture@example.invalid'],
+          ['add', '-f', '.env'],
+          ['commit', '-m', 'fixture'],
+        ])
+          await git('git', args, { cwd: root });
+      }
+      const before = sandboxMocks.spawnedExecCmds.length;
+      const generate = vi
+        .spyOn(MockAIProvider.prototype, 'generate')
+        .mockResolvedValueOnce({
+          message: {
+            role: 'assistant',
+            content: '',
+            tool_calls: [
+              {
+                id: 'read',
+                type: 'function',
+                function: { name: 'read_file', arguments: JSON.stringify({ path: '.env' }) },
+              },
+              {
+                id: 'exec',
+                type: 'function',
+                function: {
+                  name: 'run_command',
+                  arguments: JSON.stringify({ command: 'node', args: ['--version'] }),
+                },
+              },
+            ],
+          },
+          finishReason: 'tool_calls',
+        })
+        .mockResolvedValueOnce({
+          message: { role: 'assistant', content: 'Finished review' },
+          finishReason: 'stop',
+        });
+      try {
+        process.env.AI_PROVIDER = 'mock';
+        const response = await fetch(`${baseUrl}/api/v1/agent/run`, {
+          method: 'POST',
+          headers: authHeaders({ 'Content-Type': 'application/json', 'X-Workspace-Id': id }),
+          body: JSON.stringify({ prompt: 'fixture confidential marker' }),
+        });
+        expect(response.status).toBe(200);
+        await response.text();
+        const first = generate.mock.calls[0][0];
+        expect(first.messages[0].content).not.toContain('fixture confidential marker');
+        const returned = generate.mock.calls[1][0].messages
+          .filter((message) => message.role === 'tool')
+          .map((message) => message.content)
+          .join('\n');
+        expect(returned).toContain('PROTECTED_WORKSPACE_FILE');
+        expect(returned).toContain(isGit ? 'AGENT_PROTECTED_CONTEXT' : 'AGENT_ISOLATION_REQUIRED');
+        expect(sandboxMocks.spawnedExecCmds).toHaveLength(before);
+      } finally {
+        generate.mockRestore();
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    },
+    20000
+  );
 
   it('POST /api/v1/agent/run accepts optional visual snapshot image and passes to agent', async () => {
     process.env.AI_PROVIDER = 'mock';

@@ -201,4 +201,30 @@ describe('AgentOrchestrator', () => {
       expect.objectContaining({ state: 'FAILED', message: 'provider crashed' })
     );
   });
+  it('excludes protected context and redacts recognized secrets before sending model input', async () => {
+    const generate = vi.fn().mockResolvedValue({
+      message: { role: 'assistant', content: 'FIXTURE_SECRET=echoed-fixture' },
+      finishReason: 'stop',
+    });
+    const orchestrator = new AgentOrchestrator({
+      provider: { supportsToolCalling: true, generate, stream: vi.fn() },
+      toolRegistry: new ToolRegistry(),
+      stateMachine: new AgentStateMachine(),
+      contextRetriever: new ContextRetriever(),
+      taskId: 'task-secret',
+      runId: 'run-secret',
+      workspaceFiles: new Map([
+        ['.env', 'shared keyword unique-secret-file'],
+        ['public.txt', 'shared keyword\nFIXTURE_SECRET=unique-secret-value'],
+      ]),
+    });
+    expect(await orchestrator.runTask('shared keyword\nFIXTURE_TOKEN=unique-prompt-secret')).toBe(
+      'FIXTURE_SECRET=[REDACTED_SECRET]'
+    );
+    const sent = JSON.stringify(generate.mock.calls[0][0]);
+    expect(sent).not.toContain('unique-secret-file');
+    expect(sent).not.toContain('unique-secret-value');
+    expect(sent).not.toContain('unique-prompt-secret');
+    expect(sent).toContain('[REDACTED_SECRET]');
+  });
 });

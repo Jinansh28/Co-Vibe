@@ -105,7 +105,12 @@ describe('OllamaProvider', () => {
     global.fetch = vi.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => ({
-        message: { role: 'assistant', content: '', tool_calls: [{ id: 't1', type: 'function' }] },
+        message: {
+          role: 'assistant',
+          content: '',
+          tool_calls: [{ function: { name: 'read_file', arguments: { path: 'fixture.txt' } } }],
+        },
+        done_reason: 'stop',
       }),
     });
 
@@ -117,11 +122,23 @@ describe('OllamaProvider', () => {
           role: 'user',
           content: 'Check image and tools',
           images: [{ mimeType: 'image/png', data: 'abc' }],
-          tool_calls: [{ id: 'prev', type: 'function' }] as any,
+          tool_calls: [
+            {
+              id: 'prev',
+              type: 'function',
+              function: { name: 'read_file', arguments: '{"path":"fixture.txt"}' },
+            },
+          ],
         },
       ],
     });
     expect(res.finishReason).toBe('tool_calls');
+    expect(res.message.tool_calls?.[0]).toMatchObject({
+      id: expect.any(String),
+      function: { name: 'read_file', arguments: '{"path":"fixture.txt"}' },
+    });
+    const request = JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string);
+    expect(request.messages[0].tool_calls[0].function.arguments).toEqual({ path: 'fixture.txt' });
     expect(warnSpy).toHaveBeenCalled();
 
     global.fetch = vi.fn().mockResolvedValueOnce({

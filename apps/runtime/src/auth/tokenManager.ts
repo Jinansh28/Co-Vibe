@@ -7,9 +7,13 @@ export interface RuntimeTokenInfo {
   expiresAt: number;
 }
 
+export type RuntimeGrantAccess = 'allowed' | 'revoked' | 'unavailable';
+export type CheckRuntimeGrantAccess = () => Promise<RuntimeGrantAccess>;
+
 interface LocalGrant {
   workspaceId: string;
   expiresAt: number;
+  checkAccess: CheckRuntimeGrantAccess;
 }
 
 export class TokenManager {
@@ -37,13 +41,17 @@ export class TokenManager {
       .toString('base64url');
   }
 
-  public createLocalGrant(workspaceId: string, expiresAt: number): RuntimeTokenInfo {
+  public createLocalGrant(
+    workspaceId: string,
+    expiresAt: number,
+    checkAccess: CheckRuntimeGrantAccess
+  ): RuntimeTokenInfo {
     RuntimeWorkspaceIdSchema.parse(workspaceId);
     for (const [token, grant] of this.grants) {
       if (grant.expiresAt <= Date.now()) this.grants.delete(token);
     }
     const token = crypto.randomBytes(32).toString('base64url');
-    this.grants.set(token, { workspaceId, expiresAt });
+    this.grants.set(token, { workspaceId, expiresAt, checkAccess });
     return { token, runtimeId: this.runtimeId, expiresAt };
   }
 
@@ -55,5 +63,16 @@ export class TokenManager {
       return null;
     }
     return grant;
+  }
+  public async authorizeLocalGrant(token: string): Promise<RuntimeGrantAccess> {
+    const grant = this.verifyLocalGrant(token);
+    if (!grant) return 'revoked';
+    try {
+      const status = await grant.checkAccess();
+      if (status === 'revoked') this.grants.delete(token);
+      return this.verifyLocalGrant(token) ? status : 'revoked';
+    } catch {
+      return this.verifyLocalGrant(token) ? 'unavailable' : 'revoked';
+    }
   }
 }
