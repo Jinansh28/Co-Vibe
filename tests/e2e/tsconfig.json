@@ -6,5 +6,5 @@
     "types": ["node", "@cloudflare/workers-types"],
     "typeRoots": ["../../node_modules/@types", "../../apps/api/node_modules"]
   },
-  "include": ["./**/*.ts"]
+  "include": ["./**/*.ts", "../acceptance/**/*.ts"]
 }

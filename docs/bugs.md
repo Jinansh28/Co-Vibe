@@ -334,12 +334,15 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED** | 2026-12-23 | TASK-063                                                              |
 | **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED** | 2026-12-23 | TASK-063                                                              |
 | **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **OPEN**  | 2026-12-23 | TASK-063                                                              |
+| **BUG-030** | The Worker reports success for database writes that failed                                                                                  | S1       | API Worker / Agent history / Workspaces    | **OPEN**  | 2026-12-23 | TASK-067                                                              |
 | **BUG-031** | CI fails on `main` because Git fixtures need a global Git identity                                                                          | S2       | CI / packages/git tests                    | **FIXED** | 2026-12-23 | TASK-065                                                              |
 | **BUG-032** | Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests                       | S1       | API Worker / Runtime                       | **FIXED** | 2026-12-23 | TASK-065                                                              |
 | **BUG-033** | A Worker without a working database serves from memory and reports healthy                                                                  | S1       | API Worker                                 | **FIXED** | 2026-12-23 | TASK-065                                                              |
 | **BUG-034** | Migrations fail or lock the Worker out on a new Supabase project                                                                            | S1       | Database                                   | **FIXED** | 2026-12-23 | TASK-065                                                              |
 | **BUG-035** | Deployment, migration and hosted-test commands reach production or development by default                                                   | S1       | Scripts / CI                               | **FIXED** | 2026-12-23 | TASK-065                                                              |
 | **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **OPEN**  | 2026-12-23 | TASK-066                                                              |
+| **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **OPEN**  | 2026-12-23 | TASK-067                                                              |
+| **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **OPEN**  | 2026-12-23 | TASK-067                                                              |
 
 ---
 
@@ -1021,6 +1024,8 @@ The unchanged hosted regression fails on commit `6997de0` and passes on this cha
 
 **Hosted acceptance, 2026-12-23.** The same unchanged test passed against the hosted development Supabase project with a local Worker. The editor's first write arrived, and its write after the downgrade did not. The fixture accounts and project were confirmed deleted. Close this bug only after authorization overhead is measured below 300 ms p95 in dedicated staging and the acceptance tests pass on a deployed Worker.
 
+**Acceptance tests, TASK-067, 2026-12-23.** `hosted-member-removal.spec.ts` removes an editor while they type. Its local rehearsal passes on Cloudflare's local engine, and so do simulated outages. It has not run on staging. The [load-test design](staging/load-test-design.md) also names a risk to check first: under constant editing the room may reach Cloudflare's limit of requests for one invocation, which would disconnect everyone. This has not been observed.
+
 ## BUG-027 — Database and authentication outages are reported as access denials, missing records or empty lists
 
 **Status:** Fixed locally on 2026-12-23. Not verified on a deployed Worker.
@@ -1063,7 +1068,7 @@ PostgreSQL compares UUIDs without case, so both spellings pass authorization. `w
 
 **Component:** `apps/api/src/durable-objects/WorkspaceRoom.ts`.
 
-The room stores the complete document as one value under `docState`. Cloudflare documents a 128 KiB value limit for key-value-backed Durable Objects, which is what `wrangler.toml` requests, and a 2 MB limit for SQLite-backed ones. A failed save is caught and logged. Collaborators keep editing without any sign that the server copy is stale.
+The room stores the complete document as one value under `docState`. Cloudflare documents a 128 KiB value limit for key-value-backed Durable Objects, which is what `wrangler.toml` requests, and [8 MB for SQLite-backed ones](https://developers.cloudflare.com/durable-objects/platform/limits/). A failed save is caught and logged. Collaborators keep editing without any sign that the server copy is stale.
 
 **Layer.** The limit is Durable Object storage. Local runs with documents from 128 KiB to 2.5 MB were delivered to peers, kept the socket open and survived a restart on both storage types, so application validation, Worker handling, WebSocket transport and Yjs encoding are not the cause. PostgreSQL does not store room documents. Local workerd does not enforce the hosted limit, so the hosted failure itself has not been observed.
 
@@ -1071,7 +1076,33 @@ The room stores the complete document as one value under `docState`. Cloudflare 
 
 **Evidence.** `apps/api/tests/collaboration/roomPersistence.test.ts` applies the documented limit at the storage boundary. 131,072 bytes saves, and 131,073 bytes warns everyone and is lost on restart.
 
+**Local engine, TASK-067.** The installed local engine applies no limit to key-value storage. Its SQLite storage saved 4,100,029 bytes and refused 4,250,028 bytes. Neither figure describes Cloudflare. `hosted-large-documents.spec.ts` will measure the real limit of staging, which uses SQLite. That result will not apply to production, which uses key-value storage.
+
 **Remaining.** Storing larger documents needs an approved change: split the document across keys, or move the class to SQLite-backed storage. Either needs a hosted test.
+
+## BUG-030 — The Worker reports success for database writes that failed
+
+**Status:** Open. Reproduced locally in TASK-067. The fix needs approval.
+
+**Severity:** S1 (High). Work is lost while the person is told that it was saved.
+
+**Component:** `apps/api/src/services/agentHistoryService.ts`, `updateWorkspaceBranch` and project creation in `apps/api/src/services/projectService.ts`.
+
+Several methods do not look at the error that the database returns. The request then answers with success, although nothing was stored:
+
+| Failed write                                 | Answer  | What remains                             |
+| -------------------------------------------- | ------- | ---------------------------------------- |
+| New agent run                                | Success | A task without a run                     |
+| First message of a task                      | Success | A task without its first message         |
+| Agent message, tool call, proposed change    | Success | Nothing                                  |
+| Status of a task, a run or a rejected change | Success | The old status                           |
+| Branch name                                  | Success | Git has switched, the saved name has not |
+
+Creating a project, workspace or task, and joining a project, do report the failure. If the owner's membership cannot be saved, the new project stays behind without an owner, and a retry creates a second one.
+
+**Evidence.** `tests/acceptance/local/failedWrites.test.ts` and `runtimeBridge.test.ts` make one table fail and compare the answer with what was stored. Each open requirement is an expected failure (`it.fails`), so fixing it makes that test fail until the marker is removed. The database is a local fake. `hosted-failed-writes.spec.ts` checks the cases that a real database can be made to refuse, and will fail on staging until this is fixed.
+
+**Proposed fix.** Check the error of every write and answer 5xx, as the other methods do. Create the project and its owner in one database transaction.
 
 ## BUG-031 — CI fails on `main` because Git fixtures need a global Git identity
 
@@ -1162,3 +1193,27 @@ The site sends neither `X-Frame-Options` nor a `frame-ancestors` policy. Another
 **Evidence.** Response headers of the staging site on 2026-12-23. No attack was tried.
 
 **Proposed fix.** Add a `_headers` file with `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`. The HTML preview is a frame inside the app, so it should not be affected. Check it after the change.
+
+## BUG-037 — The website cannot save the status of an agent task
+
+**Status:** Open. Found on 2026-12-23 in TASK-067.
+
+**Severity:** S2 (Medium). A finished or failed task keeps its earlier status on the server.
+
+**Component:** CORS settings in `apps/api/src/index.ts`.
+
+`AgentPanel.tsx` sends `PATCH /api/v1/agent/tasks/:id/status`. The website and the Worker have different addresses, so the browser first asks which methods are allowed. The Worker's list contains `GET`, `POST`, `PUT`, `DELETE` and `OPTIONS`, but not `PATCH`. The browser therefore does not send the request.
+
+**Evidence.** `tests/acceptance/local/failedWrites.test.ts` sends the browser's question to the real Worker code and checks the answer. It was not tried in a browser or on staging.
+
+**Proposed fix.** Add `PATCH` to the list, with a test that compares it with the routes in use.
+
+## BUG-038 — A collaboration room does not answer a client that closes its connection
+
+**Status:** Open. Found on 2026-12-23 in TASK-067.
+
+**Severity:** S3 (Low). No data is affected. The client waits for its own timeout.
+
+**Component:** `webSocketClose` in `apps/api/src/durable-objects/WorkspaceRoom.ts`.
+
+The room answers a close message only while the connection still counts as open, which is no longer true at that moment. On the local engine, Node's client waited 10 seconds for the answer. Newer Cloudflare compatibility dates may answer automatically. Check this on staging before changing anything.

@@ -12,14 +12,22 @@ import {
   rootDir,
 } from '../lib/guard.ts';
 import type { StagingManifest } from '../lib/manifest.ts';
+import { requireSecretKey, unfinishedSince } from './testResources.ts';
 import { checkBuildRecord, checkPublishableKey, RECORD } from './web.ts';
 
 type Vars = Record<string, string | undefined>;
 type Fetch = typeof fetch;
 
 export const SUMMARY = path.join(rootDir, 'staging-results/summary.json');
-/** Hosted scenarios in hosted-release.spec.ts. Fewer results than this is a failure. */
-export const HOSTED_TESTS = 4;
+/** Hosted tests, by file in tests/e2e. Fewer results than their total is a failure. */
+export const HOSTED_FILES: Record<string, number> = {
+  'hosted-release': 4,
+  'hosted-member-removal': 1,
+  'hosted-large-documents': 1,
+  'hosted-failed-writes': 1,
+  'hosted-runtimes': 2,
+};
+export const HOSTED_TESTS = Object.values(HOSTED_FILES).reduce((sum, count) => sum + count, 0);
 
 async function getJson(fetchFn: Fetch, url: string): Promise<any> {
   try {
@@ -60,10 +68,7 @@ export async function checkDeployedWeb(
 }
 
 export function hostedSettings(manifest: StagingManifest, env: Vars) {
-  const secret = requireVar(env, 'STAGING_SUPABASE_SECRET_KEY');
-  if (!/^sb_secret_[\w-]{10,}$/.test(secret)) {
-    throw mismatch('STAGING_SUPABASE_SECRET_KEY must be a new sb_secret_ key');
-  }
+  const secret = requireSecretKey(env);
   return {
     COVIBE_HOSTED_RELEASE: '1',
     COVIBE_HOSTED_TARGET: manifest.environment,
@@ -113,8 +118,25 @@ export function summarize(report: any, commit: string): TestSummary {
   };
 }
 
+/** The lines that tests report on purpose, such as a measured storage limit. */
+export function measurements(report: any): string[] {
+  const lines: string[] = [];
+  const visit = (suite: any) => {
+    for (const spec of suite?.specs ?? [])
+      for (const test of spec.tests ?? [])
+        for (const result of test.results ?? [])
+          for (const { text } of result.stdout ?? []) lines.push(...String(text ?? '').split('\n'));
+    for (const child of suite?.suites ?? []) visit(child);
+  };
+  for (const suite of report?.suites ?? []) visit(suite);
+  return lines
+    .filter((line) => /^HOSTED_[A-Z_]+: /.test(line))
+    .map((line) => redact(line).slice(0, 400));
+}
+
 export function runHostedTests(manifest: StagingManifest, commit: string, env: Vars): void {
   const settings = hostedSettings(manifest, env);
+  const startedAt = Date.now();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'covibe-hosted-'));
   try {
     const reportFile = path.join(dir, 'report.json');
@@ -125,9 +147,11 @@ export function runHostedTests(manifest: StagingManifest, commit: string, env: V
         'test',
         '-c',
         'tests/e2e/playwright.config.ts',
-        'hosted-release',
+        ...Object.keys(HOSTED_FILES).map((name) => `${name}\\.spec\\.ts$`),
         '--reporter=json',
         '--retries=0',
+        // Some tests need the runtime's fixed port, and staging limits password sign-ins.
+        '--workers=1',
         `--output=${path.join(dir, 'output')}`,
       ],
       {
@@ -149,11 +173,16 @@ export function runHostedTests(manifest: StagingManifest, commit: string, env: V
     for (const test of summary.tests) {
       console.log(`${test.status.toUpperCase().padEnd(8)} ${test.seconds}s  ${test.title}`);
     }
-    if (!summary.passed || result.status !== 0) {
+    for (const line of measurements(report)) console.log(line);
+    // The journal is the evidence for cleanup. A test process that was killed reports nothing.
+    const leftovers = unfinishedSince(manifest.supabase.projectRef, startedAt);
+    if (leftovers) {
+      console.log(`${leftovers} test resources may remain. List them: pnpm staging:test:leftovers`);
+    }
+    if (!summary.passed || result.status !== 0 || leftovers) {
       throw new GuardError(
         'failed',
-        `Hosted tests did not all pass. ${summary.tests.length} of at least ${HOSTED_TESTS} reported. ` +
-          'Test accounts may remain if cleanup failed'
+        `Hosted tests did not all pass and clean up. ${summary.tests.length} of ${HOSTED_TESTS} reported`
       );
     }
   } finally {

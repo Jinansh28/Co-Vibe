@@ -21,7 +21,7 @@
 
 ```text
 Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-066 (Staging provisioning, "Task 16") — the staging Worker and site are deployed, and no hosted test has run
+Current Task:       TASK-067 (Hosted acceptance preparation, "Task 17") — built and checked locally, waiting for review. No hosted test has run
 Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verification)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -2737,8 +2737,20 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Deployed:** the owner deployed the Worker and the site from commit `78d75a7` on 2026-12-23. From outside, the Worker reports `staging`, that commit and a working database, and refuses a request without a sign-in. The site serves the matching build and names only the staging project and Worker. The public key is refused on all 15 tables. BUG-036 was found.
 - **Not proven:** sign-in, saving, collaboration, permission removal, runtime pairing and p95. No hosted test has run.
 - **Next:** the tests listed below, a staging-only AI key, and separate approval for the hosted tests. Those need the Worker and site redeployed from the commit under test.
-- **Still to build here:** the load test with room timing, saved IDs for cleanup, the leftover-account command, and hosted tests for member removal, large documents, failed writes and two runtimes.
+- **Still to build:** the load test. Its design is part of TASK-067, with the other tests that were listed here.
 - **Gates:** creating resources, migrating, deploying the Worker, deploying Pages and running hosted tests each need separate approval.
+
+### TASK-067 — Hosted acceptance preparation and load-test design (Priority P0)
+
+- **Status:** READY FOR REVIEW (2026-12-23). Known as "Task 17". Depends on TASK-066. Local work only.
+- **Test resources:** every hosted test records exact IDs in a local journal. `staging:test:leftovers` lists, and `staging:test:cleanup` deletes named IDs after a typed confirmation. See the [migration runbook](staging/migration-runbook.md#test-identities-and-cleanup).
+- **Acceptance scenarios:** member removal, large documents, failed writes and two runtimes, in `tests/acceptance/scenarios/`. The same scenarios run in two places: `tests/acceptance/local/` against local fakes, labelled `SIMULATED`, and `tests/e2e/hosted-*.spec.ts` against staging, labelled `HOSTED`.
+- **Load test:** [design proposal](staging/load-test-design.md) only. No collaboration code changed.
+- **Found, not fixed:** BUG-030 is recorded with evidence. BUG-037 and BUG-038 are new.
+- **Local result:** 69 of the 94 acceptance rehearsals pass. The other 25 are [expected failures](testing.md#expected-failures) for BUG-030, BUG-037 and TASK-061, and are not acceptance.
+- **Expected to fail on staging:** failed writes (BUG-030), Git and approvals through the Worker, and the existing runtime pairing test (both TASK-061).
+- **Not proven:** anything on staging. BUG-026 stays open and the release decision is still **NO-GO**.
+- **Next, each with its own approval:** the load-test design, the BUG-030 fix, a redeployment from the commit under test, and the hosted tests.
 
 ### Engineering audit follow-up — 2026-12-16
 

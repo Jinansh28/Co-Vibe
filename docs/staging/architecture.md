@@ -12,6 +12,7 @@
 | [migration-runbook.md](migration-runbook.md)   | Database setup, keys, test data, recovery              |
 | [security-checklist.md](security-checklist.md) | Boundaries and checks                                  |
 | [cost-and-capacity.md](cost-and-capacity.md)   | Prices, limits and expected load                       |
+| [load-test-design.md](load-test-design.md)     | Proposal for measuring the authorization wait          |
 
 ## 1. What the analysis found
 
@@ -379,26 +380,28 @@ This design needs its own approval as part of TASK-061. The first staging deploy
 
 Every result records the commit, Worker version, project reference and time. A skipped test counts as a failure. Local results are not accepted.
 
-| ID    | Scenario                  | Passes when                                                                                                                                                                 | Ready?                                        |
-| ----- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| ST-01 | Isolation                 | Every command refuses a missing, development or production-named target. Staging credentials get no access elsewhere                                                        | Needs Phase C                                 |
-| ST-02 | Supabase sign-in          | A valid user signs in. Wrong password, expired token and another project's token are refused                                                                                | After deployment                              |
-| ST-03 | BUG-024 cache isolation   | The existing hosted test passes: account B never sees account A's projects in the same browser, including offline                                                           | After deployment                              |
-| ST-04 | BUG-026 downgrade         | The existing hosted test passes unchanged except for its settings. A write after the downgrade is not delivered or saved                                                    | After deployment                              |
-| ST-05 | BUG-026 removal           | A removed member receives no later edits. An idle connection closes within about 30 seconds plus one check. Reconnection is refused                                         | New hosted test                               |
-| ST-06 | BUG-026 outage            | With the database unreachable: no writes, retry code, pairing kept, and recovery without data loss. Needs a safe way to simulate it, see [decision 7](#12-decisions-needed) | New hosted test                               |
-| ST-07 | BUG-026 p95               | See below                                                                                                                                                                   | New load test                                 |
-| ST-08 | Two-account collaboration | Edits converge both ways, survive reconnection, and match after a room restart                                                                                              | After deployment                              |
-| ST-09 | Runtime pairing           | Pairing, wrong code, reuse, expiry, viewer refusal and revocation                                                                                                           | After deployment                              |
-| ST-10 | TASK-061 bridge           | Git status, diff, branch and commit succeed when the runtime connected in an earlier request, and after reconnection                                                        | **Blocked:** TASK-061                         |
-| ST-11 | Several runtimes          | Two users on two computers pair with one project. Each request reaches its own user's runtime. Neither disconnects the other                                                | **Blocked:** runtime design                   |
-| ST-12 | TASK-062 changesets       | A decision survives restart, applies once, detects a changed base, and reports a failed save                                                                                | **Blocked:** TASK-062                         |
-| ST-13 | Agent approval and cancel | A sensitive tool cannot start without approval. Cancel stops the provider, tool and process                                                                                 | **Blocked:** TASK-062                         |
-| ST-14 | Large documents           | 127 KiB, 129 KiB, 1 MiB and just above the storage limit. Each is restored exactly after restart, or shows the save warning                                                 | Staging storage only, not production evidence |
-| ST-15 | Failed database writes    | A failed insert or update never appears as success. Known gaps are still open in agent history and branch names                                                             | **Blocked:** known gaps                       |
-| ST-16 | Deployment recovery       | Redeploy during editing, then roll back one version without a class change. Clients reconnect and no confirmed edit is lost                                                 | After deployment                              |
+| ID    | Scenario                  | Passes when                                                                                                                                                                 | Ready?                                                                          |
+| ----- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| ST-01 | Isolation                 | Every command refuses a missing, development or production-named target. Staging credentials get no access elsewhere                                                        | Needs Phase C                                                                   |
+| ST-02 | Supabase sign-in          | A valid user signs in. Wrong password, expired token and another project's token are refused                                                                                | After deployment                                                                |
+| ST-03 | BUG-024 cache isolation   | The existing hosted test passes: account B never sees account A's projects in the same browser, including offline                                                           | After deployment                                                                |
+| ST-04 | BUG-026 downgrade         | The existing hosted test passes unchanged except for its settings. A write after the downgrade is not delivered or saved                                                    | After deployment                                                                |
+| ST-05 | BUG-026 removal           | A removed member receives no later edits. An idle connection closes within about 30 seconds plus one check. Reconnection is refused                                         | Test written, not run on staging                                                |
+| ST-06 | BUG-026 outage            | With the database unreachable: no writes, retry code, pairing kept, and recovery without data loss. Needs a safe way to simulate it, see [decision 7](#12-decisions-needed) | Rehearsed locally only. Staging needs decision 7                                |
+| ST-07 | BUG-026 p95               | See below                                                                                                                                                                   | Designed, not built                                                             |
+| ST-08 | Two-account collaboration | Edits converge both ways, survive reconnection, and match after a room restart                                                                                              | After deployment                                                                |
+| ST-09 | Runtime pairing           | Pairing, wrong code, reuse, expiry, viewer refusal and revocation                                                                                                           | After deployment                                                                |
+| ST-10 | TASK-061 bridge           | Git status, diff, branch and commit succeed when the runtime connected in an earlier request, and after reconnection                                                        | **Blocked:** TASK-061                                                           |
+| ST-11 | Several runtimes          | Two users on two computers pair with one project. Each request reaches its own user's runtime. Neither disconnects the other                                                | Tests written. Routing is **blocked** by TASK-061                               |
+| ST-12 | TASK-062 changesets       | A decision survives restart, applies once, detects a changed base, and reports a failed save                                                                                | **Blocked:** TASK-062                                                           |
+| ST-13 | Agent approval and cancel | A sensitive tool cannot start without approval. Cancel stops the provider, tool and process                                                                                 | **Blocked:** TASK-062                                                           |
+| ST-14 | Large documents           | 127 KiB, 129 KiB, 1 MiB and just above the storage limit. Each is restored exactly after restart, or shows the save warning                                                 | Test written, not run on staging. Staging storage only, not production evidence |
+| ST-15 | Failed database writes    | A failed insert or update never appears as success. Known gaps are still open in agent history and branch names                                                             | Test written. **Blocked:** BUG-030                                              |
+| ST-16 | Deployment recovery       | Redeploy during editing, then roll back one version without a class change. Clients reconnect and no confirmed edit is lost                                                 | After deployment                                                                |
 
 ### p95 method
+
+The [load-test design](load-test-design.md) from TASK 17 replaces the details below where they differ. In particular, it reads counters through a protected route instead of log lines.
 
 Three times are recorded separately:
 

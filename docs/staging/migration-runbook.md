@@ -128,9 +128,11 @@ Use the numbered files for staging. Do not paste `all_migrations.sql` into the S
 ## Test identities and cleanup
 
 - Emails use `covibe-staging-<run id>-<label>@example.invalid`. Passwords are random, stay in memory and are never logged.
-- Each run keeps the exact IDs it creates in memory. Writing them to a local file, so an interrupted run can be cleaned up, is **not built**.
-- Cleanup deletes those exact IDs and then checks that users, projects and workspaces are gone. It never deletes by pattern.
-- **Interrupted runs (not built):** `staging:test:leftovers` will list accounts with the staging prefix that are older than 24 hours. It only lists. Deleting them needs the operator to confirm the listed IDs.
+- Each run writes the exact IDs it creates to a journal in `staging-results/test-resources/`, which Git ignores. An account's ID is chosen and written down before the account is created. Project and workspace IDs are written as soon as the Worker returns them. The journal holds IDs, kinds, times, the run ID and the project reference. It holds no email, password or key.
+- Each run deletes its own exact IDs and then checks that users, projects and workspaces are gone. It never deletes by pattern. A run that leaves anything behind fails.
+- **Interrupted runs:** `pnpm staging:test:leftovers` lists what the journals say is left. With `STAGING_SUPABASE_SECRET_KEY` set, it also checks each ID on staging and shows test accounts that no journal here knows. It never changes anything.
+- **Deleting leftovers:** `pnpm staging:test:cleanup --id=<id>,<id>` deletes only IDs that this computer recorded for the staging project. It refuses patterns, unknown IDs, accounts without the matching test address, and accounts that own a project no test created. It checks everything before the first deletion, then asks you to type the number and the project reference.
+- **Unknown test accounts,** for example from another computer, are only listed. Delete them on the computer that created them, or by hand in the dashboard.
 - **Not covered:** deleting a workspace does not delete its Durable Object storage. No code does that today. Leftover rooms stay in the staging account until the namespace is deleted.
 
 Supabase limits password sign-ins to [150 per five minutes per address, with bursts of 30](https://supabase.com/docs/guides/auth/rate-limits). A 20-person run fits. Several runs started together from one network may not.

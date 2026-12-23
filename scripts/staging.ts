@@ -7,6 +7,7 @@ import {
   GuardError,
   isEntrypoint,
   missing,
+  option,
   requireCleanTree,
   runCommand,
   selectEnvironment,
@@ -15,6 +16,13 @@ import {
 import { loadManifest, type StagingManifest } from './lib/manifest.ts';
 import { migrateStaging } from './staging/database.ts';
 import { loadRuntimeSettings, startRuntime } from './staging/runtime.ts';
+import {
+  cleanUp,
+  inspectLeftovers,
+  printLeftovers,
+  reader,
+  stagingProject,
+} from './staging/testResources.ts';
 import {
   checkDeployedWeb,
   checkWorkerHealth,
@@ -78,7 +86,13 @@ async function waitForDeployment(check: () => Promise<void>): Promise<void> {
   }
 }
 
-export const commands: Record<string, (manifest: StagingManifest) => Promise<void>> = {
+/** Options besides --target. Every other command refuses any option. */
+const OPTIONS: Record<string, string[]> = { 'test:cleanup': ['id'] };
+
+export const commands: Record<
+  string,
+  (manifest: StagingManifest, args: string[]) => Promise<void>
+> = {
   async check(manifest) {
     checkWranglerConfig(await readWranglerConfig(), manifest);
     showTarget('Staging configuration is complete and consistent', {
@@ -192,16 +206,32 @@ export const commands: Record<string, (manifest: StagingManifest) => Promise<voi
     await confirmTarget(manifest.environment);
     runHostedTests(manifest, commit, process.env);
   },
+
+  /** Lists only. Without a key it reads the local journal and contacts nothing. */
+  async 'test:leftovers'(manifest) {
+    const read = process.env.STAGING_SUPABASE_SECRET_KEY
+      ? reader(stagingProject(manifest, process.env))
+      : null;
+    printLeftovers(await inspectLeftovers(manifest, read));
+  },
+
+  async 'test:cleanup'(manifest, args) {
+    const project = stagingProject(manifest, process.env);
+    const ids = option(args, 'id')?.split(',') ?? [];
+    // The Worker states its own project, so the manifest is not the only proof of staging.
+    await checkWorkerHealth(manifest, null);
+    await cleanUp(manifest, project, ids);
+  },
 };
 
-async function main() {
-  const [name, ...args] = process.argv.slice(2);
+export async function main([name, ...args] = process.argv.slice(2)): Promise<void> {
   const command = Object.hasOwn(commands, name ?? '') ? commands[name] : undefined;
   if (!command) throw missing(`Choose a command: ${Object.keys(commands).join(', ')}`);
   selectEnvironment(args, ['staging']);
-  const extra = args.filter((arg) => !arg.startsWith('--target='));
+  const allowed = ['target', ...(OPTIONS[name] ?? [])];
+  const extra = args.filter((arg) => !allowed.some((item) => arg.startsWith(`--${item}=`)));
   if (extra.length) throw new GuardError('mismatch', `Unsupported option: ${extra.join(' ')}`);
-  await command(loadManifest());
+  await command(loadManifest(), args);
 }
 
 if (isEntrypoint(import.meta.url)) await runCommand(main);

@@ -16,6 +16,7 @@ import { loadManifest, manifestChecksum, parseManifest } from './lib/manifest';
 import { hostedTarget, resolveBaseURL } from '../tests/e2e/hostedTarget';
 import { commands } from './staging';
 import { resolveStagingDatabase } from './staging/database';
+import { testEmail } from './staging/testResources';
 import { checkRuntimeSettings, refuseNearbyEnvFiles } from './staging/runtime';
 import {
   checkDeployedWeb,
@@ -496,7 +497,8 @@ describe('browser tests', () => {
       supabase: `https://${REF}.supabase.co`,
       api: manifest.cloudflare.workerUrl,
     });
-    expect(hostedTarget(settings, load).email('1', 'A')).toBe('covibe-staging-1-a@example.invalid');
+    expect(hostedTarget(settings, load).identities).toEqual(manifest.testIdentities);
+    expect(testEmail(manifest.testIdentities, '1', 'A')).toBe('covibe-staging-1-a@example.invalid');
     // An address in the environment is ignored. Only the manifest names the project.
     expect(
       hostedTarget({ ...settings, SUPABASE_URL: `https://${OTHER_REF}.supabase.co` }, load).supabase

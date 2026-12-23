@@ -15,19 +15,20 @@
 
 ## Commands
 
-| Command                                       | Changes something remote? | Needs                                   | Confirmation                 |
-| --------------------------------------------- | ------------------------- | --------------------------------------- | ---------------------------- |
-| `pnpm staging:check`                          | No                        | Manifest                                | No                           |
-| `pnpm staging:web:build`                      | No                        | Publishable key                         | No                           |
-| `pnpm staging:worker:plan`                    | No                        | Cloudflare token, for the account check | No                           |
-| `pnpm staging:worker:deploy`                  | **Yes**                   | Cloudflare token                        | Type `co-vibe-api-staging`   |
-| `pnpm staging:web:deploy`                     | **Yes**                   | Cloudflare token, staging build         | Type `co-vibe-web-staging`   |
-| `pnpm staging:db:plan`                        | No                        | Staging database URL and certificate    | No                           |
-| `pnpm staging:db:migrate`                     | **Yes**                   | Staging database URL and certificate    | Type the project reference   |
-| `pnpm staging:runtime`                        | Pairs when approved       | Staging runtime file, Docker            | Pairing code in the terminal |
-| `pnpm staging:test`                           | **Yes**, test data        | Test keys                               | Type `staging`               |
-| `pnpm staging:load` (**not built**)           | **Yes**, test data        | Test keys                               | Type `staging`               |
-| `pnpm staging:test:leftovers` (**not built**) | Only if IDs are confirmed | Test secret key                         | Confirm the listed IDs       |
+| Command                                                                    | Changes something remote?  | Needs                                            | Confirmation                          |
+| -------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------ | ------------------------------------- |
+| `pnpm staging:check`                                                       | No                         | Manifest                                         | No                                    |
+| `pnpm staging:web:build`                                                   | No                         | Publishable key                                  | No                                    |
+| `pnpm staging:worker:plan`                                                 | No                         | Cloudflare token, for the account check          | No                                    |
+| `pnpm staging:worker:deploy`                                               | **Yes**                    | Cloudflare token                                 | Type `co-vibe-api-staging`            |
+| `pnpm staging:web:deploy`                                                  | **Yes**                    | Cloudflare token, staging build                  | Type `co-vibe-web-staging`            |
+| `pnpm staging:db:plan`                                                     | No                         | Staging database URL and certificate             | No                                    |
+| `pnpm staging:db:migrate`                                                  | **Yes**                    | Staging database URL and certificate             | Type the project reference            |
+| `pnpm staging:runtime`                                                     | Pairs when approved        | Staging runtime file, Docker                     | Pairing code in the terminal          |
+| `pnpm staging:test`                                                        | **Yes**, test data         | Test keys                                        | Type `staging`                        |
+| `pnpm staging:load` (**not built**, see the [design](load-test-design.md)) | **Yes**, test data         | Test keys                                        | Type `staging`                        |
+| `pnpm staging:test:leftovers`                                              | No                         | Nothing, or the test secret key to check staging | No                                    |
+| `pnpm staging:test:cleanup --id=<id>`                                      | **Yes**, deletes test data | Test secret key                                  | Type the number and project reference |
 
 ### Staging web build
 
@@ -108,7 +109,7 @@ Do these only after Phase C is reviewed. I cannot create accounts, accept terms 
 3. Run `staging:db:migrate` if anything is pending. Database first, because new code may need new columns. Migrations must therefore keep the running version working.
 4. Run `staging:worker:deploy`, then `staging:web:build` and `staging:web:deploy`.
 5. Check the browser's local-network prompt with one manual pairing.
-6. Run `staging:test`. The load test for p95 has to be built first.
+6. Run `staging:test`. It cannot pass completely yet: three of its nine tests state requirements that wait for BUG-030 and TASK-061. The load test for p95 is [designed](load-test-design.md) but not built.
 7. Record the results, commit, Worker version and approver in the release report.
 
 ## Rollback

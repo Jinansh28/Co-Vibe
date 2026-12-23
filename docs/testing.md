@@ -875,3 +875,52 @@ All results are local with synthetic values. None is hosted or staging evidence.
 - `collaboration-presence.spec.ts` and `project-cache-isolation.spec.ts` passed in Chromium against the production build.
 - **Migration rehearsal:** `pnpm db:rehearse` passed on a throwaway PostgreSQL 17 container. All ten migrations applied on plain PostgreSQL and under Supabase-like limits, a second run changed nothing, and the public role was refused. Its first run stopped before any migration because of a mistake in the script, now fixed.
 - **Not run:** the staging workflow, every hosted test, and the other browser suites.
+
+## TASK-067 verification — 2026-12-23
+
+All results are local. **No hosted test ran, and none of this is staging evidence.**
+
+### Where each scenario runs
+
+| Scenario                | Local rehearsal, `SIMULATED`                           | Staging, `HOSTED`                             |
+| ----------------------- | ------------------------------------------------------ | --------------------------------------------- |
+| BUG-026 member removal  | `memberRemoval.test.ts`                                | `hosted-member-removal.spec.ts`               |
+| BUG-026 database outage | `memberRemoval.test.ts`                                | None. Staging cannot stop its own database    |
+| BUG-029 large documents | `largeDocuments.test.ts`                               | `hosted-large-documents.spec.ts`, SQLite only |
+| BUG-030 failed writes   | `failedWrites.test.ts`, `runtimeBridge.test.ts`        | `hosted-failed-writes.spec.ts`                |
+| Two runtimes            | `independentRuntimes.test.ts`, `runtimeBridge.test.ts` | `hosted-runtimes.spec.ts`                     |
+
+Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted files are in `tests/e2e/` and run only through `pnpm staging:test`. Both call the same code in `tests/acceptance/scenarios/`, so a passing rehearsal shows that the test works, not that staging does.
+
+### What is real in the local rehearsals
+
+- **Real:** the Worker's code, Yjs clients over WebSockets, runtime processes, pairing and Git.
+- **Real local Workers engine** for member removal, large documents, failed writes and the TASK-061 check.
+- **Fake:** Supabase, the AI model, and the size limit of key-value storage, which the local engine does not apply.
+- **Routing between two runtimes** runs the Worker's code in Node, because the local engine reproduces TASK-061: Git requests answer 503 with "Cannot perform I/O on behalf of a different request".
+
+### Expected failures
+
+**25 of the 94 local acceptance tests are expected failures. They are not passed acceptance tests.** Each one checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
+
+| Open item | Unmet requirement                                                                          | Tests |
+| --------- | ------------------------------------------------------------------------------------------ | ----- |
+| BUG-030   | The answer says that the write failed: eight writes, each with two kinds of database fault | 16    |
+| BUG-030   | A failed request leaves no partial record: three writes, each with two kinds of fault      | 6     |
+| BUG-030   | The answer says that the branch name was not saved                                         | 1     |
+| BUG-037   | The browser may send a task's status to the Worker                                         | 1     |
+| TASK-061  | A Git request reaches the runtime on the real local Workers engine                         | 1     |
+
+When a defect is fixed, its test fails until the marker is removed. The hosted versions have no marker and will simply fail.
+
+### Test accounts and cleanup
+
+`scripts/testResources.test.ts` covers the journal, the listing command and exact-ID deletion against the fake. See the [migration runbook](staging/migration-runbook.md#test-identities-and-cleanup).
+
+### Results
+
+- **Full suite with coverage, two workers:** 103 files and 915 tests: 887 met their requirement, 25 were the expected failures above, and 3 live Docker tests were skipped. Lines 87.95%, branches 83.08%, functions 86.83%.
+- **After two later corrections to the journal code,** the 143 script tests passed again. Of the 94 acceptance rehearsals, 69 passed and 25 failed as expected. The full suite was not repeated.
+- **Hosted tests refuse to start:** without the staging command all nine are skipped, and with only the opt-in flag all nine stop before any request.
+- Typechecks, lint and formatting passed. `tests/acceptance` is now covered by the browser-test typecheck. No package source changed, so the build was not repeated.
+- `pnpm lint` on the owner's computer also reports 19 errors in old scripts in the ignored `staging-results/` folder. CI never sees them.

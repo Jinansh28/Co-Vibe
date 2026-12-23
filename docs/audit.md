@@ -984,3 +984,16 @@ The local audit used the real Worker code in `wrangler dev` with a stub database
 | Dedicated staging              | **Missing, release blocker.** The repository is ready for its setup                                         | TASK-065, TASK-059 |
 
 The release decision remains **NO-GO**. BUG-026 stays open until staging shows an authorization p95 below 300 ms and a deployed Worker passes its acceptance tests.
+
+### Follow-up — TASK-067 hosted acceptance preparation (2026-12-23)
+
+| Area                       | Finding                                                                                      | Tracking                                        |
+| -------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Failed database writes     | **Open.** Agent history and branch names report success although nothing was saved           | BUG-030                                         |
+| Agent task status          | **Open.** The browser is not allowed to send it to the Worker                                | BUG-037                                         |
+| Room connections           | **Open, low.** A client's close message gets no answer                                       | BUG-038                                         |
+| Requests in one invocation | **Unverified risk.** Constant editing may reach Cloudflare's limit and disconnect everyone   | [Load-test design](staging/load-test-design.md) |
+| Test accounts on staging   | Exact IDs are recorded before use. Deletion checks ownership and needs a typed confirmation  | TASK-067                                        |
+| Two members' runtimes      | Grants, codes, AI tools and approvals stayed separate in local tests with two real processes | TASK-067                                        |
+
+Nothing was tested on staging. The release decision remains **NO-GO**.

@@ -32,13 +32,15 @@ export function hostedTarget(env: Vars = process.env, load: () => StagingManifes
   requireStaging(env, manifest);
   const settings = hostedSettings(manifest, env);
   return {
+    evidence: 'HOSTED' as const,
+    projectRef: manifest.supabase.projectRef,
+    storage: manifest.cloudflare.durableObjects[0].storage,
     supabase: manifest.supabase.url,
     secretKey: settings.STAGING_SUPABASE_SECRET_KEY,
     publishableKey: settings.STAGING_SUPABASE_PUBLISHABLE_KEY,
     geminiKey: settings.STAGING_GEMINI_API_KEY,
     api: manifest.cloudflare.workerUrl,
     runtime: new URL(manifest.runtime.endpoint),
-    email: (suffix: string, label: string) =>
-      `${manifest.testIdentities.prefix}${suffix}-${label.toLowerCase()}@${manifest.testIdentities.domain}`,
+    identities: manifest.testIdentities,
   };
 }

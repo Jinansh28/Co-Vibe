@@ -98,7 +98,7 @@ BUG-026 stays open until every item in this section has recorded evidence.
 
 - [ ] Accounts use the staging prefix and `example.invalid`.
 - [ ] Cleanup removes exact IDs and confirms they are gone.
-- [ ] Leftover accounts are listed after each run.
+- [ ] `staging:test:leftovers` shows nothing after each run.
 - [ ] Leftover room storage is known and accepted.
 
 ## If something goes wrong
@@ -108,5 +108,5 @@ BUG-026 stays open until every item in this section has recorded evidence.
 | A command reached the wrong environment | Stop. Do not try to undo it with another command. Record the target, time and output, and tell the owner |
 | A secret appeared in a log or report    | Revoke it first. Then delete the log or report and create a new secret                                   |
 | A user saw another user's data          | Take the staging Worker offline, keep the logs, and record a bug                                         |
-| Test accounts remain after a run        | List them and confirm the exact IDs before deleting                                                      |
+| Test accounts remain after a run        | `staging:test:leftovers`, then `staging:test:cleanup` with the exact IDs                                 |
 | Unexpected usage or cost                | Stop the load test and revoke the test key                                                               |
