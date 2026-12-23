@@ -535,4 +535,45 @@ describe('Active collaboration authorization (BUG-026)', () => {
     expect(saved()).toBe('');
     expect(db.roomQueries.flat()).not.toContain('owner');
   });
+
+  describe('several tabs and people', () => {
+    it('ends every tab of a removed member after one check', async () => {
+      const [owner, first, second] = [
+        await join('owner'),
+        await join('editor'),
+        await join('editor'),
+      ];
+      const frames = second.socket.sent.length;
+      delete db.roles.editor;
+      await first.write('ONE_TAB');
+      // The other tab sent nothing. The same check covers it.
+      expect(first.socket.closed?.code).toBe(ROOM_ACCESS_DENIED_CLOSE);
+      expect(second.socket.closed?.code).toBe(ROOM_ACCESS_DENIED_CLOSE);
+      await owner.write('PRIVATE');
+      expect(second.socket.sent).toHaveLength(frames);
+      expect(saved()).toBe('PRIVATE\n');
+      expect((await upgrade('editor')).status).toBe(403);
+    });
+
+    it('judges each author in a shared batch by their own role', async () => {
+      const [owner, editor, viewer] = [
+        await join('owner'),
+        await join('editor'),
+        await join('viewer'),
+      ];
+      const release = hold('afterSnapshot');
+      const first = owner.write('FIRST');
+      await settle();
+      // These wait together. Both roles are swapped before their check starts.
+      const waiting = [viewer.write('NOW_EDITOR'), editor.write('NOW_VIEWER')];
+      Object.assign(db.roles, { viewer: 'editor', editor: 'viewer' });
+      release();
+      await Promise.all([first, ...waiting]);
+      expect(saved()).toContain('NOW_EDITOR');
+      expect(saved()).not.toContain('NOW_VIEWER');
+      expect(owner.received()).not.toContain('NOW_VIEWER');
+      expect(viewer.socket.closed).toBeUndefined();
+      expect(editor.socket.closed?.code).toBe(ROOM_ACCESS_DENIED_CLOSE);
+    });
+  });
 });

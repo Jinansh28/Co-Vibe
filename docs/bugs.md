@@ -1030,6 +1030,8 @@ The unchanged hosted regression fails on commit `6997de0` and passes on this cha
 
 **Acceptance tests, TASK-067, 2026-12-23.** `hosted-member-removal.spec.ts` removes an editor while they type. Its local rehearsal passes on Cloudflare's local engine, and so do simulated outages. It has not run on staging. The [load-test design](staging/load-test-design.md) also names a risk to check first: under constant editing the room may reach Cloudflare's limit of requests for one invocation, which would disconnect everyone. This has not been observed.
 
+**Second audit, 2026-12-24.** Every path that uses a role was traced again: the connection, joins, document requests, writes, updates sent to others, presence, the 30-second check, and the runtime's pairing, connection and requests. None of them decides about a document or a runtime request with an earlier role. Presence, which is only who is online and where their cursor is, may use a check that is up to five seconds old, as ADR-015 allows. No product code changed. New tests cover several tabs, different roles in one batch, a role change during a check, switching the workspace, invented identities, and a runtime after a demotion. With the old flaw put back, where a room remembers the first role, 3 of the 6 new tests with the real local Worker and 17 of the 34 room unit tests fail. The status does not change: staging must still show the p95 and pass the acceptance tests.
+
 ## BUG-027 — Database and authentication outages are reported as access denials, missing records or empty lists
 
 **Status:** Fixed locally on 2026-12-23. Not verified on a deployed Worker.

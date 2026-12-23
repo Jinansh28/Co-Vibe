@@ -1151,3 +1151,17 @@ The branch `integration/bug039-bug040` merges `staging-infrastructure` (`2c3f952
 - **Not verified:** the 6 skipped tests need Docker, which was not running. They are the live container tests in `processManager.test.ts` (2), `dockerManager.test.ts` (1) and `untrustedGitSandbox.test.ts` (3). The last three are the only proof with a real sandbox that it cannot change `.git`.
 - Every typecheck, lint, formatting and the production build passed.
 - **Not run:** browser tests, hosted tests, Linux, macOS and other Node versions.
+
+## BUG-026 second audit — 2026-12-24
+
+All results are local, with a fake database. None is staging evidence, and BUG-026 stays open.
+
+| Tests                                                              | Current code | With the old flaw put back |
+| ------------------------------------------------------------------ | ------------ | -------------------------- |
+| `liveRoles.test.ts`, the real Worker in the local engine (6)       | 6 passed     | 3 failed                   |
+| `roomAuthorization.test.ts`, the room with a simulated engine (34) | 34 passed    | 17 failed                  |
+
+- **The old flaw** was a temporary change, never committed: the room kept the first role that it read for each person.
+- **The other three new tests** do not depend on that check. They cover the connection after switching workspaces, invented identities, and the runtime.
+- **The fake sign-in service was too lenient.** It read a session without checking its signature or expiry, so the test for invented sessions failed at first. It now refuses both, as Supabase does. The Worker did not change.
+- **Complete `integration` project afterwards, one worker:** 192 tests in 16 files. 191 met their requirement and 1 is the expected failure for BUG-037.

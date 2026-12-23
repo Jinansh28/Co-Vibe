@@ -243,8 +243,14 @@ export async function startFakeSupabase() {
       });
     }
     if (url.pathname === '/auth/v1/user') {
-      const payload = String(req.headers.authorization).split('.')[1] ?? '';
-      const { sub } = JSON.parse(Buffer.from(payload, 'base64url').toString() || '{}');
+      // Like the real service, it judges the signature and the expiry, not only the claims.
+      const token = String(req.headers.authorization).replace(/^Bearer /, '');
+      const [header, payload = '', signature] = token.split('.');
+      const expected = createHmac('sha256', FAKE_JWT_SECRET).update(`${header}.${payload}`);
+      if (signature !== expected.digest('base64url'))
+        return reply(403, { message: 'invalid JWT: signature is invalid' });
+      const { sub, exp } = JSON.parse(Buffer.from(payload, 'base64url').toString());
+      if (!(exp > Date.now() / 1000)) return reply(403, { message: 'token is expired' });
       return accounts.has(sub) ? reply(200, { id: sub }) : reply(403, { message: 'No user' });
     }
 

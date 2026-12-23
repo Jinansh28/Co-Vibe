@@ -2732,6 +2732,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Depends on:** TASK-063. Tracks BUG-026 ("Task 14"). The approved design is ADR-015 in [architecture.md](architecture.md).
 - **Done:** `roomAuthorization.ts` (queue and membership checks), `WorkspaceRoom.ts` (enforcement), `workspaceWs.ts` (verified identity headers), `projectService.ts` (`getWorkspaceRoles`). The web client reads its role again after close code 4403. No migration or UI redesign.
 - **Validation:** 665 tests in 92 files, two-Worker acceptance, the browser presence spec, typecheck, lint and build passed. Results and measurements are in [testing.md](testing.md).
+- **Audited again, 2026-12-24:** no path was found that uses an outdated role for documents or runtime requests, so only tests were added: `tests/acceptance/local/liveRoles.test.ts` and two in `roomAuthorization.test.ts`. [Results](testing.md#bug-026-second-audit--2026-12-24).
 - **Not done:** p95 overhead below 300 ms in dedicated staging, and acceptance on a deployed Worker. BUG-026 stays open until both pass.
 
 ### TASK-065 — Isolated staging environment (Priority P0)
