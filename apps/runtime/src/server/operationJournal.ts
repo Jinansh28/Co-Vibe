@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { OperationResult } from '@co-vibe/protocol';
 
 /** One agent run on this computer. `running` and `cancelling` are not final. */
 export interface RunRecord {
@@ -22,14 +23,28 @@ export interface ChangeRecord {
   filePath?: string;
 }
 
+/**
+ * One approved command. `claiming` is written before the Worker is asked for the start and
+ * `started` before the sandbox exists, so a restart knows whether it can have run. `reporting` has
+ * a result that the Worker has not confirmed.
+ */
+export interface OperationRecord {
+  id: string;
+  runId: string;
+  claimId: string;
+  state: 'claiming' | 'started' | 'reporting' | 'done';
+  result?: OperationResult;
+}
+
 interface Records {
   runs: RunRecord;
   changes: ChangeRecord;
+  operations: OperationRecord;
 }
 
 /** The oldest finished records are removed, so a long life does not grow without limit. */
 const KEPT_RECORDS = 1_000;
-const UNFINISHED = ['running', 'cancelling', 'applying'];
+const UNFINISHED = ['running', 'cancelling', 'applying', 'claiming', 'started', 'reporting'];
 
 /**
  * Beside the workspace folders, so that neither the file API, the agent nor Git reaches it. The

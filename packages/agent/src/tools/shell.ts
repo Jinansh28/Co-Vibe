@@ -3,6 +3,8 @@ import { ToolDefinition } from './registry.js';
 import { redactSecrets, validateCommandPolicy } from '@co-vibe/security';
 
 export interface ShellExecOptions {
+  /** The tool that asks. A policy depends on it. */
+  tool?: 'run_command' | 'run_tests';
   cwd?: string;
   timeoutMs?: number;
   /** The executor must end the command when this signal ends. */
@@ -35,11 +37,12 @@ export function createShellTools(workspaceRootOrOptions?: string | CreateShellTo
   const { workspaceRoot, executor } = options;
 
   const executeSandboxed = async (
-    label: string,
+    tool: 'run_command' | 'run_tests',
     command: string,
     args: string[],
     signal?: AbortSignal
   ): Promise<string> => {
+    const label = tool === 'run_tests' ? 'Tests' : 'Command';
     const cmdArray = [command, ...args];
     try {
       validateCommandPolicy(cmdArray);
@@ -54,6 +57,7 @@ export function createShellTools(workspaceRootOrOptions?: string | CreateShellTo
 
     try {
       const result = await executor(command, args, {
+        tool,
         cwd: workspaceRoot,
         timeoutMs: 60000,
         signal,
@@ -79,9 +83,10 @@ export function createShellTools(workspaceRootOrOptions?: string | CreateShellTo
       command: z.string().describe('The binary to execute (must be in the allowlist)'),
       args: z.array(z.string()).optional().describe('Arguments for the command'),
     }),
-    timeoutMs: 60000,
+    // The executor limits the command. Waiting for a person to approve it takes longer.
+    timeoutMs: null,
     execute: async ({ command, args }, context) => {
-      return executeSandboxed('Command', command, args || [], context?.signal);
+      return executeSandboxed('run_command', command, args || [], context?.signal);
     },
   };
 
@@ -99,11 +104,11 @@ export function createShellTools(workspaceRootOrOptions?: string | CreateShellTo
         .optional()
         .describe('Arguments for the test runner (default: ["test"]).'),
     }),
-    timeoutMs: 60000,
+    timeoutMs: null,
     execute: async ({ testBinary, testArgs }, context) => {
       const binary = testBinary || 'npm';
       const binaryArgs = testArgs || ['test'];
-      return executeSandboxed('Tests', binary, binaryArgs, context?.signal);
+      return executeSandboxed('run_tests', binary, binaryArgs, context?.signal);
     },
   };
 

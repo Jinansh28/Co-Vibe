@@ -2,22 +2,37 @@ import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { until } from '../acceptance/fixture.ts';
+import { startFakeDocker } from '../acceptance/local/fakeDocker.ts';
 import type { LocalWorker } from '../acceptance/local/localWorker.ts';
 import { withLocalRuntimes } from '../acceptance/local/withLocalRuntimes.ts';
 import type { TwoRuntimes } from '../acceptance/scenarios/independentRuntimes.ts';
 
 /**
  * The real website in Chromium, the real Worker and its objects in the local Workers engine, and
- * real runtime processes with files and Git. Simulated: sign-in, the database and the AI model.
+ * real runtime processes with files and Git. Simulated: sign-in, the database, the AI model and
+ * Docker, so a command only seems to run.
  * The editor's live room is a stub. Requests are forwarded, so this proves nothing about CORS.
  *
  * Start the website first, so that it cannot use the addresses of a real project:
  * VITE_API_URL=http://localhost:5173 VITE_SUPABASE_URL=http://supabase.invalid
  * VITE_RUNTIME_URL=http://127.0.0.1:7890 pnpm --filter @co-vibe/web dev
  */
-test.describe('SIMULATED: decisions and cancellation in the browser (TASK-062)', () => {
+test.describe('SIMULATED: decisions, approvals and cancellation in the browser (TASK-062)', () => {
   test.skip(process.env.COVIBE_LIVE_AGENT !== '1', 'Needs the local website. It is opt-in.');
   test.describe.configure({ mode: 'serial', timeout: 150_000 });
+
+  let docker: Awaited<ReturnType<typeof startFakeDocker>>;
+  const before = process.env.DOCKER_HOST;
+  test.beforeAll(async () => {
+    docker = await startFakeDocker(() => ({ stdout: 'it worked\n' }));
+    process.env.DOCKER_HOST = docker.host;
+  });
+  test.beforeEach(() => docker.reset());
+  test.afterAll(async () => {
+    if (before === undefined) delete process.env.DOCKER_HOST;
+    else process.env.DOCKER_HOST = before;
+    await docker?.stop();
+  });
 
   type Setup = Awaited<ReturnType<typeof open>>;
   const withBrowser = (page: Page, use: (setup: Setup) => Promise<void>) =>
@@ -119,8 +134,9 @@ test.describe('SIMULATED: decisions and cancellation in the browser (TASK-062)',
       task: () => tables.agent_tasks.at(-1)!,
       run: () => tables.agent_runs.at(-1)!,
       change: () => tables.change_sets.at(-1)!,
-      async send() {
-        await agent.getByRole('textbox', { name: 'Agent prompt' }).fill('Edit shared.txt');
+      operations: () => tables.agent_operations,
+      async send(prompt = 'Edit shared.txt') {
+        await agent.getByRole('textbox', { name: 'Agent prompt' }).fill(prompt);
         await agent.getByRole('button', { name: 'Send prompt' }).click();
       },
       async propose() {
@@ -268,6 +284,72 @@ test.describe('SIMULATED: decisions and cancellation in the browser (TASK-062)',
       await expect(at.agent.getByTestId('agent-review-card')).toContainText(
         applied ? /accepted/i : 'Pending approval'
       );
+    });
+  });
+
+  const RUN = 'Run ["node","shared.js","two words"]';
+
+  test('runs a command only after the click, and only once', async ({ page }) => {
+    await withBrowser(page, async (at) => {
+      await at.send(RUN);
+      const card = at.agent.getByTestId('agent-operation');
+      await expect(card).toHaveAttribute('data-status', 'pending');
+      await expect(card.locator('.ag-operation-command code')).toHaveText([
+        'node',
+        'shared.js',
+        'two words',
+      ]);
+      await expect(card).toContainText('no network');
+      await expect(card).toBeInViewport();
+      expect(docker.commands).toEqual([]);
+
+      const decision = at.hold('agent_operations', 'PATCH');
+      await card.getByRole('button', { name: 'Run once' }).click();
+      await decision.reached;
+      await expect(card.getByRole('button', { name: 'Run once' })).toBeDisabled();
+      expect(docker.commands, 'nothing may start before the approval is saved').toEqual([]);
+      const release = docker.hold();
+      decision.release();
+      await expect(card).toHaveAttribute('data-status', 'executing');
+      await expect(card.getByRole('button')).toHaveCount(0);
+      release();
+      await expect(card).toHaveAttribute('data-status', 'succeeded');
+      await expect(at.outcome).toBeVisible();
+      expect(docker.commands).toEqual([['node', 'shared.js', 'two words']]);
+
+      await at.reopen();
+      await expect(card).toHaveAttribute('data-status', 'succeeded');
+      expect(at.operations()).toMatchObject([
+        { status: 'succeeded', decided_by: at.alice.actor.id },
+      ]);
+      expect(at.escaped).toEqual([]);
+    });
+  });
+
+  test('runs nothing after a rejection, or after a cancellation', async ({ page }) => {
+    await withBrowser(page, async (at) => {
+      await at.send(RUN);
+      const card = at.agent.getByTestId('agent-operation');
+      await card.getByRole('button', { name: 'Don’t run' }).click();
+      await expect(card).toHaveAttribute('data-status', 'rejected');
+      await expect(at.outcome).toBeVisible();
+
+      await at.agent.getByRole('button', { name: 'New conversation' }).click();
+      await at.send(RUN);
+      await expect(card).toHaveAttribute('data-status', 'pending');
+      await at.agent.getByTestId('agent-stop-button').click();
+      await expect(at.outcome).toContainText('Cancelled');
+      await expect(card).toHaveAttribute('data-status', 'cancelled');
+      await expect(card.getByRole('button')).toHaveCount(0);
+      const late = at.operations().at(-1)!;
+      const answer = await at.fixture.post(
+        at.alice.actor,
+        `/api/v1/agent/operations/${late.id}/approve`,
+        { digest: late.digest }
+      );
+      expect(answer.status).toBe(409);
+      expect(at.operations().map(({ status }) => status)).toEqual(['rejected', 'cancelled']);
+      expect(docker.commands).toEqual([]);
     });
   });
 

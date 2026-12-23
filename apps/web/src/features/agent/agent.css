@@ -661,3 +661,23 @@
     max-height: 85px;
   }
 }
+
+.ag-operations,
+.ag-operation-command {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ag-operation {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+}
+.ag-operation code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.ag-operation-actions {
+  display: flex;
+  gap: 8px;
+}

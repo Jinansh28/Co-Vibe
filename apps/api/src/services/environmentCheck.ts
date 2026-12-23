@@ -19,6 +19,7 @@ const REQUIRED_TABLES: Record<string, string> = {
   agent_runs: 'id,task_id,started_by,cancel_requested_at',
   tool_calls: 'id,run_id',
   change_sets: 'id,base_revision,decided_by',
+  agent_operations: 'id,digest,claim_id',
   ai_conversations: 'id,task_id',
   audit_logs: 'id',
   github_oauth_tokens: 'id,user_id',

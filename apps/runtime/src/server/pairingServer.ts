@@ -8,6 +8,7 @@ import {
   PairingVerifySchema,
   RuntimeWorkspaceIdSchema,
   normalizeWorkspaceId,
+  toolPolicy,
   type AgentTaskProgressPayload,
   type ChangeSetState,
   type SavedChangeSet,
@@ -16,7 +17,7 @@ import { TokenManager } from '../auth/tokenManager.js';
 import type { ApproveRuntimePairing } from './runtimePairing.js';
 import { DockerManager } from '../docker/DockerManager.js';
 import { ProcessManager } from '../process/ProcessManager.js';
-import { TestRunner } from '../process/TestRunner.js';
+import { TestRunner, testCommandFor } from '../process/TestRunner.js';
 import {
   assertWorkspacePath,
   assertModelWorkspacePath,
@@ -34,10 +35,20 @@ import {
   createShellTools,
   createAIProvider,
   type ShellCommandExecutor,
+  type TestResult,
 } from '@co-vibe/agent';
 import { ContextRetriever } from '@co-vibe/context';
 import { AgentRun, cancelRun, isolationKey, removeWorktree, worktreePathOf } from './agentRuns.js';
 import { readRecord, removeRecord, writeRecord, type ChangeRecord } from './operationJournal.js';
+import {
+  OperationGate,
+  OperationNotRun,
+  OperationStopped,
+  OperationUnresolved,
+  type OperationRequest,
+} from './operationGate.js';
+import type { OperationsClient } from './operationsClient.js';
+import { snapshotsOf } from './snapshots.js';
 
 const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 
@@ -540,6 +551,7 @@ export function createPairingRequestHandler(
 
     let workspaceId = '';
     let workspaceRoot = '';
+    let operations: OperationsClient | undefined;
     if (isProtectedRoute(pathname)) {
       const token = extractBearerToken(req);
       const grant = token ? tokenManager.verifyLocalGrant(token) : null;
@@ -575,6 +587,7 @@ export function createPairingRequestHandler(
         return;
       }
       workspaceId = grant.workspaceId;
+      operations = grant.operations;
       try {
         workspaceRoot = resolveWorkspaceRoot(workspaceId);
       } catch (err) {
@@ -671,7 +684,8 @@ export function createPairingRequestHandler(
       const tokenInfo = tokenManager.createLocalGrant(
         grant.workspaceId,
         grant.exp * 1000,
-        approval.checkAccess
+        approval.checkAccess,
+        approval.operations
       );
       res.setHeader('Cache-Control', 'no-store');
       res.writeHead(200);
@@ -945,7 +959,8 @@ export function createPairingRequestHandler(
         );
         return;
       }
-      const { signal } = run;
+      const unresolved = new AbortController();
+      const signal = AbortSignal.any([run.signal, unresolved.signal]);
 
       const rawImage = body.image || (body.images && body.images[0]);
       let attachedImage: { mimeType: string; data: string } | undefined;
@@ -989,11 +1004,11 @@ export function createPairingRequestHandler(
 
       let worktreePath: string | null = null;
       let worktreeManager: GitWorktreeManager | null = null;
-      let isolatedContainerId: string | undefined;
       let baseRevision: string | null = null;
       let executionRoot = workspaceRoot;
+      let usesSandbox = false;
       let outcome: Pick<AgentTaskProgressPayload, 'state' | 'stepName' | 'message'>;
-      const toolRegistry = new ToolRegistry();
+      const toolRegistry = new ToolRegistry({ policy: toolPolicy });
 
       try {
         // Initialize isolated Git worktree only if workspaceRoot itself is a Git repo with a HEAD commit
@@ -1060,67 +1075,65 @@ export function createPairingRequestHandler(
         await readFilesRecursively(executionRoot, '');
 
         // Initialize tool registry with worktree-scoped filesystem & sandboxed shell execution tools
-        const sandboxContainerKey = isolationKey(workspaceRoot, isolationId);
-        /** Ends with everything stopped if the signal ends first. */
-        const inSandbox = async <T>(
-          stopSignal: AbortSignal,
-          use: (containerId: string) => Promise<T>
-        ): Promise<T> => {
-          stopSignal.throwIfAborted();
-          run.noteSandbox();
-          const containerId = await dockerManager.ensureWorkspaceContainer(
-            sandboxContainerKey,
-            executionRoot
-          );
-          isolatedContainerId = containerId;
-          let stopping: Promise<unknown> | undefined;
-          const stop = () => {
-            // Without its container, no command of this run can continue.
-            stopping = dockerManager
-              .removeContainer(containerId)
-              .catch(() => {})
-              .then(() =>
-                Promise.all(
-                  processManager
-                    .getActiveProcesses()
-                    .filter((active) => active.containerId === containerId)
-                    .map((active) => active.kill().catch(() => {}))
-                )
-              );
-          };
-          stopSignal.addEventListener('abort', stop, { once: true });
-          try {
-            stopSignal.throwIfAborted();
-            return await use(containerId);
-          } finally {
-            stopSignal.removeEventListener('abort', stop);
-            await stopping;
-          }
-        };
-        const sandboxExecutor: ShellCommandExecutor = async (command, args, opts) => {
+        const changedFiles = new Set<string>();
+        const gate = new OperationGate({
+          client: operations,
+          docker: dockerManager,
+          processes: processManager,
+          workspaceRoot,
+          workspaceId,
+          taskId,
+          runId,
+          executionRoot,
+          snapshotFolder: snapshotsOf(workspaceRoot, isolationId),
+          sandboxKey: isolationKey(workspaceRoot, isolationId),
+          noteSandbox: () => {
+            run.noteSandbox();
+            usesSandbox = true;
+          },
+          changedFiles: () => [...changedFiles].sort(),
+          report: (operation) =>
+            writeProgress({
+              taskId,
+              runId,
+              state: 'EXECUTING',
+              stepName: 'Approval',
+              message:
+                operation.status === 'pending'
+                  ? 'A command waits for approval'
+                  : `Command ${operation.status}`,
+              operation: { id: operation.id, status: operation.status },
+            }),
+          signal,
+        });
+        /** The only path from the agent to running code. */
+        const runApproved = async (request: OperationRequest) => {
           if (!worktreePath)
             throw new Error('AGENT_ISOLATION_REQUIRED: commands require an isolated Git worktree');
           if (containsProtectedContent)
             throw new Error(
               'AGENT_PROTECTED_CONTEXT: commands require a workspace snapshot without protected files or recognized secrets'
             );
-          const requestedCwd = opts?.cwd
-            ? assertWorkspacePath(executionRoot, opts.cwd)
-            : executionRoot;
-          const containerCwd = toContainerCwd(executionRoot, requestedCwd);
-          const execResult = await inSandbox(opts?.signal ?? signal, (containerId) =>
-            processManager.execCommand(containerId, [command, ...args], {
-              workspaceId: sandboxContainerKey,
-              cwd: containerCwd,
-              timeoutMs: opts?.timeoutMs ?? 60000,
-            })
-          );
-          return {
-            stdout: execResult.stdout,
-            stderr: execResult.stderr,
-            exitCode: execResult.exitCode,
-          };
+          try {
+            return await gate.run(request);
+          } catch (error) {
+            // The model would only see this as a failed tool, and would continue.
+            if (error instanceof OperationUnresolved) unresolved.abort(error);
+            throw error;
+          }
         };
+        const sandboxExecutor: ShellCommandExecutor = (command, args, opts) =>
+          runApproved({
+            tool: opts?.tool ?? 'run_command',
+            command: [command, ...args],
+            cwd: path
+              .relative(
+                executionRoot,
+                opts?.cwd ? assertWorkspacePath(executionRoot, opts.cwd) : executionRoot
+              )
+              .replace(/\\/g, '/'),
+            timeoutMs: opts?.timeoutMs,
+          });
 
         const { readFileTool, writeFileTool, listDirTool } = createFilesystemTools(executionRoot);
         const { runCommandTool, runTestsTool } = createShellTools({
@@ -1171,6 +1184,7 @@ export function createPairingRequestHandler(
 
             const changeSetId = crypto.randomUUID();
             const createdAt = Date.now();
+            changedFiles.add(relPath);
             // No proposal appears after a cancellation.
             signal.throwIfAborted();
             const proposal: PendingChangeSet = {
@@ -1210,7 +1224,7 @@ export function createPairingRequestHandler(
         toolRegistry.register(runTestsTool);
 
         // Wire TestRunner validation when workspace has a runnable JS test suite
-        let validateTask: (() => Promise<{ passed: boolean; failedSpecs: any[] }>) | undefined;
+        let validateTask: (() => Promise<TestResult>) | undefined;
         try {
           const pkgRaw = await fs.readFile(path.join(executionRoot, 'package.json'), 'utf8');
           const pkg = JSON.parse(pkgRaw);
@@ -1218,8 +1232,26 @@ export function createPairingRequestHandler(
           const hasTestRunner = Boolean(deps['vitest'] || deps['jest'] || deps['mocha']);
           if (hasTestRunner && worktreePath && !containsProtectedContent) {
             const runner = new TestRunner(processManager);
-            validateTask = () =>
-              inSandbox(signal, (containerId) => runner.runTests(containerId, '/workspace'));
+            validateTask = async () => {
+              // The agent may have changed this file, so it is read again each time.
+              const packageJson = await fs
+                .readFile(path.join(executionRoot, 'package.json'), 'utf8')
+                .catch(() => null);
+              try {
+                const { stdout, stderr, exitCode } = await runApproved({
+                  tool: 'automatic_tests',
+                  command: testCommandFor(packageJson),
+                  cwd: '',
+                });
+                return runner.parseOutput(stdout, stderr, exitCode);
+              } catch (error) {
+                if (error instanceof OperationNotRun)
+                  return { passed: false, failedSpecs: [], notRun: error.reason };
+                if (error instanceof OperationStopped)
+                  return { passed: false, failedSpecs: [], notRun: error.message };
+                throw error;
+              }
+            };
           }
         } catch {
           // No package.json or unparseable; skip automated TestRunner validation
@@ -1252,24 +1284,30 @@ export function createPairingRequestHandler(
           message: redactSecrets(result) || 'Agent completed task successfully.',
         };
       } catch (err: any) {
-        outcome = signal.aborted
-          ? {
-              state: 'CANCELLED',
-              stepName: 'Task Cancelled',
-              message: 'The agent has stopped. It changed none of your project files.',
-            }
-          : {
-              state: 'FAILED',
-              stepName: 'Execution Error',
-              message: redactSecrets(err?.message || String(err)),
-            };
+        const lost = unresolved.signal.reason;
+        outcome =
+          lost && !run.signal.aborted
+            ? { state: 'FAILED', stepName: 'Execution Error', message: redactSecrets(lost.message) }
+            : signal.aborted
+              ? {
+                  state: 'CANCELLED',
+                  stepName: 'Task Cancelled',
+                  message: 'The agent has stopped. It changed none of your project files.',
+                }
+              : {
+                  state: 'FAILED',
+                  stepName: 'Execution Error',
+                  message: redactSecrets(err?.message || String(err)),
+                };
       }
 
       // A result is reported only when nothing of this run is active any more.
       let stopped = true;
       try {
-        if (isolatedContainerId) await dockerManager.removeContainer(isolatedContainerId);
         await toolRegistry.settled();
+        // Each command removed its own sandbox. This finds one that could not be removed then.
+        if (usesSandbox)
+          await dockerManager.removeWorkspaceContainers(isolationKey(workspaceRoot, isolationId));
       } catch (error) {
         stopped = false;
         console.error('[Runtime] The sandbox of an agent run could not be removed:', error);

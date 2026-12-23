@@ -142,6 +142,23 @@ describe('ProcessManager Unit Tests (Mocked Docker)', () => {
     expect(stderrChunks).toEqual(['stderr_msg\n']);
   });
 
+  it.each([
+    ['Docker cannot tell the exit code', async () => ({ ExitCode: null })],
+    ['Docker is gone', async () => Promise.reject(new Error('no such container'))],
+  ])('reports no success if %s', async (_label, inspect) => {
+    const stream = new EventEmitter() as any;
+    stream.destroy = vi.fn();
+    const manager = new ProcessManager({
+      getContainer: () => ({
+        exec: async () => ({ start: async () => stream, inspect }),
+      }),
+      modem: { demuxStream: () => void setTimeout(() => stream.emit('end'), 5) },
+    } as any);
+    await expect(
+      manager.execCommand('test-container', ['node', 'a.js'], { timeoutMs: 5000 })
+    ).rejects.toMatchObject({ code: 'NO_RESULT' });
+  });
+
   it('rejects with TIMEOUT error and executes process tree killer on timeout', async () => {
     const mockStream = new EventEmitter() as any;
     mockStream.destroy = vi.fn();

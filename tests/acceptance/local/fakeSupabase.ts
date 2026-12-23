@@ -30,6 +30,11 @@ const PARENTS: Record<string, Array<[string, string]>> = {
     ['run_id', 'agent_runs'],
   ],
   ai_conversations: [['task_id', 'agent_tasks']],
+  agent_operations: [
+    ['workspace_id', 'workspaces'],
+    ['task_id', 'agent_tasks'],
+    ['run_id', 'agent_runs'],
+  ],
   audit_logs: [],
   users: [],
 };
@@ -45,10 +50,19 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
   change_sets: {
     status: ['pending', 'applying', 'accepted', 'rejected', 'stale', 'conflicted'],
   },
+  agent_operations: {
+    status:
+      'pending denied approved rejected expired cancelled executing succeeded failed stopped unknown'.split(
+        ' '
+      ),
+  },
 };
 
 /** Columns that name a person by `users.auth_user_id`. Deleting the person empties them. */
 const PERSON: Record<string, string> = { agent_runs: 'started_by', change_sets: 'decided_by' };
+
+/** As in migration 012, a run has one open operation. The triggers of 012 are not simulated. */
+const OPEN = ['pending', 'approved', 'executing'];
 
 /** Two first requests of one person race to create this row. The database refuses the second. */
 const UNIQUE: Record<string, string> = { users: 'auth_user_id' };
@@ -96,6 +110,9 @@ export async function startFakeSupabase() {
       const person = tables.users.find((row) => row.id === id)?.auth_user_id;
       for (const [child, column] of Object.entries(PERSON))
         for (const row of tables[child]) if (row[column] === person) row[column] = null;
+      tables.agent_operations = tables.agent_operations.filter(
+        ({ requested_by }) => requested_by !== person
+      );
     }
     tables[table] = tables[table].filter((row) => row.id !== id);
     for (const [child, links] of Object.entries(PARENTS)) {
@@ -150,7 +167,8 @@ export async function startFakeSupabase() {
   }
 
   const matches = (value: unknown, filter: string) => {
-    const [, operator, operand] = filter.match(/^(eq|in|is)\.(.*)$/s) ?? [];
+    const [, operator, operand] = filter.match(/^(eq|gt|in|is)\.(.*)$/s) ?? [];
+    if (operator === 'gt') return Date.parse(String(value)) > Date.parse(operand);
     if (operator === 'eq')
       return String(value ?? '').toLowerCase() === String(asStoredTime(operand)).toLowerCase();
     if (operator === 'is') return value == null;
@@ -307,7 +325,12 @@ export async function startFakeSupabase() {
         const problem = violation(table, input);
         if (problem) return reply(problem.code === '23503' ? 409 : 400, problem);
         const key = UNIQUE[table];
-        const taken = (row: Row) => row.id === input.id || (key && row[key] === input[key]);
+        const taken = (row: Row) =>
+          row.id === input.id ||
+          (key && row[key] === input[key]) ||
+          (table === 'agent_operations' &&
+            row.run_id === input.run_id &&
+            [row, input].every(({ status }) => OPEN.includes(status)));
         if (!unique && tables[table].some(taken))
           return reply(409, { code: '23505', message: 'violates unique constraint' });
         const existing =

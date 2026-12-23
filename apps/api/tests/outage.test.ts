@@ -230,7 +230,13 @@ describe('Infrastructure failures are not access decisions (BUG-027)', () => {
       (
         await app.request(
           '/api/v1/runtime/pairing/validate',
-          { method: 'POST', headers: { Authorization: 'Bearer ' + (await runtimeToken(user)) } },
+          {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer ' + (await runtimeToken(user)),
+              'X-CoVibe-Runtime-Protocol': '2',
+            },
+          },
           stubEnv()
         )
       ).status;

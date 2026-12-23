@@ -6,6 +6,7 @@ import { GitWorktreeManager } from '@co-vibe/git';
 import { redactSecrets } from '@co-vibe/security';
 import type { DockerManager } from '../docker/DockerManager.js';
 import { readRecord, writeRecord, type RunRecord } from './operationJournal.js';
+import { removeSnapshots, snapshotsOf } from './snapshots.js';
 
 /** Shorter than the Worker's limit for one request, so the person gets an answer. */
 export const CANCEL_WAIT_MS = 10_000;
@@ -89,6 +90,9 @@ export class AgentRun {
   }
 }
 
+export const isRunActive = (workspaceRoot: string, id: string) =>
+  activeRuns.has(keyOf(workspaceRoot, id));
+
 const reportOf = ({ state, message }: RunRecord): AgentRunReport => ({
   state,
   ...(message ? { message } : {}),
@@ -129,6 +133,7 @@ export async function removeWorktree(workspaceRoot: string, isolationId: string)
   const worktreePath = worktreePathOf(workspaceRoot, isolationId);
   await new GitWorktreeManager(workspaceRoot).removeWorktree(worktreePath).catch(() => {});
   await fs.rm(worktreePath, { recursive: true, force: true }).catch(() => {});
+  await removeSnapshots(snapshotsOf(workspaceRoot, isolationId));
 }
 
 /** Safe to repeat. `cancelled` means that nothing of the run is active any more. */

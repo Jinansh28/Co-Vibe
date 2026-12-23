@@ -15,6 +15,7 @@ import {
   type IAgentHistoryService,
   type RunState,
 } from './agentHistoryService.js';
+import { closeOperations, OperationRefused, savedOperations } from './agentOperations.js';
 import { runtimeUnavailable, sendRuntimeRpc } from './runtimeBridge.js';
 import { WriteError } from './serviceErrors.js';
 
@@ -94,7 +95,7 @@ async function saveProposals(
 
 /** Saves the end of a run if the runtime confirms it, and returns what is saved then. */
 async function saveResult(
-  { history, taskId }: RecoveryContext,
+  { env, history, taskId }: RecoveryContext,
   run: RunState,
   { state, message }: AgentRunReport
 ): Promise<CancelAnswer> {
@@ -114,6 +115,7 @@ async function saveResult(
       if (!(error instanceof WriteError) || error.outcome !== 'conflict') throw error;
     });
   await history.updateTaskStatus(taskId, state, state === 'failed' ? message : undefined, run.id);
+  await closeOperations(env, run.id);
   const { runs } = await history.getTaskState(taskId);
   const ended = runs.find(({ id }) => id === run.id);
   if (ended && !ended.completedAt)
@@ -156,6 +158,7 @@ export async function cancelAgentRun(
   if (run.completedAt) return savedAnswer(run.status);
   if (startedByAnother(run, userId)) return 'not_yours';
   await history.requestCancel(taskId, runId);
+  await closeOperations(context.env, runId);
   return deliverCancel(context, run);
 }
 
@@ -175,7 +178,10 @@ export async function reconcileTask(
       UNDECIDED.includes(status as ChangeSetStatus) ||
       (status === 'applying' && decidedBy === userId)
   );
-  if (!openRuns.length && !changes.length) return undefined;
+  const operations = savedOperations(env);
+  // The newest ones. Their outputs have to fit into one answer of the runtime.
+  const started = ((await operations?.unconfirmed(taskId, userId)) ?? []).slice(-20);
+  if (!openRuns.length && !changes.length && !started.length) return undefined;
 
   // The full patch is only needed to settle an interrupted application.
   const changeSets: NonNullable<AgentStatusParams['changeSets']> = [];
@@ -204,7 +210,9 @@ export async function reconcileTask(
     let answer;
     try {
       const runs = asked.map(({ id }) => ({ runId: id, savedChangeSets: saved.get(id) }));
-      const params: AgentStatusParams = { runs, changeSets: round ? [] : changeSets };
+      const params: AgentStatusParams = round
+        ? { runs }
+        : { runs, changeSets, operations: started };
       answer = AgentStatusReportSchema.parse(
         await sendRuntimeRpc(env, workspaceId, userId, 'agent.status', params)
       );
@@ -232,6 +240,23 @@ export async function reconcileTask(
               ? 'Applying a change was interrupted, and the files do not show whether it is complete. ' +
                 'Restore or complete the affected files, then check again.'
               : 'An approved change has no confirmed result yet. Check again shortly.',
+        };
+    }
+
+    for (const { operationId, claimId } of round ? [] : started) {
+      const result = answer.operations[operationId];
+      if (!result || result === 'running') continue;
+      try {
+        await operations!.finish({ userId, workspaceId }, operationId, { claimId, ...result });
+      } catch (error) {
+        // The runtime saved its result in the meantime.
+        if (!(error instanceof OperationRefused)) throw error;
+        continue;
+      }
+      if (result.status === 'unknown')
+        problem = {
+          code: 'OPERATION_OUTCOME_UNKNOWN',
+          message: 'Nobody can confirm how a command ended. It was not repeated.',
         };
     }
 

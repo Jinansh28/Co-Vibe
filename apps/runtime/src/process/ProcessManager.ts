@@ -314,12 +314,17 @@ export class ProcessManager implements IProcessManager {
         void _err;
       });
 
-      let exitCode = 0;
-      try {
-        const inspectData = await exec.inspect();
-        exitCode = inspectData.ExitCode ?? 0;
-      } catch (_e) {
-        // Fallback to exitCode 0 if inspect fails
+      // The output also ends when Docker or the container goes away. That is no success.
+      const exitCode = await exec.inspect().then(
+        (data) => data.ExitCode,
+        () => null
+      );
+      if (typeof exitCode !== 'number') {
+        internalRecord.status = 'failed';
+        internalRecord.finish(
+          Object.assign(new Error('The command ended without an exit code'), { code: 'NO_RESULT' })
+        );
+        return;
       }
 
       internalRecord.finish({

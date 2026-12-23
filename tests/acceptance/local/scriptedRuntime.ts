@@ -1,5 +1,9 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import {
+  RUNTIME_PROTOCOL_HEADER,
+  RUNTIME_PROTOCOL_VERSION,
+} from '../../../packages/protocol/src/index.js';
 import { TokenManager } from '../../../apps/runtime/src/auth/tokenManager.js';
 import { rootDir } from '../../../scripts/lib/guard.ts';
 import { until, type Fixture, type Identity } from '../fixture.ts';
@@ -7,6 +11,9 @@ import { until, type Fixture, type Identity } from '../fixture.ts';
 const apiRequire = createRequire(path.join(rootDir, 'apps/api/package.json'));
 const wranglerRequire = createRequire(apiRequire.resolve('wrangler/package.json'));
 const { WebSocket } = createRequire(wranglerRequire.resolve('miniflare'))('ws');
+
+/** What a current runtime sends with each request. */
+export const PROTOCOL = { [RUNTIME_PROTOCOL_HEADER]: String(RUNTIME_PROTOCOL_VERSION) };
 
 export interface Received {
   requestId: string;
@@ -79,7 +86,7 @@ export async function pairScriptedRuntime(fixture: Fixture, actor: Identity, wor
   const challenge = { challengeId, workspaceId, code };
   const exchange = await fetch(fixture.api + '/api/v1/runtime/pairing/exchange', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...PROTOCOL },
     body: JSON.stringify({ ...challenge, proof: identity.signPairingProof(challenge) }),
   });
   if (!exchange.ok) throw new Error(`Pairing exchange returned HTTP ${exchange.status}`);

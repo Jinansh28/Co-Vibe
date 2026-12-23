@@ -1,10 +1,12 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { sign, verify } from 'hono/jwt';
 import {
   canonicalWorkspaceId,
   normalizeWorkspaceId,
   PairingRedeemSchema,
   RUNTIME_GRANT_TTL_SECONDS,
+  RUNTIME_PROTOCOL_HEADER,
+  RUNTIME_PROTOCOL_VERSION,
   RuntimeIdentitySchema,
   RuntimeGrantSchema,
   type RuntimeGrant,
@@ -69,6 +71,7 @@ runtimePairingRoutes.post('/:workspaceId/runtime/pairing', async (c) => {
 });
 
 runtimePairingExchangeRoutes.post('/exchange', async (c) => {
+  if (isOutdated(c)) return c.json(OUTDATED, 426);
   const input = PairingRedeemSchema.safeParse(await c.req.json().catch(() => null));
   if (!input.success) return c.json({ error: 'Invalid pairing request' }, 400);
   const { workspaceId, challengeId } = input.data;
@@ -121,7 +124,19 @@ export async function runtimeGrantHasWriteAccess(
   return membership.status === 'ok' && ['owner', 'editor'].includes(membership.role);
 }
 
-runtimePairingExchangeRoutes.post('/validate', async (c) => {
+const isOutdated = (c: Context<Env>) =>
+  !(Number(c.req.header(RUNTIME_PROTOCOL_HEADER)) >= RUNTIME_PROTOCOL_VERSION);
+const OUTDATED = {
+  error: 'Runtime outdated',
+  code: 'RUNTIME_OUTDATED',
+  message: 'Update the runtime. This version runs commands of the agent without asking.',
+};
+
+/** Returns the verified grant of a paired runtime. `write` also needs the current membership. */
+export async function authorizeRuntime(
+  c: Context<Env>,
+  write: boolean
+): Promise<RuntimeGrant | Response> {
   c.header('Cache-Control', 'no-store');
   const secret = resolveJwtSecret('runtime', c.env);
   if (!secret.ok) return c.json({ error: 'Runtime authorization unavailable' }, 503);
@@ -133,11 +148,18 @@ runtimePairingExchangeRoutes.post('/validate', async (c) => {
   } catch {
     return c.json({ error: 'Invalid or expired runtime grant' }, 401);
   }
+  if (isOutdated(c)) return c.json(OUTDATED, 403);
+  if (!write) return grant;
   try {
     if (!(await runtimeGrantHasWriteAccess(grant, c.env)))
       return c.json({ error: 'Runtime access revoked' }, 403);
-    return c.body(null, 204);
+    return grant;
   } catch {
     return c.json({ error: 'Runtime authorization unavailable' }, 503);
   }
+}
+
+runtimePairingExchangeRoutes.post('/validate', async (c) => {
+  const grant = await authorizeRuntime(c, true);
+  return grant instanceof Response ? grant : c.body(null, 204);
 });

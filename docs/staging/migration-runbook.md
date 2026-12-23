@@ -112,8 +112,11 @@ Use the session pooler on port 5432 from networks without IPv6. Supabase's direc
 | 9    | `009_enable_row_level_security.sql`                                | Row-level security                                                       |
 | 10   | `010_data_api_grants.sql`                                          | Worker permissions                                                       |
 | 11   | `011_durable_runs_and_decisions.sql` (new, not applied to staging) | Run and change states, `started_by`, `cancel_requested_at`, `decided_by` |
+| 12   | `012_agent_operations.sql` (new, not applied to staging)           | `agent_operations`, its rules and its audit rows                         |
 
 Use the numbered files for staging. Do not paste `all_migrations.sql` into the SQL editor. That skips target checks and does not test the runner.
+
+**Migration 012** adds the table `agent_operations` with its triggers and permissions, and changes no existing table. Apply it after 011 and before the Worker that needs it. That Worker refuses runtimes that run commands without asking, so update every runtime right after the Worker.
 
 **Migration 011** only adds values and nullable columns, so the Worker that is running keeps working. Apply it before the Worker that needs it. That Worker reports itself unhealthy without it.
 

@@ -128,3 +128,7 @@ Code in the sandbox could run programs on the host through Git. This was a criti
 ## 16. Addendum — BUG-026 and BUG-037, 2026-12-24
 
 BUG-037 is fixed locally: the website can save the status of an agent task, and only the person who started a run can report about it. It is not verified on staging. A second audit of BUG-026 found no remaining path with an outdated role, and added tests. BUG-026 stays open until staging shows the p95 below 300 ms and passes the acceptance tests. The recommendation remains **NO-GO**.
+
+## 17. Addendum — TASK-062 part 3, 2026-12-24
+
+The agent now asks before it runs a command or a test. The person who started the run approves one exact operation, and the runtime runs it once, on a read-only copy in a new sandbox. This is built and tested locally. It needs migrations 011 and 012, a new Worker, a new website and new runtimes, and no hosted test for it exists yet. TASK-062 still blocks release until staging shows it. The recommendation remains **NO-GO**.

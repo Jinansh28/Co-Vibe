@@ -92,6 +92,7 @@ describe('Runtime pairing Worker and daemon exchange', () => {
       '/api/v1/runtime/pairing/exchange',
       {
         method: 'POST',
+        headers: { 'X-CoVibe-Runtime-Protocol': '2' },
         body: JSON.stringify({ ...challenge, proof: instance.signPairingProof(challenge) }),
       },
       env
@@ -155,8 +156,13 @@ describe('Runtime pairing Worker and daemon exchange', () => {
 
   it('rejects missing, mismatched, wrong-key, wrong-code and expired challenges', async () => {
     expect(
-      (await app.request('/api/v1/runtime/pairing/exchange', { method: 'POST', body: '{}' }, env))
-        .status
+      (
+        await app.request(
+          '/api/v1/runtime/pairing/exchange',
+          { method: 'POST', headers: { 'X-CoVibe-Runtime-Protocol': '2' }, body: '{}' },
+          env
+        )
+      ).status
     ).toBe(400);
     const challenge = PairingCodeResponseSchema.parse(await (await issue('editor')).json());
     expect((await redeem({ ...challenge, workspaceId: otherWorkspaceId })).status).toBe(401);

@@ -108,6 +108,7 @@ describe('One workspace UUID has one identity (BUG-028)', () => {
         '/api/v1/runtime/pairing/exchange',
         {
           method: 'POST',
+          headers: { 'X-CoVibe-Runtime-Protocol': '2' },
           body: JSON.stringify({
             workspaceId: id,
             challengeId: '018d82aa-a302-7040-93ab-85393eff5e5c',
@@ -139,6 +140,7 @@ describe('One workspace UUID has one identity (BUG-028)', () => {
       '/api/v1/runtime/pairing/exchange',
       {
         method: 'POST',
+        headers: { 'X-CoVibe-Runtime-Protocol': '2' },
         body: JSON.stringify({
           ...challenge,
           workspaceId: MIXED,

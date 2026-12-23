@@ -964,7 +964,7 @@ This entry supersedes earlier tables where they differ. Full Task 13 evidence is
 | Workspace ID spelling             | Fixed locally by TASK-063. One UUID in two letter cases opened two documents                                                                     | BUG-028  |
 | Large room documents              | **Open.** Collaborators are now warned. The storage limit itself remains                                                                         | BUG-029  |
 | Worker to runtime RPC             | **Release blocker until verified on staging.** Fixed locally: one Durable Object owns each runtime connection                                    | TASK-061 |
-| Review outcomes and agent control | **Open, release blocker.** Decisions, recovery and cancellation are fixed locally. Approval before sensitive tools is not built                  | TASK-062 |
+| Review outcomes and agent control | **Open, release blocker.** Decisions, recovery, cancellation and approval before sensitive tools are fixed locally. Staging is due               | TASK-062 |
 | Production dependencies           | **Open, release blocker.** Zero critical and one high (Zod)                                                                                      | Task 13  |
 | Dedicated staging                 | **Missing, release blocker**                                                                                                                     | TASK-059 |
 
@@ -1069,3 +1069,20 @@ Read before any code changed. The chosen design is [ADR-017](architecture.md#adr
 | Read the commit (`pairingServer`)              | Project      | Nothing ran, but it could be another repository      |
 
 No other source file of the runtime or the packages starts Git. `scripts/` runs Git only in this repository.
+
+### Follow-up — TASK-062 commands of the agent (2026-12-24)
+
+**Trust boundary:** the model, its arguments, the project files and the website are untrusted. The Worker decides, the database repeats the rules, and the runtime is trusted only for the computer it runs on.
+
+| Path                                    | Before                                                          | Verdict                                                         |
+| --------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------- |
+| `run_command`, `run_tests`              | Started at once in the run's sandbox                            | **Missing approval**                                            |
+| Automatic tests after a change          | Started at once, with scripts that the agent could have changed | **Missing approval**                                            |
+| Files of an approved command            | The sandbox could write to the run's copy while it was used     | **Defect.** Approved code could have been exchanged             |
+| Owner of the run and of the computer    | Never compared                                                  | **Missing.** Now the grant, the run and the computer must agree |
+| An unknown exit code                    | Counted as 0                                                    | **Defect.** A lost sandbox looked like a success                |
+| Tests that could not run                | Reported as failed, which started repairs                       | **Defect.** Now `Not tested`                                    |
+| `write_file`, `read_file`, `list_dir`   | Limited to the run's copy, with path and secret checks          | Sound                                                           |
+| Terminal and tests that a person starts | Started by the person, with their own grant                     | Sound, and not changed                                          |
+
+A search of `apps/runtime/src` and `packages` found no other path from the agent to a process.

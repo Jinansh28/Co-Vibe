@@ -1015,6 +1015,24 @@ Another member's unconfirmed approval, and an approval that lost against a rejec
 | 409 `RUN_IN_PROGRESS`    | A new run was refused, because another member's run in this conversation is unfinished |
 | 409 `STATUS_NOT_APPLIED` | The run has a result, or a newer run decides about the task                            |
 
+### Approving a command
+
+```text
+POST /agent/operations/:id/approve        body: { digest }
+POST /agent/operations/:id/reject         body: { digest }
+```
+
+Only the person who started the run can decide, with a current role of owner or editor. `GET /agent/tasks/:taskId` lists the operations of a task. The runtime uses its own routes with its signed grant and the header `X-CoVibe-Runtime-Protocol`:
+
+```text
+POST /runtime/operations                  propose
+GET  /runtime/operations/:id              read the decision
+POST /runtime/operations/:id/claim        start it, once
+POST /runtime/operations/:id/result       save how it ended
+```
+
+A refusal has a `code` and changes nothing. States, limits and guarantees are in ADR-018 in [architecture.md](architecture.md).
+
 ### Stopping and checking a run
 
 ```text
@@ -1532,6 +1550,8 @@ interface AgentTool<Input, Output> {
 | `inspect_preview`        | preview.read |               20s |
 | `capture_preview`        | preview.read |               30s |
 | `inspect_runtime_errors` | runtime.read |               10s |
+
+`run_command`, `run_tests` and the automatic tests after a change also need a saved approval for that exact operation (ADR-018). A name alone allows nothing: a tool without a rule is refused.
 
 ## 22.2 Path validation
 
@@ -3020,7 +3040,7 @@ P0, M. Presence/cursors/selections synchronize.
 **RT-001 — Runtime pairing**  
 P0, M. Local runtime securely registers.
 
-The signed runtime credential includes the pairing account, runtime identity and workspace. `POST /api/v1/runtime/pairing/validate` accepts the Worker-issued runtime bearer credential and returns 204 for current owner/editor membership, 401 for an invalid credential, 403 for revoked access, or 503 when authorization is unavailable. Protected local runtime HTTP operations require a successful membership recheck. Existing deployments require a coordinated Worker/runtime update and new pairing.
+The signed runtime credential includes the pairing account, runtime identity and workspace. `POST /api/v1/runtime/pairing/validate` accepts the Worker-issued runtime bearer credential and returns 204 for current owner/editor membership, 401 for an invalid credential, 403 for revoked access, 503 when authorization is unavailable, and 403 for a runtime older than protocol version 2. Protected local runtime HTTP operations require a successful membership recheck. Existing deployments require a coordinated Worker/runtime update and new pairing.
 
 The Worker closes a runtime WebSocket with 1008 when access is revoked, which the daemon treats as final, and with 1013 when authorization is unavailable, which the daemon retries. It also closes with 1008 when another connection replaces the runtime or the pairing expires, and with 1013 when the runtime was silent for 50 seconds.
 

@@ -1,4 +1,5 @@
 import Docker from 'dockerode';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -25,12 +26,55 @@ export interface ExecResult {
 
 export const DEFAULT_SANDBOX_IMAGE = 'node:22-bookworm-slim';
 
+/** Includes the working copy, which is in memory. */
+export const SNAPSHOT_MEMORY_MB = 1024;
+
 export function resolveSandboxImage(explicitImage?: string): string {
   return (
     explicitImage?.trim() ||
     (typeof process !== 'undefined' ? process.env.SANDBOX_DOCKER_IMAGE?.trim() : undefined) ||
     DEFAULT_SANDBOX_IMAGE
   );
+}
+
+/** What every sandbox has in common. It has no network, no rights and limited resources. */
+const RESTRICTED = {
+  Cmd: ['sleep', 'infinity'],
+  User: '10001',
+  WorkingDir: '/workspace',
+  NetworkDisabled: true,
+  HostConfig: {
+    NetworkMode: 'none',
+    Init: true,
+    NanoCpus: 2 * 1e9, // 2 CPUs
+    Memory: SNAPSHOT_MEMORY_MB * 1024 * 1024,
+    MemorySwap: SNAPSHOT_MEMORY_MB * 1024 * 1024, // No extra swap
+    PidsLimit: 256,
+    CapDrop: ['ALL'],
+    SecurityOpt: ['no-new-privileges:true'],
+    Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=256m' },
+  },
+} satisfies Docker.ContainerCreateOptions;
+
+/** The person was told these facts, so they are read back from Docker before anything runs. */
+function assertSnapshotSandbox(info: Docker.ContainerInspectInfo, image: string): void {
+  const { HostConfig: host, Mounts: mounts = [] } = info;
+  const holds =
+    info.Image === image &&
+    info.Config.User === '10001' &&
+    host.NetworkMode === 'none' &&
+    host.ReadonlyRootfs === true &&
+    !host.Privileged &&
+    !host.Devices?.length &&
+    !host.CapAdd?.length &&
+    host.CapDrop?.includes('ALL') &&
+    host.SecurityOpt?.some((option: string) => option.startsWith('no-new-privileges')) &&
+    host.Memory === RESTRICTED.HostConfig.Memory &&
+    host.PidsLimit === RESTRICTED.HostConfig.PidsLimit &&
+    mounts
+      .filter(({ Type }) => (Type as string) !== 'tmpfs')
+      .every(({ Destination, RW }) => Destination === '/snapshot' && RW === false);
+  if (!holds) throw new Error('Docker did not apply the limits of the sandbox');
 }
 
 /**
@@ -85,32 +129,57 @@ export class DockerManager {
     ];
 
     const containerOptions: Docker.ContainerCreateOptions = {
+      ...RESTRICTED,
       Image: resolvedImage,
       name: containerName || `covibe-sandbox-${workspaceId}-${Date.now()}`,
-      Cmd: ['sleep', 'infinity'],
-      User: '10001',
-      WorkingDir: '/workspace',
-      NetworkDisabled: true,
       Env: envArray,
-      HostConfig: {
-        NetworkMode: 'none',
-        Binds: binds,
-        Init: true,
-        NanoCpus: 2 * 1e9, // 2 CPUs
-        Memory: 1024 * 1024 * 1024, // 1GB
-        MemorySwap: 1024 * 1024 * 1024, // 1GB (no extra swap)
-        PidsLimit: 256,
-        CapDrop: ['ALL'],
-        SecurityOpt: ['no-new-privileges:true'],
-        Tmpfs: {
-          '/tmp': 'rw,noexec,nosuid,size=256m',
-        },
-      },
+      HostConfig: { ...RESTRICTED.HostConfig, Binds: binds },
     };
 
     const container = await this.docker.createContainer(containerOptions);
     if (hostPath && !gitMetadata) this.withoutGitProtection.add(container.id);
     return container.id;
+  }
+
+  /** The exact image that a new sandbox would use now. Throws if Docker or the image is missing. */
+  public async sandboxImageId(): Promise<string> {
+    return (await this.docker.getImage(resolveSandboxImage()).inspect()).Id;
+  }
+
+  /**
+   * A new, running sandbox for one approved command. The snapshot is read-only, and the command
+   * works on a copy in memory, so the sandbox can write nothing on this computer.
+   */
+  public async createSnapshotSandbox(options: {
+    key: string;
+    snapshot: string;
+    image: string;
+  }): Promise<string> {
+    const container = await this.docker.createContainer({
+      ...RESTRICTED,
+      Image: options.image,
+      name: `covibe-sandbox-${options.key}-${randomUUID()}`,
+      Env: ['NODE_ENV=development', 'HOME=/tmp'],
+      HostConfig: {
+        ...RESTRICTED.HostConfig,
+        ReadonlyRootfs: true,
+        Binds: [`${options.snapshot}:/snapshot:ro`],
+        Tmpfs: {
+          '/tmp': 'rw,noexec,nosuid,nodev,size=256m',
+          '/workspace': 'rw,exec,nosuid,nodev,size=512m,mode=1777',
+        },
+      },
+    });
+    try {
+      await container.start();
+      assertSnapshotSandbox(await container.inspect(), options.image);
+      const copy = await this.execCommand(container.id, ['cp', '-RP', '/snapshot/.', '/workspace']);
+      if (copy.exitCode !== 0) throw new Error(`The project was not copied: ${copy.stderr}`);
+      return container.id;
+    } catch (error) {
+      await this.removeContainer(container.id);
+      throw error;
+    }
   }
 
   /**

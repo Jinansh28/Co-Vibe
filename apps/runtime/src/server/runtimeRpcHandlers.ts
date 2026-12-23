@@ -11,6 +11,7 @@ import {
   SavedChangeSetSchema,
   type AgentRunReport,
   type ChangeSetState,
+  type OperationResult,
 } from '@co-vibe/protocol';
 import { GitManager } from '@co-vibe/git';
 import { assertWorkspacePath, redactSecrets } from '@co-vibe/security';
@@ -27,7 +28,8 @@ import {
   resolveWorkspaceRoot,
 } from './pairingServer.js';
 import { RpcHandlerError, type WorkerClient } from './workerClient.js';
-import { cancelRun, reportRun } from './agentRuns.js';
+import { cancelRun, isRunActive, reportRun } from './agentRuns.js';
+import { reportOperation } from './operationGate.js';
 import { readRecord } from './operationJournal.js';
 
 /** Proposals in one answer. A WebSocket message to the Worker must stay well below 1 MiB. */
@@ -299,7 +301,12 @@ export function registerRuntimeRpcHandlers(
     if (parsed.data.changeSets.length) await openGit(req.workspaceId);
     for (const { changeSetId, ...saved } of parsed.data.changeSets)
       changeSets[changeSetId] = await changeSetStateInWorkspace(wsRoot, changeSetId, saved);
-    return { runs, changeSets };
+    const operations: Record<string, OperationResult | 'running'> = {};
+    for (const operation of parsed.data.operations)
+      operations[operation.operationId] = reportOperation(wsRoot, operation, (runId) =>
+        isRunActive(wsRoot, runId)
+      );
+    return { runs, changeSets, operations };
   });
 
   client.registerRpcHandler('test.run', async (_params, req) => {

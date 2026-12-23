@@ -206,6 +206,7 @@ describe('Database Initial Migration (TASK-006)', () => {
         '009_enable_row_level_security.sql',
         '010_data_api_grants.sql',
         '011_durable_runs_and_decisions.sql',
+        '012_agent_operations.sql',
       ]);
       expect((await planMigrations(database(null), files)).pending).toHaveLength(files.length);
     });
@@ -221,7 +222,7 @@ describe('Database Initial Migration (TASK-006)', () => {
 
     it('gives every table row-level security and grants, in both copies of the schema', () => {
       const tables = applicationTables(files);
-      expect(tables).toHaveLength(14);
+      expect(tables).toHaveLength(15);
       const all = fs.readFileSync(path.join(migrationsDir, '../all_migrations.sql'), 'utf-8');
       const sql = files.map((file) => file.sql).join('\n');
       const grants = files.find((file) => file.name === '010_data_api_grants.sql')!.sql;
@@ -229,7 +230,12 @@ describe('Database Initial Migration (TASK-006)', () => {
         const rls = `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`;
         expect(sql).toContain(rls);
         expect(all).toContain(rls);
-        expect(grants).toMatch(new RegExp(`public\\.${table}\\b`));
+        if (new RegExp(`public\\.${table}\\b`).test(grants)) continue;
+        // A table from after migration 010 brings its own permissions.
+        expect(sql).toContain(
+          `GRANT SELECT, INSERT, UPDATE, DELETE ON public.${table} TO service_role;`
+        );
+        expect(sql).toContain(`REVOKE ALL ON public.${table} FROM %I`);
       }
       for (const { name } of files) expect(all).toContain(`('${name}')`);
       for (const { sql: repeated } of files.slice(9))

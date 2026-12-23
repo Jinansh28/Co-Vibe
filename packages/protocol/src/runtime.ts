@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { OperationResultSchema } from './operations.js';
 import { normalizeWorkspaceId } from './workspaceId.js';
 
 export const RuntimeStartSchema = z.object({
@@ -254,6 +255,11 @@ export const AgentStatusParamsSchema = z.object({
     .array(SavedChangeSetSchema.extend({ changeSetId: z.string().min(1) }))
     .max(200)
     .default([]),
+  /** Started commands without a confirmed result. */
+  operations: z
+    .array(z.object({ operationId: z.string().uuid(), claimId: z.string().uuid() }))
+    .max(200)
+    .default([]),
 });
 
 export type AgentStatusParams = z.input<typeof AgentStatusParamsSchema>;
@@ -295,4 +301,5 @@ export type ChangeSetState = z.infer<typeof ChangeSetStateSchema>;
 export const AgentStatusReportSchema = z.object({
   runs: z.record(AgentRunReportSchema).default({}),
   changeSets: z.record(ChangeSetStateSchema).default({}),
+  operations: z.record(z.union([z.literal('running'), OperationResultSchema])).default({}),
 });

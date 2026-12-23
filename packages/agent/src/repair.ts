@@ -1,5 +1,5 @@
 import { AgentStateMachine } from './state-machine.js';
-import { TestResult, formatTestFailures } from './validation.js';
+import { TestResult, formatTestFailures, withoutTests } from './validation.js';
 import { ContextRetriever } from '@co-vibe/context';
 import { AgentTaskProgressPayload } from '@co-vibe/protocol';
 import { AIProvider, AIMessage } from './model/interface.js';
@@ -129,6 +129,15 @@ export async function runRepairLoop(
     currentFailure = await options.validateTask();
     options.signal?.throwIfAborted();
 
+    if (currentFailure.notRun) {
+      options.onProgress?.(
+        'EXECUTING',
+        'Tests not run',
+        `The repair was not tested: ${currentFailure.notRun}`,
+        95
+      );
+      return withoutTests(messages.at(-1)?.content, currentFailure.notRun);
+    }
     if (currentFailure.passed) {
       if (options.onProgress)
         options.onProgress('SUCCESS', 'Repair Successful', 'Tests passed after repair', 100);

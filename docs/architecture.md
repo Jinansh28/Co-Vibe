@@ -2988,6 +2988,104 @@ A change that stays uncertain needs a person: once its files are restored or com
 - Nothing here runs a remote operation exactly once. A change is applied at most once per computer, and an unknown result is shown as unknown.
 - Approval before each sensitive tool is not part of this decision. It stays open in TASK-062.
 
+## ADR-018 — Approval before sensitive agent tools
+
+**Status:** Implemented locally for TASK-062. Not deployed. Needs migrations 011 and 012, and runtimes of the same version.
+
+**Context:** The agent could run commands and tests in its sandbox without asking. The command, the project scripts and the changed files can all be chosen by a model that read untrusted text. FR-28 requires an approval first.
+
+**Decision:** The runtime proposes one exact operation, the Worker saves it, the person who started the run decides, and the runtime may start it once. The model, the website and the name of a tool decide nothing.
+
+### Classification
+
+| What the agent asks for                                            | Policy       | Reason                                                                                                                                         |
+| ------------------------------------------------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_file`, `list_dir`                                            | Automatic    | They read only the run's copy, and refuse protected files                                                                                      |
+| `write_file`                                                       | Automatic    | It changes only the run's copy. The project changes after the [review of the change](#adr-017--durable-runs-cancellation-and-review-decisions) |
+| Deleting or overwriting project files                              | No such tool | A change set can contain it, so a person reviews it. A command can do it only in its disposable copy                                           |
+| `run_command`, `run_tests`, and the automatic tests after a change | Approval     | They run code that the project or the model can choose                                                                                         |
+| Git commands on local files                                        | Approval     | They run in the disposable copy, which has no `.git`                                                                                           |
+| Git that reaches another repository or changes settings            | Refused      | `push`, `fetch`, `clone`, `config`, `remote` and every option before the command                                                               |
+| Installing or publishing packages, and network addresses           | Refused      | The sandbox has no network                                                                                                                     |
+| Files that may contain secrets, and `--env-file`                   | Refused      | Nobody should approve them by mistake                                                                                                          |
+| Deployment and infrastructure tools, and scripts named for them    | Refused      | They are never part of an agent run                                                                                                            |
+| Every other program and every unknown tool                         | Refused      | The list names what is allowed                                                                                                                 |
+
+**The classification is not the protection.** A script named `test` can run anything, so a refusal by name only avoids pointless questions. What limits an approved command is the sandbox. There is no "always allow".
+
+### One operation
+
+| Saved state                        | Meaning                                                         | Next                                           |
+| ---------------------------------- | --------------------------------------------------------------- | ---------------------------------------------- |
+| `pending`                          | Waiting for a decision, for 30 minutes                          | `approved`, `rejected`, `expired`, `cancelled` |
+| `approved`                         | The runtime may start it, for 2 minutes                         | `executing`, `expired`, `cancelled`            |
+| `executing`                        | Started once, by one claim                                      | `succeeded`, `failed`, `stopped`, `unknown`    |
+| `unknown`                          | It may have run. Only the computer that ran it can add a result | `succeeded`, `failed`, `stopped`               |
+| `denied`                           | Refused by the policy. Final                                    | None                                           |
+| `rejected`, `expired`, `cancelled` | It did not run. Final                                           | None                                           |
+| `succeeded`, `failed`, `stopped`   | It ended, or for `stopped` certainly did not start. Final       | None                                           |
+
+- **The digest** is a SHA-256 over the workspace, task, run, computer, tool, every argument, folder, image ID, limits, policy version, the fingerprint of all files and what the person was shown. The decision and the start both name it. Any other value is refused.
+- **The snapshot** is a copy of the run's files, without `.git`. It is made before the question, and its fingerprint is checked again before the start. Later changes of the project or the run do not reach it.
+- **The Worker** saves every step with a conditional write, and the triggers of migration 012 enforce the same rules for every writer. Both time limits are checked there, not on the computer.
+- **The audit log** gets one row for each step, in the same transaction.
+
+### Who decides
+
+- Only the person who started the run, with a current role of owner or editor. It uses their computer.
+- The Worker compares three things: the person in the runtime's signed grant, the person saved with the run, and the computer that the grant names. An unnamed older run is refused. Two computers of one person are different computers.
+- A grant of a runtime is no session, so a runtime cannot approve its own operation.
+- Losing the role ends all of it: the decision, the registration and the start each read the current membership.
+
+### Cancellation
+
+A cancellation saves itself first and then closes what waits. A start saves itself first and then reads the cancellation. The database also locks the run for both. So either the start is refused, or the cancellation sees a started command. That one is shown as running until the runtime has removed its sandbox and reports `stopped`. Cancelling undoes nothing.
+
+### What the sandbox enforces
+
+The runtime sets these limits and reads the important ones back from Docker before it starts the command:
+
+- a new container for each command, from the image ID that was approved
+- no network, no added devices, user 10001, no capabilities and no new privileges
+- a read-only root file system, and the snapshot as the only folder of the computer, read-only
+- `/workspace` as a copy in memory, 1 GB of memory, 2 CPUs and 256 processes
+- none of the computer's variables, and no Docker socket
+
+An image that declares its own volume is refused, because that would be a second writable place.
+
+It shares the kernel of the computer or of Docker's virtual machine. An escape through the kernel or Docker is not covered.
+
+### Failures
+
+| Failure                                   | Result                                                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Docker or its image is missing            | Nobody is asked, and the agent continues without the command                                                             |
+| The operation cannot be saved             | Nothing runs                                                                                                             |
+| The answer to a start is lost             | The runtime repeats it with the same claim, for at most 2 minutes. Another claim is refused                              |
+| The result cannot be saved                | The run ends as failed. The result stays in the computer's journal, and checking the task saves it                       |
+| The runtime stops before the start        | `stopped`                                                                                                                |
+| The runtime stops during the command      | `unknown`. The sandbox is removed, and the command is never repeated                                                     |
+| Docker does not answer during the command | 10 seconds after the time limit, the sandbox is removed and the command is `stopped`. If it cannot be removed, `unknown` |
+| Docker disappears during the command      | `unknown`. Before, an unknown exit code counted as a success                                                             |
+
+**Old runtimes** run commands without asking. The Worker refuses to pair them, and refuses the access check that they make before every local request, such as starting the agent. They need an update.
+
+**Migration 012** adds the table `agent_operations` and its triggers, and changes nothing else. Deploy in this order: migrations 011 and 012, the Worker, the website, the runtimes. After the Worker, every older runtime stops working until it is updated.
+
+**Alternatives**
+
+- **Asking in the website and sending the answer to the runtime.** The runtime would trust the browser, and nobody could later prove what was approved.
+- **Approving a kind of command for a whole run.** The same command can do something else after the next change of a file.
+- **Checking the files again instead of copying them.** They could change between the check and the start.
+
+**Limits**
+
+- The working copy comes from Git, so it has no installed packages. Many test commands therefore end with an error, although they were approved.
+- A project above 256 MB or 50 000 files cannot run commands of the agent.
+- If Docker hangs while it makes or removes a sandbox, the run and its cancellation wait. They stay shown as unfinished. Restarting the runtime settles them.
+- Terminal commands and tests that a person starts are not covered. Starting them is the decision.
+- The fingerprint proves which files were used. It does not prove that they are harmless, and neither does the preview.
+
 ---
 
 # 54. Technical Risk Matrix

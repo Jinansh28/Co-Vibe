@@ -4,7 +4,7 @@ import { createFixture, pause, until, type Fixture, type Identity } from '../fix
 import { ACCESS_DENIED, connectionStatus, openRoom } from '../roomClient.ts';
 import { FAKE_JWT_SECRET } from './fakeSupabase.ts';
 import { startLocalWorker, type LocalWorker } from './localWorker.ts';
-import { pairScriptedRuntime } from './scriptedRuntime.ts';
+import { pairScriptedRuntime, PROTOCOL } from './scriptedRuntime.ts';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -230,7 +230,7 @@ describe('SIMULATED: roles that change while people are connected (BUG-026)', ()
       (
         await fetch(`${fixture.api}/api/v1/runtime/pairing/validate`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${pairing.token}` },
+          headers: { Authorization: `Bearer ${pairing.token}`, ...PROTOCOL },
         })
       ).status;
     expect(await validate()).toBe(204);

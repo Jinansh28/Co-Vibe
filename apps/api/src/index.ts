@@ -13,6 +13,7 @@ import { workspaceWsRoutes } from './routes/workspaceWs.js';
 import { gitRoutes } from './routes/git.js';
 import { changesetRoutes } from './routes/changesets.js';
 import { agentHistoryRoutes } from './routes/agentHistory.js';
+import { agentOperationRoutes, runtimeOperationRoutes } from './routes/agentOperations.js';
 import { checkHealth, configurationProblems } from './services/environmentCheck.js';
 import { ServiceUnavailableError, WriteError } from './services/serviceErrors.js';
 
@@ -110,6 +111,8 @@ app.get('/', (c) => {
 // Runtime WebSocket — unauthenticated at app level (uses its own token auth)
 app.route('/ws/runtime', runtimeWsRoutes);
 app.route('/api/v1/runtime/pairing', runtimePairingExchangeRoutes);
+// Commands of the agent. The runtime uses its grant, and only a signed-in person can decide.
+app.route('/api/v1/runtime/operations', runtimeOperationRoutes);
 
 // Workspace WebSocket — mounted at app level to bypass authMiddleware.
 // The route handler performs its own token introspection via Supabase.
@@ -129,6 +132,7 @@ apiV1.route('/workspaces', runtimePairingRoutes);
 apiV1.route('/workspaces', gitRoutes);
 apiV1.route('/changesets', changesetRoutes);
 apiV1.route('/', agentHistoryRoutes);
+apiV1.route('/', agentOperationRoutes);
 
 app.route('/api/v1', apiV1);
 

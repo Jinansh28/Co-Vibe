@@ -12,10 +12,13 @@ import type { Fixture, Identity } from './fixture.ts';
 
 /**
  * A scripted stand-in for a local model. It reads one file and proposes the same text with
- * " - edited" added, so a proposal shows whose computer the tools ran on.
+ * " - edited" added, so a proposal shows whose computer the tools ran on. For a prompt such as
+ * `Run ["node","a.js"]`, it asks for this command instead.
  */
 export async function startScriptedModel() {
   const requests: string[] = [];
+  /** What the tools answered. */
+  const answers: string[] = [];
   let held = Promise.resolve();
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -24,9 +27,11 @@ export async function startScriptedModel() {
       messages: Array<{ role: string; content: string }>;
     };
     const prompt = messages.find(({ role }) => role === 'user')!.content;
-    const file = prompt.match(/Edit (\S+)/)![1];
+    const file = prompt.match(/Edit (\S+)/)?.[1];
+    const [command, ...args] = JSON.parse(prompt.match(/Run (\[.+\])/)?.[1] ?? '[]') as string[];
     const results = messages.filter(({ role }) => role === 'tool').map(({ content }) => content);
     requests.push(prompt);
+    if (results.length) answers.push(results.at(-1)!);
     await held;
     const call = (name: string, args: object) => ({
       role: 'assistant',
@@ -34,8 +39,10 @@ export async function startScriptedModel() {
       tool_calls: [{ function: { name, arguments: args } }],
     });
     const message = !results.length
-      ? call('read_file', { path: file })
-      : results.length === 1
+      ? command
+        ? call('run_command', { command, args })
+        : call('read_file', { path: file })
+      : results.length === 1 && file
         ? call('write_file', { path: file, content: `${results[0].trimEnd()} - edited\n` })
         : { role: 'assistant', content: 'Done.' };
     res.setHeader('Content-Type', 'application/json');
@@ -45,6 +52,7 @@ export async function startScriptedModel() {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
+    answers,
     /** Keeps every later answer back until the returned function is called. */
     hold() {
       let release!: () => void;

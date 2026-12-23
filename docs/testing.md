@@ -1177,3 +1177,44 @@ All results are local, with a fake database. None is staging evidence.
 - **The tests find both defects.** With the old Worker code, 22 of the 23 new tests fail. With only `PATCH` allowed, 2 still fail, both about reports on another person's run.
 - **The expected failure is gone.** The same check in `failedWrites.test.ts` now passes without its marker.
 - **Not covered:** a real browser. The test applies the browser's rules for `OPTIONS` itself.
+
+## Approval before sensitive tools — 2026-12-24
+
+All results are local, on Windows. None is staging evidence.
+
+| Tests                                                       | What is real                                   | What is simulated                | Result                                  |
+| ----------------------------------------------------------- | ---------------------------------------------- | -------------------------------- | --------------------------------------- |
+| `operations.test.ts` and `approval.test.ts` in the packages | Policy, digest and agent loop                  | Tools and model                  | Passed                                  |
+| `operationGate.test.ts`                                     | Snapshots and files                            | Worker and Docker                | Passed                                  |
+| `operationSandbox.test.ts`, 5 tests of the sandbox          | Docker and its containers                      | The image, see below             | 5 passed, 3 of 3 runs                   |
+| `tests/acceptance/local/operations.test.ts`                 | Worker in the local engine                     | Database, sign-in and runtime    | 28 passed                               |
+| `tests/acceptance/local/approvedCommands.test.ts`           | Worker and runtime processes, Git and files    | Database, model and Docker       | 6 passed                                |
+| `pnpm db:rehearse`                                          | PostgreSQL 17, all migrations                  | Supabase roles and `auth.users`  | Passed, with 15 checks of migration 012 |
+| `durable-review.spec.ts`, opt-in                            | Website in Chromium, Worker, runtime processes | Database, sign-in, model, Docker | 6 passed, 2 of them about approvals     |
+| `AgentOperations.test.tsx`                                  | The approval card                              | Browser and server               | Passed                                  |
+
+What the mandatory cases are proven by:
+
+| Case                                                   | Proof                                                                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Every sensitive kind needs an approval, others refused | `operations.test.ts` in the protocol package, `operationGate`, the Worker's own check in `operations`   |
+| Changed arguments, files, image or digest              | `operationGate`, `operations`, and the triggers in PostgreSQL                                           |
+| Expired question or approval                           | `operations`, and the triggers in PostgreSQL                                                            |
+| Repeated or simultaneous approval and start            | `operations`, and PostgreSQL                                                                            |
+| Cancellation at the same moment as a start             | Two sessions in PostgreSQL, in both orders. `operations` for the Worker                                 |
+| Cancellation during the command                        | `operationGate`, `approvedCommands`                                                                     |
+| Another person, another computer, a lost role          | `operations`, `approvedCommands`                                                                        |
+| Restart while waiting, and while running               | `approvedCommands`, with a runtime process that is ended                                                |
+| Unknown result, Docker gone, Docker silent             | `operationGate`, `operationSandbox`                                                                     |
+| Hostile Git settings, paths and links                  | `untrustedRepository`, `untrustedGitSandbox` in Docker, and the snapshots in `operationSandbox`         |
+| Leaving the container                                  | `operationSandbox` in Docker: no network, rights, Docker socket, host variables or writable host folder |
+
+- **Defects found by these tests and fixed:** an approval that had already expired could be confirmed a second time, although nothing would have run. The runtime waited without end if Docker never answered a command. The question could appear below the visible part of the panel. Stopped commands left processes behind ([BUG-041](bugs.md#bug-041--a-stopped-command-leaves-its-child-processes-running)).
+- **The image of the live tests** was made from the files of the local `postgres:17-alpine`, because the default image `node:22-bookworm-slim` was not on the computer and nothing was downloaded. The original PostgreSQL image is refused, because it declares a volume.
+- **Not proven:** a real `npm test` in the default image, Linux and macOS computers, and everything on staging. One snapshot test about links was skipped, because this Windows account may not create the copy of a link. The runtime then refuses the snapshot and runs nothing.
+
+```powershell
+$env:SANDBOX_DOCKER_IMAGE = "an image on this computer"
+pnpm exec vitest run --project runtime operationSandbox untrustedGitSandbox processManager dockerManager
+pnpm db:rehearse
+```

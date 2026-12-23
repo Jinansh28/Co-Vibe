@@ -4,7 +4,7 @@ import { AgentStateMachine } from './state-machine.js';
 import { ContextRetriever } from '@co-vibe/context';
 import { AgentTaskProgressPayload } from '@co-vibe/protocol';
 import { isSensitiveWorkspacePath, redactSecrets } from '@co-vibe/security';
-import { TestResult } from './validation.js';
+import { TestResult, withoutTests } from './validation.js';
 import { runRepairLoop } from './repair.js';
 
 export interface OrchestratorOptions {
@@ -182,6 +182,11 @@ export class AgentOrchestrator {
         const testResult = await this.validateTask();
         this.signal?.throwIfAborted();
 
+        if (testResult.notRun) {
+          this.sendProgress('EXECUTING', 'Tests not run', `Not tested: ${testResult.notRun}`, 95);
+          await this.stateMachine.transition('awaiting_review');
+          return withoutTests(messages.at(-1)?.content, testResult.notRun);
+        }
         if (!testResult.passed) {
           return await runRepairLoop(
             {

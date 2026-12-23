@@ -1,14 +1,22 @@
 import { createInterface } from 'node:readline/promises';
 import {
+  RUNTIME_PROTOCOL_HEADER,
+  RUNTIME_PROTOCOL_VERSION,
   RuntimeGrantResponseSchema,
   type PairingVerifyRequest,
   type RuntimeGrant,
 } from '@co-vibe/protocol';
 import type { CheckRuntimeGrantAccess, TokenManager } from '../auth/tokenManager.js';
+import {
+  createOperationsClient,
+  runtimeHeaders,
+  type OperationsClient,
+} from './operationsClient.js';
 
 export interface PairingApproval {
   grant: RuntimeGrant;
   checkAccess: CheckRuntimeGrantAccess;
+  operations?: OperationsClient;
 }
 
 export type ApproveRuntimePairing = (
@@ -38,7 +46,7 @@ export async function checkGrantWithWorker(
   try {
     const validation = await fetch(new URL('/api/v1/runtime/pairing/validate', workerUrl), {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: runtimeHeaders(token),
       redirect: 'error',
       signal: AbortSignal.timeout(10000),
     });
@@ -66,7 +74,10 @@ export function createRuntimePairing(
       const proof = tokenManager.signPairingProof({ ...request, code });
       const response = await fetch(new URL('/api/v1/runtime/pairing/exchange', workerUrl), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          [RUNTIME_PROTOCOL_HEADER]: String(RUNTIME_PROTOCOL_VERSION),
+        },
         body: JSON.stringify({ ...request, code, proof }),
         redirect: 'error',
         signal,
@@ -85,6 +96,7 @@ export function createRuntimePairing(
       return {
         grant,
         checkAccess,
+        operations: createOperationsClient(workerUrl, grant, token),
       };
     } finally {
       awaitingApproval = false;

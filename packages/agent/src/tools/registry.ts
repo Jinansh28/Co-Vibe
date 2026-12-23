@@ -6,7 +6,8 @@ export interface ToolDefinition<T extends z.ZodTypeAny = z.ZodTypeAny> {
   name: string;
   description: string;
   schema: T;
-  timeoutMs: number;
+  /** `null` if the tool ends by itself in time. The signal still ends it. */
+  timeoutMs: number | null;
   /** The signal ends when the task is cancelled or the time limit has passed. */
   execute: (args: z.infer<T>, context?: { signal?: AbortSignal }) => Promise<string>;
 }
@@ -132,6 +133,12 @@ export class ToolRegistry {
   private tools: Map<string, ToolDefinition> = new Map();
   /** Includes tools whose time limit has passed but which have not stopped yet. */
   private running = new Set<Promise<string>>();
+  private readonly policy?: (tool: string) => 'automatic' | 'approval' | 'refused';
+
+  /** The policy sees the name of the tool that would run, not the name that the model used. */
+  constructor(options: { policy?: (tool: string) => 'automatic' | 'approval' | 'refused' } = {}) {
+    this.policy = options.policy;
+  }
 
   register(tool: ToolDefinition) {
     this.tools.set(tool.name, tool);
@@ -169,6 +176,7 @@ export class ToolRegistry {
     if (!tool) {
       return `Error: Tool ${name} not found in registry.`;
     }
+    if (this.policy?.(tool.name) === 'refused') return `Error: Tool ${tool.name} is not allowed.`;
 
     const validationResult = tool.schema.safeParse(args);
     if (!validationResult.success) {
@@ -190,12 +198,14 @@ export class ToolRegistry {
     void running.then(() => this.running.delete(running));
 
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const { timeoutMs } = tool;
     const late = new Promise<string>((resolve) => {
+      if (timeoutMs === null) return;
       timer = setTimeout(() => {
-        const message = `Tool execution exceeded timeout of ${tool.timeoutMs}ms.`;
+        const message = `Tool execution exceeded timeout of ${timeoutMs}ms.`;
         limit.abort(new Error(message));
         resolve(`Error: ${message}`);
-      }, tool.timeoutMs);
+      }, timeoutMs);
     });
     const result = await Promise.race([running, late]);
     clearTimeout(timer);

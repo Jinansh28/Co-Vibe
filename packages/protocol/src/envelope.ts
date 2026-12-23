@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { OperationStatusSchema } from './operations.js';
 
 export const WsEnvelopeSchema = z.object({
   id: z.string().uuid(),
@@ -98,6 +99,8 @@ export const AgentTaskProgressPayloadSchema = z.object({
       hunks: z.array(z.string()).optional(),
     })
     .optional(),
+  /** A command of the agent changed its status. The Worker has the details. */
+  operation: z.object({ id: z.string().uuid(), status: OperationStatusSchema }).optional(),
 });
 
 export type AgentTaskProgressPayload = z.infer<typeof AgentTaskProgressPayloadSchema>;

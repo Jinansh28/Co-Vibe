@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { pairingProofPayload, RuntimeWorkspaceIdSchema } from '@co-vibe/protocol';
+import type { OperationsClient } from '../server/operationsClient.js';
 
 export interface RuntimeTokenInfo {
   token: string;
@@ -14,6 +15,8 @@ interface LocalGrant {
   workspaceId: string;
   expiresAt: number;
   checkAccess: CheckRuntimeGrantAccess;
+  /** Asks for approvals as the person who paired this browser, and as nobody else. */
+  operations?: OperationsClient;
 }
 
 export class TokenManager {
@@ -44,14 +47,20 @@ export class TokenManager {
   public createLocalGrant(
     workspaceId: string,
     expiresAt: number,
-    checkAccess: CheckRuntimeGrantAccess
+    checkAccess: CheckRuntimeGrantAccess,
+    operations?: OperationsClient
   ): RuntimeTokenInfo {
     const canonicalId = RuntimeWorkspaceIdSchema.parse(workspaceId);
     for (const [token, grant] of this.grants) {
       if (grant.expiresAt <= Date.now()) this.grants.delete(token);
     }
     const token = crypto.randomBytes(32).toString('base64url');
-    this.grants.set(token, { workspaceId: canonicalId, expiresAt, checkAccess });
+    this.grants.set(token, {
+      workspaceId: canonicalId,
+      expiresAt,
+      checkAccess,
+      operations,
+    });
     return { token, runtimeId: this.runtimeId, expiresAt };
   }
 

@@ -10,6 +10,7 @@ import {
   type AgentTaskDetails,
 } from '../services/agentHistoryService.js';
 import { cancelAgentRun, reconcileTask } from '../services/agentRecovery.js';
+import { closeOperations, savedOperations } from '../services/agentOperations.js';
 import { getProjectService } from '../services/projectService.js';
 import { WriteError } from '../services/serviceErrors.js';
 
@@ -233,6 +234,16 @@ agentHistoryRoutes.get('/agent/tasks/:taskId', async (c) => {
   return c.json({ task: forUser(task, c.get('authUser').sub) });
 });
 
+// GET /api/v1/agent/tasks/:taskId/operations
+agentHistoryRoutes.get('/agent/tasks/:taskId/operations', async (c) => {
+  const taskId = idParam(c, 'taskId');
+  const authError = await authorizeTaskAccess(c, taskId, false);
+  if (authError) return authError;
+  c.header('Cache-Control', 'no-store');
+  const operations = await savedOperations(c.env)?.listForTask(taskId, c.get('authUser').sub);
+  return c.json({ operations: operations ?? [] });
+});
+
 // POST /api/v1/agent/tasks/:taskId/conversations
 agentHistoryRoutes.post('/agent/tasks/:taskId/conversations', async (c) => {
   const taskId = idParam(c, 'taskId');
@@ -282,6 +293,8 @@ async function saveEvent(c: Context<Env>, taskId: string, runId: string, event: 
   const parsed = ProgressEventSchema.safeParse(event);
   if (!parsed.success) return badRequest(c, problem(parsed.error));
   await getAgentHistoryService(c.env).recordProgressEvent(taskId, runId, parsed.data);
+  if (['SUCCESS', 'FAILED', 'CANCELLED'].includes(parsed.data.state ?? ''))
+    await closeOperations(c.env, runId);
   return c.json({ ok: true });
 }
 

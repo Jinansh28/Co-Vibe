@@ -159,7 +159,8 @@ describe('ToolRegistry', () => {
     });
     expect(mockExecutor).toHaveBeenCalledWith('node', ['script.js', 'safe; echo not-executed'], {
       cwd: '/tmp/ws-test',
-      timeoutMs: 60000,
+      timeoutMs: 60_000,
+      tool: 'run_command',
       signal: expect.any(AbortSignal),
     });
     expect(cmdOutput).toBe('ok [REDACTED_SECRET]');
@@ -167,7 +168,8 @@ describe('ToolRegistry', () => {
     const testOutput = await sandboxReg.executeTool('run_tests', {});
     expect(mockExecutor).toHaveBeenLastCalledWith('npm', ['test'], {
       cwd: '/tmp/ws-test',
-      timeoutMs: 60000,
+      timeoutMs: 60_000,
+      tool: 'run_tests',
       signal: expect.any(AbortSignal),
     });
     expect(testOutput).toBe('ok [REDACTED_SECRET]');

@@ -4,6 +4,7 @@ import { ResizeHandle, clampSize } from '../../components/layout/ResizeHandle.js
 import { fetchRuntime } from '../../lib/runtimeConfig.js';
 import { apiUrl } from '../../lib/apiConfig.js';
 import { AgentComposer } from './AgentComposer.js';
+import { AgentOperations } from './AgentOperations.js';
 import { ChangeReviewCard, SavedRunDetails, ToolTimeline } from './ToolTimeline.js';
 import {
   changesForTask,
@@ -1036,6 +1037,17 @@ function AgentWorkspacePanel({
               </div>
               <SavedRunDetails task={shownTask} />
               <ToolTimeline events={events} executing={executing} />
+              {shownTask.serverTask && (
+                <AgentOperations
+                  key={shownTask.id}
+                  taskId={shownTask.id}
+                  active={executing}
+                  unfinished={Boolean(shownTask.runs?.some((run) => !run.completedAt))}
+                  changes={events.filter((event) => event.operation).length}
+                  readOnly={blocked}
+                  request={historyFetch}
+                />
+              )}
               <ChangeReviewCard
                 task={shownTask}
                 events={events}
