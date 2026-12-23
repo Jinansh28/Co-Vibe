@@ -189,11 +189,13 @@ export async function startLocalWorker({
     supabase,
     /**
      * Ends the process that holds every room and connection. Only what was saved survives. The
-     * address stays the same, as it does when a Worker is deployed again.
+     * address stays the same, as it does when a Worker is deployed again. The outage lasts at
+     * least `outageMs`.
      */
-    async restart() {
+    async restart(outageMs = 0) {
       await engine.dispose();
       door.shut();
+      await new Promise((resolve) => setTimeout(resolve, outageMs));
       engine = await start();
     },
     /** Sends a request through the second instance. */

@@ -343,7 +343,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **OPEN**  | 2026-12-23 | TASK-066                                                              |
 | **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **OPEN**  | 2026-12-23 | TASK-067                                                              |
 | **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **OPEN**  | 2026-12-23 | TASK-067                                                              |
-| **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **OPEN**  | 2026-12-23 | Found in the test reliability work                                    |
+| **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **FIXED** | 2026-12-23 | Found in the test reliability work                                    |
 
 ---
 
@@ -1261,14 +1261,30 @@ The room answers a close message only while the connection still counts as open,
 
 ## BUG-040 — A runtime stops reconnecting after one failed attempt
 
-**Status:** Open. Found on 2026-12-23 while the local acceptance tests were made reliable.
+**Status:** Fixed and verified locally on 2026-12-23. Not released, and not verified on a deployed Worker.
 
-**Severity:** S1 (High). The runtime stays offline until a person acts, after any outage that is longer than the first retry delay of one second.
+**Severity:** S1 (High). The runtime stayed offline until a person acted, after any outage that was longer than the first retry delay of one second.
 
 **Component:** `WorkerClient` in `apps/runtime/src/server/workerClient.ts`.
 
-The client plans its next attempt only when the socket reports `close`, and `onerror` relies on that. In Node 22.13.0, a connection that was never opened reports `error` and no `close`. The client then stays in `connecting` or `reconnecting` with no timer. The unit tests use a fake socket, so they do not show this.
+**Root cause.** The client planned its next attempt only when the socket reported `close`, and ignored `error`. Node 22.13.0 does not report `close` for a connection that never opened:
 
-**Evidence, local only.** With a refused port, a dropped connection and an HTTP 503, Node's `WebSocket` reported `error` alone within 4 seconds each. The real `WorkerClient` made no further attempt in 10 seconds with a retry delay of 0.1 seconds. In `runtimeBridge.test.ts`, 'works again by itself after the Worker restarts' fails whenever the restart takes two seconds longer, also with the earlier test helpers. Other Node versions were not checked.
+| Attempt                                    | What Node 22.13.0 reports  |
+| ------------------------------------------ | -------------------------- |
+| Refused port, HTTP 401 or HTTP 503         | `error` only               |
+| Dropped after the request was sent         | `error` only               |
+| Dropped at once, or never answered         | Nothing, during 45 seconds |
+| Open connection that is lost               | `close` 1006               |
+| Open connection that gets an invalid frame | `error`, then `close` 1006 |
 
-**Proposed fix.** Treat `error` before `open` as a disconnection, once for each socket, with a test that uses Node's real `WebSocket` and an address that refuses connections.
+The client then stayed in `connecting` or `reconnecting` without a timer. The earlier unit tests used a fake socket that always reported `close`, so they did not show it.
+
+**Fix.** [The connection rules](trd.md#runtime-connection-to-the-worker) are in the TRD.
+
+- `error`, `close` or 10 seconds without an answer ends an attempt, whichever comes first. The socket is detached and closed before the next attempt is planned, so later events have no effect.
+- A failed attempt does not say why. The client therefore asks the existing `/api/v1/runtime/pairing/validate` route, and stops if the pairing is refused with 401 or 403. Without this, the fix would have repeated a revoked pairing for up to 24 hours.
+- Two faults in the same code were found and fixed: `connect()` during a later attempt opened a second connection, and a listener that disconnected the client on `connecting`, `reconnecting` or `connected` could leave a connection or timer behind.
+
+**Regression tests.** `workerClientReconnect.test.ts` (29) and `tests/acceptance/local/runtimeReconnect.test.ts` (2). See [the results](testing.md#bug-040-verification--2026-12-23).
+
+**Limits.** Only Node 22.13.0 on Windows was tested. The retry delays have no random part, so all runtimes try again at about the same time after a Worker outage. A connection that is lost without any event is still noticed only after three unanswered heartbeats, about one minute.

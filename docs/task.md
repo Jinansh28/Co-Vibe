@@ -2773,7 +2773,15 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Status:** READY FOR REVIEW. Test code only. Removes the four causes of intermittent failures that TASK-062 recorded.
 - **Files:** `roomClient.ts` and `local/localWorker.ts` in `tests/acceptance/`, with the new tests `local/roomClient.test.ts` and `local/localWorker.test.ts`.
 - **Validation:** [causes, fixes and results](testing.md#reliability-of-the-local-acceptance-tests--2026-12-23).
-- **Found, not fixed:** BUG-040. A runtime stops reconnecting after one failed attempt. BUG-026 stays open and the release decision is still **NO-GO**.
+- **Found:** BUG-040. A runtime stops reconnecting after one failed attempt. Fixed separately, see below. BUG-026 stays open and the release decision is still **NO-GO**.
+
+### BUG-040 — Runtime reconnection — 2026-12-23
+
+- **Status:** READY FOR REVIEW. Fixed and verified locally. No deployment, hosted test or migration.
+- **Cause, fix and limits:** [BUG-040](bugs.md#bug-040--a-runtime-stops-reconnecting-after-one-failed-attempt).
+- **Files:** `workerClient.ts`, `runtimePairing.ts` and `index.ts` in `apps/runtime/src/`. New tests `apps/runtime/tests/workerClientReconnect.test.ts` and `tests/acceptance/local/runtimeReconnect.test.ts`. `localWorker.ts` can now stay down for a given time.
+- **Validation:** [results](testing.md#bug-040-verification--2026-12-23).
+- **Still needed:** a check against a deployed Worker. The release decision is still **NO-GO**.
 
 ### TASK-068 — Persistence integrity for agent history, decisions and branch names (Priority P0)
 

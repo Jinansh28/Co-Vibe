@@ -30,10 +30,30 @@ async function readPairingCode(workspaceId: string, signal: AbortSignal): Promis
   }
 }
 
+/** Asks the Worker whether a grant is still accepted. An outage is never reported as a refusal. */
+export async function checkGrantWithWorker(
+  workerUrl: URL,
+  token: string
+): ReturnType<CheckRuntimeGrantAccess> {
+  try {
+    const validation = await fetch(new URL('/api/v1/runtime/pairing/validate', workerUrl), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (validation.status === 204) return 'allowed';
+    if (validation.status === 401 || validation.status === 403) return 'revoked';
+    return 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export function createRuntimePairing(
   tokenManager: TokenManager,
   workerUrl: URL,
-  onGrant: (grant: RuntimeGrant, token: string) => void,
+  onGrant: (grant: RuntimeGrant, token: string, checkAccess: CheckRuntimeGrantAccess) => void,
   readCode = readPairingCode
 ): ApproveRuntimePairing {
   let awaitingApproval = false;
@@ -60,24 +80,11 @@ export function createRuntimePairing(
         return null;
       }
       signal.throwIfAborted();
-      onGrant(grant, token);
+      const checkAccess = () => checkGrantWithWorker(workerUrl, token);
+      onGrant(grant, token, checkAccess);
       return {
         grant,
-        checkAccess: async () => {
-          try {
-            const validation = await fetch(new URL('/api/v1/runtime/pairing/validate', workerUrl), {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${token}` },
-              redirect: 'error',
-              signal: AbortSignal.timeout(10000),
-            });
-            if (validation.status === 204) return 'allowed';
-            if (validation.status === 401 || validation.status === 403) return 'revoked';
-            return 'unavailable';
-          } catch {
-            return 'unavailable';
-          }
-        },
+        checkAccess,
       };
     } finally {
       awaitingApproval = false;

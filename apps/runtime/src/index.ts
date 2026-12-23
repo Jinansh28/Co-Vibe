@@ -83,9 +83,9 @@ export function createRuntimeServer(tokenManager?: TokenManager): Server {
   const wsUrl = new URL('/ws/runtime', workerUrl);
   wsUrl.protocol = workerUrl.protocol === 'https:' ? 'wss:' : 'ws:';
   const workerClients = new Map<string, WorkerClient>();
-  const approvePairing = createRuntimePairing(manager, workerUrl, (grant, token) => {
+  const approvePairing = createRuntimePairing(manager, workerUrl, (grant, token, checkAccess) => {
     workerClients.get(grant.workspaceId)?.disconnect();
-    const client = new WorkerClient({ workerUrl: wsUrl.toString(), token, grant });
+    const client = new WorkerClient({ workerUrl: wsUrl.toString(), token, grant, checkAccess });
     registerRuntimeRpcHandlers(client, { dockerManager, processManager });
     client.onStateChange((state) => {
       if (state === 'closed' && workerClients.get(grant.workspaceId) === client) {

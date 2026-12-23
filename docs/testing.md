@@ -901,7 +901,7 @@ Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted fi
 
 ### Expected failures
 
-**1 of the 180 local acceptance tests is an expected failure. It is not a passed acceptance test.** It checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
+**1 of the 182 local acceptance tests is an expected failure. It is not a passed acceptance test.** It checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
 
 | Open item | Unmet requirement                                  | Tests |
 | --------- | -------------------------------------------------- | ----- |
@@ -1088,5 +1088,23 @@ Only test code changed, and no expectation did. All results are local, and none 
 - **New tests:** `roomClient.test.ts` (3) and `localWorker.test.ts` (1). All four failed with the earlier helpers. There is no automatic test for the reused connection, because it depends on a gap of a few milliseconds.
 - **Repeats:** each of the 11 local acceptance files passed ten times. One run each of `durableRuntime` and `runtimeBridge` failed because the computer slept for ten minutes during it. Both were repeated and passed.
 - **Complete `integration` project, two workers:** 184 tests in 14 files. 183 met their requirement and 1 is the expected failure for BUG-037.
-- **Can still fail:** `runtimeBridge`, 'works again by itself after the Worker restarts', if the engine needs more than about a second to listen again. That is a product defect, [BUG-040](bugs.md#bug-040--a-runtime-stops-reconnecting-after-one-failed-attempt), and the test is right to report it.
+- **Could still fail then:** `runtimeBridge`, 'works again by itself after the Worker restarts', if the engine needed more than about a second to listen again. That was a product defect, [BUG-040](bugs.md#bug-040--a-runtime-stops-reconnecting-after-one-failed-attempt), fixed [below](#bug-040-verification--2026-12-23).
 - **Not run:** the hosted tests, which use the same `roomClient.ts`.
+
+## BUG-040 verification — 2026-12-23
+
+All results are local, on Windows with Node 22.13.0. None is staging evidence.
+
+| Tests                                                                        | Before the fix | After the fix               |
+| ---------------------------------------------------------------------------- | -------------- | --------------------------- |
+| `workerClientReconnect.test.ts`, a fake socket and fake timers (21)          | 18 failed      | Passed, 22 runs of the file |
+| `workerClientReconnect.test.ts`, Node's own WebSocket and a local server (8) | 6 failed       | Passed, 22 runs of the file |
+| `runtimeReconnect.test.ts`, the real Worker in the local engine (2)          | Both failed    | Passed, 20 runs             |
+
+- **Real Worker outage:** both runtime processes connect again by themselves after the Worker was away for at least 5 seconds. A commit that was running when it stopped exists exactly once afterwards.
+- **Refused pairing:** the client keeps trying while the database is unavailable, and stops after the member was removed.
+- **Unit projects:** 925 passed and 3 skipped, in 99 files. The 3 need a running Docker and test sandbox commands, not the connection.
+- **Complete `integration` project, one worker:** 186 tests in 15 files. 185 met their requirement and 1 is the expected failure for BUG-037.
+- **One failed run before that:** 'sends Git and approvals only to the runtime of the person who asked' reached its limit of 90 seconds, on a computer with little free memory. Alone, it took 26 to 49 seconds with the earlier client and 24 to 51 with the fixed one, three runs each. Its limit was not changed, so it can fail again on a slow computer.
+- Every typecheck, lint of the whole repository, formatting of the changed files and the production build passed.
+- **Not run:** browser tests, hosted tests, live Docker, Linux, macOS and other Node versions. Nothing was tested together with the Git fix for BUG-039, which is on another branch.
