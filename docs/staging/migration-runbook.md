@@ -1,6 +1,6 @@
 # Staging database runbook
 
-**Status:** The runner and commands exist, 2026-12-23. No staging project exists, and no migration has been run on a hosted project. The container rehearsal passed on 2026-12-23. Repeat it before the first real migration if any migration changes.
+**Status:** The runner and commands exist, 2026-12-23. The staging project exists, and no migration has been run on it. On 2026-12-23 the owner ran the read-only `staging:db:plan` against it and reported no applied and ten pending migrations. The container rehearsal passed on 2026-12-23. Repeat it before the first real migration if any migration changes.
 
 **Do not use `pnpm db:migrate` for staging.** It serves local databases and the development project, and refuses the staging project.
 
@@ -42,19 +42,19 @@ Listing tables by name means each later migration that adds a table must add its
 
 The owner does this in the Supabase dashboard, after approval.
 
-| Setting                         | Value                                                                               |
-| ------------------------------- | ----------------------------------------------------------------------------------- |
-| Name                            | `co-vibe-staging`                                                                   |
-| Region                          | Mumbai, `ap-south-1`                                                                |
-| Database password               | New, generated, stored in a password manager                                        |
-| Automatically expose new tables | Off                                                                                 |
-| API keys                        | One `sb_publishable_` key. Two `sb_secret_` keys: one for the Worker, one for tests |
-| Legacy keys                     | Disable `anon` and `service_role` after the new keys pass verification              |
-| JWT signing                     | ES256. Check what the project uses at creation                                      |
-| Auth site URL                   | The staging web origin                                                              |
-| Auth redirect URLs              | Only the staging web origin and its `/reset-password` page                          |
-| Sign-ups                        | Off if the setting still allows admin-created users. Verify before relying on it    |
-| SSL enforcement                 | On                                                                                  |
+| Setting                         | Value                                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Name                            | `co-vibe-staging`                                                                                                  |
+| Region                          | Mumbai, `ap-south-1`                                                                                               |
+| Database password               | New, generated, stored in a password manager                                                                       |
+| Automatically expose new tables | Off                                                                                                                |
+| API keys                        | One `sb_publishable_` key. Two `sb_secret_` keys: one for the Worker, one for tests                                |
+| Legacy keys                     | Disable `anon` and `service_role` after the new keys pass verification                                             |
+| JWT signing                     | ES256. Check what the project uses at creation                                                                     |
+| Auth site URL                   | The staging web origin                                                                                             |
+| Auth redirect URLs              | Only the staging web origin and its `/reset-password` page                                                         |
+| Sign-ups                        | Off. Supabase's auth code applies it only to public sign-up. Still confirm it with the disposable user check below |
+| SSL enforcement                 | On                                                                                                                 |
 
 **Extensions:** none need to be enabled. `gen_random_uuid()` is built into PostgreSQL 13 and later, and no migration creates an extension.
 
@@ -70,7 +70,7 @@ The owner does this in the Supabase dashboard, after approval.
 - **Worker:** installed `@supabase/supabase-js` 2.116.0 recognizes the new keys. For database requests it still also sends the key as a bearer token, so Supabase presumably accepts that. Confirm it during setup.
 - **Hosted tests:** their admin requests now send the secret key only in the `apikey` header. This has not run against a real project.
 - **Correction to Phase A:** the report said the new keys do not support the way the tests send them. The documentation advises against it, but the client library does the same. Treat it as unverified.
-- **Check before use:** with the new secret key, create one disposable user through `/auth/v1/admin/users`, read it, delete it, and confirm it is gone. The documentation does not say outright that the Auth admin routes accept secret keys.
+- **Check before use:** with the new secret key, create one disposable user through `/auth/v1/admin/users`, read it, delete it, and confirm it is gone. The documentation does not say outright that the Auth admin routes accept secret keys. The owner ran this for both keys on 2026-12-23, with sign-ups off, and reported that it passed.
 
 ## Commands
 

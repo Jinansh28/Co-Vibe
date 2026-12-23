@@ -2731,7 +2731,10 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Done:** the merge and CI were verified, the `staging-infrastructure` branch was created, and tools and account access were checked without changing anything.
 - **Created and verified:** the GitHub `staging` environment, without secrets, the Supabase project, without migrations, the Cloudflare account, and the Pages project, without a deployment.
 - **Configured:** the manifest and the staging Worker file. `staging:check` passes. This proves the files agree, not that staging works.
-- **Next:** the owner creates the keys and secrets.
+- **Supabase settings:** site and redirect addresses, sign-ups off and SSL enforcement are saved and checked.
+- **Keys:** the owner reports that both Supabase secret keys and the Cloudflare token passed their checks. Nothing was deployed.
+- **Database:** the owner reports that the read-only `staging:db:plan` reached the staging project and listed all ten migrations as pending. None has been applied.
+- **Next:** the signing secrets, and separate approval to migrate.
 - **Still to build here:** the load test with room timing, saved IDs for cleanup, the leftover-account command, and hosted tests for member removal, large documents, failed writes and two runtimes.
 - **Gates:** creating resources, migrating, deploying the Worker, deploying Pages and running hosted tests each need separate approval.
 
