@@ -1,4 +1,6 @@
 import Docker from 'dockerode';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
 
 export interface CreateContainerOptions {
@@ -31,9 +33,26 @@ export function resolveSandboxImage(explicitImage?: string): string {
   );
 }
 
+/**
+ * The `.git` of a project, which the host also uses. A link is refused, because Docker would mount
+ * the folder that it leads to.
+ */
+async function gitMetadataOf(hostPath: string): Promise<string | null> {
+  const metadata = path.join(hostPath, '.git');
+  const stat = await fs.lstat(metadata).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    throw error;
+  });
+  if (stat && !stat.isDirectory() && !stat.isFile())
+    throw new Error('The .git of the project must be a folder or a file, not a link');
+  return stat && metadata;
+}
+
 export class DockerManager {
   private docker: Docker;
   private workspaceContainers: Map<string, string> = new Map();
+  /** Containers that started before their project had a `.git`, so they can write to it. */
+  private withoutGitProtection = new Set<string>();
 
   constructor(dockerOptions?: Docker.DockerOptions) {
     this.docker = new Docker(dockerOptions);
@@ -55,6 +74,9 @@ export class DockerManager {
     if (hostPath) {
       binds.push(`${hostPath}:/workspace:rw`);
     }
+    const gitMetadata = hostPath ? await gitMetadataOf(hostPath) : null;
+    // Code in the sandbox must not choose the settings and hooks of Git on the host.
+    if (gitMetadata) binds.push(`${gitMetadata}:/workspace/.git:ro`);
 
     const envArray: string[] = [
       `WORKSPACE_ID=${workspaceId}`,
@@ -87,10 +109,22 @@ export class DockerManager {
     };
 
     const container = await this.docker.createContainer(containerOptions);
+    if (hostPath && !gitMetadata) this.withoutGitProtection.add(container.id);
     return container.id;
   }
 
+  /**
+   * Removes the sandbox of a project that got a `.git` after the sandbox started. Call this before
+   * Git runs on the host, because that sandbox could change the settings in the meantime.
+   */
+  public async protectGitMetadata(workspaceId: string, hostPath: string): Promise<void> {
+    const id = this.workspaceContainers.get(workspaceId);
+    if (!id || !this.withoutGitProtection.has(id) || !(await gitMetadataOf(hostPath))) return;
+    await this.removeContainer(id);
+  }
+
   public async ensureWorkspaceContainer(workspaceId: string, hostPath?: string): Promise<string> {
+    if (hostPath) await this.protectGitMetadata(workspaceId, hostPath);
     const existingId = this.workspaceContainers.get(workspaceId);
     if (existingId) {
       try {
@@ -135,6 +169,7 @@ export class DockerManager {
         throw err;
       }
     }
+    this.withoutGitProtection.delete(containerId);
     for (const [workspaceId, id] of this.workspaceContainers) {
       if (id === containerId) this.workspaceContainers.delete(workspaceId);
     }

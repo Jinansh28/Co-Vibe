@@ -2715,6 +2715,8 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Deployment order:** migration 011, then the Worker, then the website and runtimes.
 - **Not proven:** anything on staging, and stopping a command in a real Docker sandbox. The release decision is still **NO-GO**.
 
+**Before part 3, 2026-12-23.** The approval design found that sandboxed code could run programs on the host through Git. An approval would have been worthless with that hole. It is fixed locally as [BUG-039](bugs.md#bug-039--code-in-the-sandbox-can-run-a-program-on-the-host-through-git) and waits for review. Part 3 has not been started.
+
 ### TASK-063 — Outage classification, workspace identity and room persistence visibility (Priority P0)
 
 - **Status:** IMPLEMENTED, AWAITING REVIEW (2026-12-23)

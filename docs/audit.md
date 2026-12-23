@@ -1052,3 +1052,20 @@ Read before any code changed. The chosen design is [ADR-017](architecture.md#adr
 | Accept and reject together | Nothing ordered them, and a rejected change could still be accepted                    | **Defect**                                                   |
 | Late events                | Only the newest unfinished run could set the status                                    | Sound, except when two results arrived at the same moment    |
 | Other users and workspaces | Every route checks membership, and a request reaches only the caller's runtime         | Sound                                                        |
+
+### Follow-up — BUG-039 Git on the host (2026-12-23)
+
+**Trust boundary:** everything in the project folder is untrusted, including `.git`. Only the runtime process, the user's own Git settings and the Git program are trusted.
+
+| Host Git call                                  | Folder       | Before the fix                                       |
+| ---------------------------------------------- | ------------ | ---------------------------------------------------- |
+| Status, diff, branch, commit (`GitManager`)    | Project      | **Ran programs of the project**                      |
+| Clone (`GitManager`)                           | New project  | Followed only the user's own filters. Now restricted |
+| Create a copy (`GitWorktreeManager`)           | Project      | **Ran programs of the project**                      |
+| Remove a copy (`GitWorktreeManager`)           | Project      | Nothing ran in the tests. Now restricted             |
+| Patch and new files of a run (`pairingServer`) | Agent's copy | **Ran programs of the sandbox**                      |
+| Read the committed file (`pairingServer`)      | Agent's copy | Nothing ran, but Git followed the copy's own `.git`  |
+| Check and apply a change (`ChangeSetManager`)  | Project      | **Ran merge programs of the project**                |
+| Read the commit (`pairingServer`)              | Project      | Nothing ran, but it could be another repository      |
+
+No other source file of the runtime or the packages starts Git. `scripts/` runs Git only in this repository.

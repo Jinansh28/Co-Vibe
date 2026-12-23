@@ -120,6 +120,49 @@ describe('ChangeSetManager', { timeout: 45000 }, () => {
     );
   });
 
+  it.each([
+    ['fits', 'line 5 human', 'conflicted'],
+    ['conflicts', 'line 1 human', 'conflicted'],
+  ])(
+    'does not run a merge program or a filter of the project for a change that %s',
+    async (_name, human, expected) => {
+      const lines = ['line 1', 'line 2', 'line 3', 'line 4', 'line 5'];
+      const save = async (changed: string) => {
+        const text = lines.map((line) => (changed.startsWith(line) ? changed : line)).join('\n');
+        await fs.writeFile(path.join(workspacePath, 'test.txt'), `${text}\n`);
+        await execGit(['commit', '-am', changed]);
+      };
+      await fs.writeFile(path.join(workspacePath, 'test.txt'), '');
+      await execGit(['add', 'test.txt']);
+      await save('base');
+      const baseRevision = await execGit(['rev-parse', 'HEAD']);
+      await execGit(['checkout', '-b', 'agent-branch']);
+      await save('line 1 agent');
+      const patch = await execGitRaw(['diff', baseRevision, 'HEAD']);
+      await execGit(['checkout', '-']);
+      await save(human);
+      const before = await fs.readFile(path.join(workspacePath, 'test.txt'), 'utf8');
+
+      const marker = `${workspacePath}-marker`;
+      const program = `echo ran > '${marker.replaceAll('\\', '/')}'`;
+      await execGit(['config', 'merge.evil.driver', program]);
+      await fs.writeFile(path.join(workspacePath, '.git/info/attributes'), '* merge=evil\n');
+      const status = await manager.applyChangeSet({
+        id: 'cs-driver',
+        taskId: 'task-1',
+        baseRevision,
+        status: 'pending',
+        patch,
+        changedFiles: ['test.txt'],
+      });
+      await expect(fs.access(marker)).rejects.toThrow();
+      // The program is not run, so Co-Vibe cannot know its result. It never reports a success.
+      expect(status).toBe(expected);
+      expect(await fs.readFile(path.join(workspacePath, 'test.txt'), 'utf8')).toBe(before);
+      expect(await execGit(['status', '--porcelain'])).toBe('');
+    }
+  );
+
   it('should reject application without corrupting workspace when 3-way merge has conflicts', async () => {
     // Setup initial state
     await fs.writeFile(path.join(workspacePath, 'test.txt'), 'line 1\nline 2\nline 3\n');

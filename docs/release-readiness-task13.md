@@ -120,3 +120,7 @@ The Worker-to-runtime bridge works in the local Workers engine with real runtime
 Review decisions, the results of runs and cancellations are now saved before they are shown as fact, and they survive restarts of the Worker, the runtime and the browser. This works locally with real runtime processes and a fake database. Migration 011 ran only on a throwaway PostgreSQL.
 
 TASK-062 still blocks release for two reasons: approval before sensitive tools is not built, and nothing was checked on a deployed Worker. The recommendation remains **NO-GO**.
+
+## 15. Addendum — BUG-039, 2026-12-23
+
+Code in the sandbox could run programs on the host through Git. This was a critical defect that no earlier report contained. It was reproduced in real Docker, and the fix was checked there on Windows. It is not released or checked on Linux, so it is also a release blocker. Approval before sensitive tools is still not built. The recommendation remains **NO-GO**.

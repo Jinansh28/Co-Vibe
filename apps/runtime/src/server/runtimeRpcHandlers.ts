@@ -61,9 +61,20 @@ export function registerRuntimeRpcHandlers(
     }
   };
 
+  /** Opens the project for Git, after no sandbox can change its settings any more. */
+  const openGit = async (workspaceId: string) => {
+    const wsRoot = getSafeWsRoot(workspaceId);
+    try {
+      await deps.dockerManager.protectGitMetadata(validateWorkspaceId(workspaceId), wsRoot);
+    } catch (err) {
+      const reason = redactSecrets(err instanceof Error ? err.message : String(err));
+      throw new RpcHandlerError('SANDBOX_NOT_PROTECTED', `Git was not started: ${reason}`, 503);
+    }
+    return new GitManager(wsRoot);
+  };
+
   client.registerRpcHandler('git.status', async (_params, req) => {
-    const wsRoot = getSafeWsRoot(req.workspaceId);
-    const git = new GitManager(wsRoot);
+    const git = await openGit(req.workspaceId);
     try {
       return await git.getStatus();
     } catch (err) {
@@ -76,8 +87,7 @@ export function registerRuntimeRpcHandlers(
   });
 
   client.registerRpcHandler('git.diff', async (_params, req) => {
-    const wsRoot = getSafeWsRoot(req.workspaceId);
-    const git = new GitManager(wsRoot);
+    const git = await openGit(req.workspaceId);
     try {
       const diff = await git.getDiff();
       return { diff };
@@ -99,8 +109,7 @@ export function registerRuntimeRpcHandlers(
         400
       );
     }
-    const wsRoot = getSafeWsRoot(req.workspaceId);
-    const git = new GitManager(wsRoot);
+    const git = await openGit(req.workspaceId);
     try {
       await git.createBranch(parsed.data.branchName);
       return { branch: parsed.data.branchName };
@@ -122,8 +131,7 @@ export function registerRuntimeRpcHandlers(
         400
       );
     }
-    const wsRoot = getSafeWsRoot(req.workspaceId);
-    const git = new GitManager(wsRoot);
+    const git = await openGit(req.workspaceId);
     try {
       await git.commit(parsed.data.message, {
         stageAll: parsed.data.stageAll,
@@ -163,6 +171,7 @@ export function registerRuntimeRpcHandlers(
         branch: parsed.data.branch,
         authToken,
       });
+      await openGit(req.workspaceId);
       const activeBranch = await git.getCurrentBranch().catch(() => parsed.data.branch || 'main');
       await fs
         .writeFile(path.join(wsRoot, '.initialized'), new Date().toISOString(), 'utf8')
@@ -200,6 +209,7 @@ export function registerRuntimeRpcHandlers(
     const pending = localProposal?.workspaceRoot === wsRoot ? localProposal : undefined;
     const remote = SavedChangeSetSchema.safeParse(params.changeSet);
 
+    await openGit(req.workspaceId);
     const result = await applyChangeSetInWorkspace(wsRoot, {
       changeSetId,
       acceptedHunks: bodyParsed.data.acceptedHunks,
@@ -286,6 +296,7 @@ export function registerRuntimeRpcHandlers(
       runs[runId] = proposals.length ? { ...report, proposals } : report;
     }
     const changeSets: Record<string, ChangeSetState> = {};
+    if (parsed.data.changeSets.length) await openGit(req.workspaceId);
     for (const { changeSetId, ...saved } of parsed.data.changeSets)
       changeSets[changeSetId] = await changeSetStateInWorkspace(wsRoot, changeSetId, saved);
     return { runs, changeSets };

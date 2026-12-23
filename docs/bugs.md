@@ -343,6 +343,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **OPEN**  | 2026-12-23 | TASK-066                                                              |
 | **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **OPEN**  | 2026-12-23 | TASK-067                                                              |
 | **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **OPEN**  | 2026-12-23 | TASK-067                                                              |
+| **BUG-039** | Code in the sandbox can run a program on the host through Git settings, hooks and filters                                                   | S0       | Runtime / Git                              | **FIXED** | 2026-12-23 | TASK-062, before part 3                                               |
 
 ---
 
@@ -1257,3 +1258,44 @@ The site sends neither `X-Frame-Options` nor a `frame-ancestors` policy. Another
 **Component:** `webSocketClose` in `apps/api/src/durable-objects/WorkspaceRoom.ts`.
 
 The room answers a close message only while the connection still counts as open, which is no longer true at that moment. On the local engine, Node's client waited 10 seconds for the answer. Newer Cloudflare compatibility dates may answer automatically. Check this on staging before changing anything.
+
+## BUG-039 — Code in the sandbox can run a program on the host through Git
+
+**Status:** Fixed locally on 2026-12-23. Not released. Found while the approval design of TASK-062 was prepared.
+
+**Severity:** S0 (Critical). A cloned project or an AI-written file could leave the sandbox and act as the user who runs the runtime.
+
+**Component:** every host Git call in `packages/git`, `packages/agent/src/changeset.ts` and `apps/runtime`, and the mounts in `DockerManager.ts`.
+
+### Cause
+
+Git starts programs that the settings of a repository name. The sandbox mounted the whole project, including `.git`, for writing, and the runtime later ran plain Git in the same folder. The Git calls had no protection: no fixed repository, no fixed settings, and the full environment of the user.
+
+### Reproduction on commit `0455582`, with a program that only creates a file
+
+- **Real Docker, agent copy:** the sandbox replaced the `.git` pointer. The `add -N` and `diff` that follow each AI edit ran the program on the host.
+- **Real Docker, project:** the sandbox added a line to `.git/config`. `git status` on the host ran the program.
+- **Without Docker, each one confirmed:** file system monitor, hooks, hooks in project files, filters (also required, included and with `=` in the name), external diff, diff driver, signing program, nested repository, loading of missing objects, merge program, and on Windows a `git.exe` in the project folder.
+- **Without a program, also confirmed:** a pointer, link, shared folder or `core.worktree` made Git work on another folder of the host. A project without `.git` used the repository of a parent folder.
+
+### Fix
+
+1. `packages/git/src/hostGit.ts` is the only place that starts Git on the host. It uses the full path of Git, removes inherited `GIT_*` variables, and refuses a `.git` that leads elsewhere.
+2. For an agent's copy, Git uses the metadata in the project. The `.git` in the copy is ignored.
+3. Hooks, monitors, signing, background maintenance, submodule recursion and downloads are off. Filters, merge programs and configured hooks are found by name and overridden. Diffs use no external program.
+4. The sandbox gets `.git` read-only. A link is refused, because Docker would mount what it leads to. A sandbox that started before the project had a `.git` is removed before Git runs.
+
+### Changed behaviour
+
+- A command in the Co-Vibe terminal can read Git data but can no longer commit or change settings. Use the Git panel.
+- Commits from Co-Vibe are not signed, and hooks such as `pre-commit` do not run for them.
+- Files that need a filter, for example Git LFS, stay pointers in a clone and in an agent's copy. Co-Vibe refuses to commit or patch such a file instead of storing the wrong content.
+- A change that needs a custom merge program is reported as a conflict.
+- Git 2.31 or later is needed on the host.
+
+### Remaining limits
+
+- **Older sandboxes:** one that an earlier runtime version started can still write to `.git` until it is removed. Remove the `covibe-sandbox-…` containers when you update.
+- **Your own tools:** Git in your own terminal or editor still follows the settings of the project. A project that was attacked before this fix can still contain such settings. Project files such as `package.json` scripts are not covered either.
+- **Nested repositories:** their setting is overridden just before Git runs. A sandbox that changes `.gitmodules` at that exact moment could still win for `add` and `commit`. This was not reproduced.
+- **Linux and macOS:** the tests ran on Windows only. CI runs the tests without Docker on Linux.

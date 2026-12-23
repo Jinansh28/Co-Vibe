@@ -3,8 +3,6 @@ import fs from 'node:fs/promises';
 import syncFs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import {
   ChangeSetAcceptBodySchema,
   PairingVerifySchema,
@@ -26,7 +24,7 @@ import {
   redactSecrets,
   validateCommandPolicy,
 } from '@co-vibe/security';
-import { GitWorktreeManager, extractPatchHunkIds } from '@co-vibe/git';
+import { GitWorktreeManager, extractPatchHunkIds, runHostGit } from '@co-vibe/git';
 import {
   AgentOrchestrator,
   AgentStateMachine,
@@ -40,8 +38,6 @@ import {
 import { ContextRetriever } from '@co-vibe/context';
 import { AgentRun, cancelRun, isolationKey, removeWorktree, worktreePathOf } from './agentRuns.js';
 import { readRecord, removeRecord, writeRecord, type ChangeRecord } from './operationJournal.js';
-
-const execFileAsync = promisify(execFile);
 
 const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 
@@ -258,7 +254,7 @@ async function applyRecorded(
   let isGitRepo = false;
   try {
     await fs.access(path.join(workspaceRoot, '.git'));
-    await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: workspaceRoot });
+    await runHostGit(['rev-parse', 'HEAD'], { root: workspaceRoot });
     isGitRepo = true;
   } catch {
     isGitRepo = false;
@@ -1003,8 +999,9 @@ export function createPairingRequestHandler(
         // Initialize isolated Git worktree only if workspaceRoot itself is a Git repo with a HEAD commit
         try {
           await fs.access(path.join(workspaceRoot, '.git'));
-          const { stdout: headSha } = await execFileAsync('git', ['rev-parse', 'HEAD'], {
-            cwd: workspaceRoot,
+          await dockerManager.protectGitMetadata(workspaceId, workspaceRoot);
+          const { stdout: headSha } = await runHostGit(['rev-parse', 'HEAD'], {
+            root: workspaceRoot,
           });
           const trimmedSha = headSha.trim();
           if (trimmedSha) {
@@ -1138,21 +1135,14 @@ export function createPairingRequestHandler(
             let originalContent = '';
             let originalExists = true;
             const relPath = path.relative(executionRoot, safeExecPath).replace(/\\/g, '/');
-            if (worktreePath && baseRevision) {
-              try {
-                await execFileAsync('git', ['cat-file', '-e', baseRevision + ':' + relPath], {
-                  cwd: executionRoot,
-                });
-              } catch {
-                originalExists = false;
-              }
-              if (originalExists)
-                originalContent = (
-                  await execFileAsync('git', ['show', baseRevision + ':' + relPath], {
-                    cwd: executionRoot,
-                    maxBuffer: 16 * 1024 * 1024,
-                  })
-                ).stdout;
+            if (worktreeManager && worktreePath && baseRevision) {
+              const committed = await worktreeManager.readCommittedFile(
+                executionRoot,
+                baseRevision,
+                relPath
+              );
+              originalExists = committed !== null;
+              originalContent = committed ?? '';
             } else {
               try {
                 originalContent = await fs.readFile(safeExecPath, 'utf8');
@@ -1173,9 +1163,7 @@ export function createPairingRequestHandler(
               await fs.mkdir(path.dirname(safeExecPath), { recursive: true });
               await fs.writeFile(safeExecPath, content, 'utf8');
 
-              await execFileAsync('git', ['--literal-pathspecs', 'add', '-N', '--', relPath], {
-                cwd: executionRoot,
-              }).catch(() => {});
+              await worktreeManager.trackNewFile(executionRoot, relPath).catch(() => {});
 
               patch = await worktreeManager.generatePatch(executionRoot, baseRevision, relPath);
               hunks = extractPatchHunkIds(patch);
@@ -1347,6 +1335,7 @@ export function createPairingRequestHandler(
         const pending = proposal?.workspaceRoot === workspaceRoot ? proposal : undefined;
         if (pending || readRecord(workspaceRoot, 'changes', id)) {
           try {
+            await dockerManager.protectGitMetadata(workspaceId, workspaceRoot);
             const result = await applyChangeSetInWorkspace(workspaceRoot, {
               changeSetId: id,
               acceptedHunks,

@@ -1190,6 +1190,8 @@ Mount only the workspace directory.
 
 Do not expose arbitrary host directories.
 
+The `.git` of the project, or of an agent's copy, is mounted read-only. A `.git` that is a link is refused. A sandbox that started before the project had a `.git` is removed before Git runs on the host.
+
 ## 16.3 Network
 
 Default policy should be restrictive. Dependency installation and Git operations may require outbound access, so network access is capability-driven rather than assumed safe.
@@ -1345,6 +1347,15 @@ The runtime receives a scoped capability for the requested Git operation rather 
 - container environment unless explicitly required and securely scoped.
 
 Push is approval-gated.
+
+## 19.5 Git in an untrusted project
+
+A sandbox and a cloned repository can control the project folder, so the runtime starts Git only through `packages/git/src/hostGit.ts` (BUG-039):
+
+- Git is started by its full path, for the `.git` of the project itself. An agent's copy uses the metadata in the project, never its own `.git`.
+- No hook, filter, monitor, merge program, external diff, text converter, signing program or background maintenance runs.
+- Writing a file that needs a filter fails. A change that needs a custom merge program is a conflict.
+- Git 2.31 or later is required.
 
 ---
 

@@ -1073,3 +1073,28 @@ TASK-062 changed neither these tests, nor their client, nor the collaboration co
 - **Regressions:** the runtime bridge and connection tests of TASK-061, the 106 persistence and failed-write tests of BUG-030 (including the expected failure), and the 143 script tests of TASK-067 passed.
 - Every typecheck, lint on all tracked and new files without warnings, formatting and the production build passed.
 - **Not run:** live Docker commands in the sandbox, so stopping a command there is not proven. No hosted test exists for TASK-062 yet.
+
+## BUG-039 verification — 2026-12-23
+
+Local only, on Windows with Git 2.46 and Docker 29.7.2. No hosted system was used.
+
+| Kind                            | File                                             | What it shows                                                                                     |
+| ------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Real Git, simulated attacker    | `packages/git/tests/untrustedRepository.test.ts` | 13 attacks on a project and on an agent's copy, replaced and redirected `.git`, and ordinary work |
+| Real Git, simulated attacker    | `packages/agent/tests/changeset.test.ts`         | A merge program of the project does not run, and the change is a conflict                         |
+| Mocked Docker                   | `apps/runtime/tests/dockerManager.test.ts`       | The mounts, the refused link and the replaced sandbox                                             |
+| **Real container and real Git** | `apps/runtime/tests/untrustedGitSandbox.test.ts` | The sandbox cannot change `.git`, and nothing it leaves behind runs on the host                   |
+
+The container test needs a local image with a shell and is skipped without one. It downloads nothing. The image used here was `postgres:17-alpine`, with the same user, mounts and limits as the product, but not the product's own image:
+
+```powershell
+$env:SANDBOX_DOCKER_IMAGE = 'postgres:17-alpine'; pnpm exec vitest run --project runtime untrustedGitSandbox
+```
+
+### Results
+
+- **Before the fix:** the attack ran a program on the host from a real container in both folders. A temporary test did this with the committed code and was removed. The Git and merge program tests also failed against the committed code, except the case with a `git.cmd` in the project, which needs a Windows setting that the test now controls.
+- **After the fix:** 1133 tests in 114 files. 1127 passed, including the expected failure for BUG-037, and 6 live Docker tests were skipped. Three of those six then passed with Docker running.
+- **One Task 19 test failed first.** `runtimeBridge` held a commit open with a project hook, and hooks no longer run. It now uses a locked branch, with the same expectations, and its file passed twice in a row.
+- Type checks, lint, formatting and the production build passed. Coverage was not measured again.
+- **Not run:** browser tests, the product's own sandbox image, Linux and macOS, and a clone of a private repository. One clone of a small public GitHub repository worked.

@@ -130,21 +130,19 @@ describe('SIMULATED: the real runtime behind the real Worker (TASK-061)', () => 
       const connected = () => until('the runtime to connect', async () => (await status()) === 200);
       await connected();
 
-      // The hook keeps each commit running until the test releases it.
+      // Git waits for a locked branch, so each commit runs until the test releases it. A hook
+      // cannot do this, because Co-Vibe does not run the hooks of a project (BUG-039).
       const { root } = alice.computer;
-      const [started, release] = ['started', 'release'].map((name) => path.join(root, '..', name));
-      fs.writeFileSync(
-        path.join(root, '.git/hooks/pre-commit'),
-        '#!/bin/sh\ntouch ../started\nn=0\n' +
-          'while [ ! -f ../release ] && [ $n -lt 100 ]; do sleep 0.2; n=$((n+1)); done\n',
-        { mode: 0o755 }
-      );
+      const started = path.join(root, '.git/HEAD.lock');
+      const lock = path.join(root, '.git', `${git(root, 'symbolic-ref', 'HEAD')}.lock`);
+      const release = () => fs.rmSync(lock);
+      git(root, 'config', 'core.filesRefLockTimeout', '30000');
       const before = git(root, 'rev-parse', 'HEAD');
       const commits = () =>
         git(root, 'log', '--format=%s', `${before}..HEAD`).split('\n').filter(Boolean);
       const interrupt = async (message: string, fault: () => Promise<unknown>) => {
-        fs.rmSync(started, { force: true });
-        fs.rmSync(release, { force: true });
+        expect(fs.existsSync(started)).toBe(false);
+        fs.writeFileSync(lock, '');
         fs.writeFileSync(path.join(root, `${message}.txt`), 'work\n');
         const response = fixture.post(alice.actor, `${route}/commit`, { message, stageAll: true });
         await until('Git to start the commit', () => fs.existsSync(started));
@@ -160,14 +158,14 @@ describe('SIMULATED: the real runtime behind the real Worker (TASK-061)', () => 
         worker.object(`runtime:${workspaceId}:${alice.actor.id}`, '/crash').catch(() => {})
       );
       expect(commits()).toEqual([]);
-      fs.writeFileSync(release, '');
+      release();
       await until('Git to finish the commit', () => commits().length === 1);
       await connected();
       expect(commits()).toEqual(['owner-lost']);
 
       // The runtime process ends. Windows ends its Git too, Linux lets Git continue.
       await interrupt('runtime-lost', () => alice.runtime.stop());
-      fs.writeFileSync(release, '');
+      release();
       expect(await status()).toBe(503);
       // A new process is a new runtime. It is offline until its owner pairs it.
       alice.runtime = await alice.computer.start();

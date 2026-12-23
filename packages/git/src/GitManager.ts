@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { cloneWithHostGit, runHostGit } from './hostGit.js';
 
 export interface GitStatus {
   staged: string[];
@@ -31,16 +31,17 @@ function sanitizeGitError(message: string, authToken?: string): string {
 export class GitManager {
   constructor(private workspacePath: string) {}
 
-  private async exec(args: string[]): Promise<string> {
-    const { stdout } = await execa('git', args, {
-      cwd: this.workspacePath,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  /** `writes` refuses files that need a filter, because filters do not run on the host. */
+  private async exec(args: string[], writes = false): Promise<string> {
+    const { stdout } = await runHostGit(args, {
+      root: this.workspacePath,
+      filters: writes ? 'refuse' : 'off',
     });
-    return stdout;
+    return stdout.replace(/\r?\n$/, '');
   }
 
   async getStatus(): Promise<GitStatus> {
-    const output = await this.exec(['status', '--porcelain']);
+    const output = await this.exec(['status', '--porcelain', '--ignore-submodules=dirty']);
     const lines = output.split('\n').filter((line) => line.trim().length > 0);
 
     const status: GitStatus = {
@@ -75,20 +76,20 @@ export class GitManager {
   }
 
   async getDiff(): Promise<string> {
-    return await this.exec(['diff']);
+    return await this.exec(['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty']);
   }
 
   async createBranch(branchName: string): Promise<void> {
     try {
-      await this.exec(['checkout', '-b', branchName]);
+      await this.exec(['checkout', '-b', branchName], true);
     } catch {
-      await this.exec(['checkout', branchName]);
+      await this.exec(['checkout', branchName], true);
     }
   }
 
   async commit(message: string, options?: GitCommitOptions): Promise<void> {
     if (options?.stageAll) {
-      await this.exec(['add', '-A']);
+      await this.exec(['add', '-A'], true);
     }
 
     const args: string[] = [];
@@ -99,7 +100,7 @@ export class GitManager {
       args.push('-c', `user.email=${options.authorEmail}`);
     }
     args.push('commit', '-m', message);
-    await this.exec(args);
+    await this.exec(args, true);
   }
 
   async clone(repoUrl: string, options?: GitCloneOptions): Promise<void> {
@@ -121,10 +122,7 @@ export class GitManager {
     args.push('--', repoUrl, options?.targetDir ?? '.');
 
     try {
-      await execa('git', args, {
-        cwd: this.workspacePath,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-      });
+      await cloneWithHostGit(args, this.workspacePath);
     } catch (err) {
       const rawMessage = err instanceof Error ? err.message : String(err);
       throw new Error(sanitizeGitError(rawMessage, options?.authToken));

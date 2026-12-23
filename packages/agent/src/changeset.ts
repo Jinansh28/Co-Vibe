@@ -1,12 +1,8 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { filterPatchByHunks, parseDiff } from '@co-vibe/git';
+import { filterPatchByHunks, parseDiff, runHostGit } from '@co-vibe/git';
 import { assertWorkspacePath } from '@co-vibe/security';
-
-const execFileAsync = promisify(execFile);
 
 export type ChangeSetStatus = 'pending' | 'accepted' | 'rejected' | 'stale' | 'conflicted';
 
@@ -32,7 +28,7 @@ export class ChangeSetManager {
   constructor(private workspacePath: string) {}
 
   private async execGit(args: string[]) {
-    return execFileAsync('git', args, { cwd: this.workspacePath });
+    return runHostGit(args, { root: this.workspacePath, filters: 'refuse' });
   }
 
   /** Writes the patch to a temporary file, outside the workspace, for one use. */
@@ -110,6 +106,7 @@ export class ChangeSetManager {
           'status',
           '--porcelain',
           '--untracked-files=all',
+          '--ignore-submodules=dirty',
           '--',
           ...affected,
         ]);
