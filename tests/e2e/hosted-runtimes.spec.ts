@@ -15,7 +15,7 @@ hostedTest(
   (fixture) => withTwoRuntimes(fixture, runtimeOwnershipScenario)
 );
 
-/** This states the requirement, so it fails until TASK-061 is fixed and deployed. */
+/** This states the requirement, so it fails until the TASK-061 fix is deployed. */
 hostedTest('hosted Worker sends Git and approvals to the right runtime', 240_000, (fixture) =>
   withTwoRuntimes(fixture, runtimeRoutingScenario)
 );

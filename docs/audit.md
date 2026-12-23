@@ -963,7 +963,7 @@ This entry supersedes earlier tables where they differ. Full Task 13 evidence is
 | Outage reported as denial         | Fixed locally by TASK-063. A database error could end a valid pairing or look like an empty list                                                 | BUG-027  |
 | Workspace ID spelling             | Fixed locally by TASK-063. One UUID in two letter cases opened two documents                                                                     | BUG-028  |
 | Large room documents              | **Open.** Collaborators are now warned. The storage limit itself remains                                                                         | BUG-029  |
-| Worker to runtime RPC             | **Open, release blocker.** The socket belongs to the request that opened it. Later requests fail and the bridge then drops the connection        | TASK-061 |
+| Worker to runtime RPC             | **Release blocker until verified on staging.** Fixed locally: one Durable Object owns each runtime connection                                    | TASK-061 |
 | Review outcomes and agent control | **Open, release blocker.** Scope now covers replay, base revisions, approval and cancellation                                                    | TASK-062 |
 | Production dependencies           | **Open, release blocker.** Zero critical and one high (Zod)                                                                                      | Task 13  |
 | Dedicated staging                 | **Missing, release blocker**                                                                                                                     | TASK-059 |
@@ -997,3 +997,25 @@ The release decision remains **NO-GO**. BUG-026 stays open until staging shows a
 | Two members' runtimes      | Grants, codes, AI tools and approvals stayed separate in local tests with two real processes | TASK-067                                        |
 
 Nothing was tested on staging. The release decision remains **NO-GO**.
+
+### Follow-up — TASK-061 runtime connection audit (2026-12-23)
+
+Read before any code changed. The failure was reproduced in the real local Workers engine with a real runtime process: Git status returned HTTP 503 with "Cannot perform I/O on behalf of a different request". The chosen design is [ADR-016](architecture.md#adr-016--one-durable-object-owns-each-runtime-connection).
+
+| Stage                 | Before the fix                                                                                                            | Verdict                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Start and identity    | Each runtime process creates a random ID and a key pair                                                                   | Sound                                                            |
+| Pairing and grant     | A single-use code, a signed proof and a 24-hour grant for one user, runtime and workspace                                 | Sound                                                            |
+| Connection            | `runtimeWs.ts` checked the grant and membership, then accepted the socket inside that request                             | **Defect.** The socket belongs to that request                   |
+| Ownership of sockets  | A map in the memory of one Worker instance, in `runtimeBridge.ts`                                                         | **Root cause.** Other requests and instances cannot use it       |
+| Selection             | By workspace and signed-in user, since BUG-032                                                                            | Sound. No route to another user's runtime was found              |
+| Sending               | The first failed send removed the entry. The runtime still saw a healthy connection                                       | **Defect.** Both sides disagreed until the runtime was restarted |
+| Answers               | Matched by request ID and socket                                                                                          | Sound                                                            |
+| Loss during a request | Reported as offline, also when a commit may already have run. A rejection was then saved although its outcome was unknown | **Defect**                                                       |
+| Silent loss           | Neither side noticed a connection that died without a close message                                                       | **Defect**                                                       |
+| Reconnection          | The last connection always won, so an older runtime could end a newer pairing for good                                    | **Defect**                                                       |
+| Shutdown              | Closing the socket removed the entry                                                                                      | Sound within one instance                                        |
+
+Several runtimes could coexist on paper only, because none of them could be reached from a later request.
+
+**Result:** every defect above is fixed locally. See the [verification](testing.md#task-061-verification--2026-12-23). Staging has not been tested.

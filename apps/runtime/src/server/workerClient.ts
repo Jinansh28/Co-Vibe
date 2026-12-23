@@ -10,6 +10,9 @@ import { redactSecrets } from '@co-vibe/security';
 export type ConnectionState =
   'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'closed';
 
+/** After this many heartbeats without any message from the Worker, the connection is dead. */
+const MAX_UNANSWERED_HEARTBEATS = 3;
+
 export interface WorkerClientOptions {
   workerUrl: string;
   token: string | (() => string | null);
@@ -51,6 +54,7 @@ export class WorkerClient {
   private reconnectAttempts: number = 0;
 
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private unansweredHeartbeats = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   private stateListeners: Set<StateChangeListener> = new Set();
@@ -139,6 +143,7 @@ export class WorkerClient {
 
     socket.onmessage = (event: MessageEvent) => {
       if (this.socket !== socket) return;
+      this.unansweredHeartbeats = 0;
       if (this.grant.exp * 1000 <= Date.now()) {
         this.disconnect();
         return;
@@ -334,14 +339,31 @@ export class WorkerClient {
     }, delay);
   }
 
+  /** A lost network can leave a socket open without any event, so silence counts as a loss. */
+  private abandonSocket(): void {
+    const socket = this.socket;
+    this.handleDisconnect();
+    try {
+      socket?.close();
+    } catch {
+      // The socket may already be closed.
+    }
+  }
+
   private startHeartbeat(): void {
     this.stopHeartbeat();
+    this.unansweredHeartbeats = 0;
     this.heartbeatTimer = setInterval(() => {
       if (this.grant.exp * 1000 <= Date.now()) {
         this.disconnect();
         return;
       }
+      if (this.unansweredHeartbeats >= MAX_UNANSWERED_HEARTBEATS) {
+        this.abandonSocket();
+        return;
+      }
       if (this.state === 'connected' && this.socket) {
+        this.unansweredHeartbeats++;
         try {
           this.send({
             id: `ping-${Date.now()}`,

@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { createFixture, pause, until } from '../fixture.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { pause, until } from '../fixture.ts';
 import { git, propose } from '../runtimes.ts';
-import { withTwoRuntimes } from '../scenarios/independentRuntimes.ts';
-import { startLocalWorker } from './localWorker.ts';
 import { withLocalRuntimes } from './withLocalRuntimes.ts';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 90_000 });
@@ -100,37 +98,76 @@ describe('SIMULATED: work on the computer that the database fails to save (BUG-0
     }));
 });
 
-/** The real local Workers engine applies Cloudflare's rule about sharing sockets. */
-describe('SIMULATED: runtime messages in the local Workers engine (TASK-061)', () => {
-  const answers: number[] = [];
-  beforeAll(async () => {
-    const worker = await startLocalWorker();
-    try {
-      const fixture = await createFixture(worker.target);
-      try {
-        await withTwoRuntimes(fixture, async ({ workspaceId, alice }) => {
-          const deadline = Date.now() + 8_000;
-          while (Date.now() < deadline && answers.at(-1) !== 200) {
-            const route = `/api/v1/workspaces/${workspaceId}/status`;
-            answers.push((await fixture.request(alice.actor, route)).status);
-            await pause(500);
-          }
-        });
-      } finally {
-        await fixture.cleanup();
-      }
-    } finally {
-      await worker.stop();
-    }
-  });
+/** The whole path with the shipped runtime in its own process, real Git and the real Worker. */
+describe('SIMULATED: the real runtime behind the real Worker (TASK-061)', () => {
+  it('works again by itself after the Worker restarts', () =>
+    withLocalRuntimes(async ({ fixture, workspaceId, alice, bob }, worker) => {
+      const status = async (person: typeof alice) =>
+        (await fixture.request(person.actor, `/api/v1/workspaces/${workspaceId}/status`)).status;
+      const connected = () =>
+        until(
+          'both runtimes to connect',
+          async () => (await status(alice)) === 200 && (await status(bob)) === 200
+        );
+      await connected();
+      await worker.restart();
+      // Nobody pairs again. Each runtime uses its existing grant.
+      await connected();
+    }));
 
-  it('answers with an error, never with a false success', () => {
-    expect(answers.length).toBeGreaterThan(0);
-    expect(answers.filter((status) => ![200, 503].includes(status))).toEqual([]);
-    console.log(`SIMULATED_RUNTIME_BRIDGE: Git status answered HTTP ${[...new Set(answers)]}`);
-  });
+  it('reports an interrupted commit as unknown and never runs it again', () =>
+    withLocalRuntimes(async ({ fixture, workspaceId, alice }, worker) => {
+      const route = `/api/v1/workspaces/${workspaceId}`;
+      const status = async () => (await fixture.request(alice.actor, `${route}/status`)).status;
+      const connected = () => until('the runtime to connect', async () => (await status()) === 200);
+      await connected();
 
-  it.fails('TASK-061 open, required but not true yet: Git status reaches the runtime', () =>
-    expect(answers).toContain(200)
-  );
+      // The hook keeps each commit running until the test releases it.
+      const { root } = alice.computer;
+      const [started, release] = ['started', 'release'].map((name) => path.join(root, '..', name));
+      fs.writeFileSync(
+        path.join(root, '.git/hooks/pre-commit'),
+        '#!/bin/sh\ntouch ../started\nn=0\n' +
+          'while [ ! -f ../release ] && [ $n -lt 100 ]; do sleep 0.2; n=$((n+1)); done\n',
+        { mode: 0o755 }
+      );
+      const before = git(root, 'rev-parse', 'HEAD');
+      const commits = () =>
+        git(root, 'log', '--format=%s', `${before}..HEAD`).split('\n').filter(Boolean);
+      const interrupt = async (message: string, fault: () => Promise<unknown>) => {
+        fs.rmSync(started, { force: true });
+        fs.rmSync(release, { force: true });
+        fs.writeFileSync(path.join(root, `${message}.txt`), 'work\n');
+        const response = fixture.post(alice.actor, `${route}/commit`, { message, stageAll: true });
+        await until('Git to start the commit', () => fs.existsSync(started));
+        await fault();
+        const answer = await response;
+        expect(answer.status).toBe(504);
+        expect(await answer.json()).toMatchObject({ code: 'RUNTIME_OUTCOME_UNKNOWN' });
+      };
+
+      // The connection's owner fails while Git keeps running. The commit does succeed, which is
+      // why the answer must not say that it failed.
+      await interrupt('owner-lost', () =>
+        worker.object(`runtime:${workspaceId}:${alice.actor.id}`, '/crash').catch(() => {})
+      );
+      expect(commits()).toEqual([]);
+      fs.writeFileSync(release, '');
+      await until('Git to finish the commit', () => commits().length === 1);
+      await connected();
+      expect(commits()).toEqual(['owner-lost']);
+
+      // The runtime process ends. Windows ends its Git too, Linux lets Git continue.
+      await interrupt('runtime-lost', () => alice.runtime.stop());
+      fs.writeFileSync(release, '');
+      expect(await status()).toBe(503);
+      // A new process is a new runtime. It is offline until its owner pairs it.
+      alice.runtime = await alice.computer.start();
+      expect(await status()).toBe(503);
+      alice.grant = await alice.runtime.pair(alice.actor, workspaceId);
+      await connected();
+      await pause(1_000);
+      expect(commits().filter((message) => message === 'owner-lost')).toHaveLength(1);
+      expect(commits().filter((message) => message === 'runtime-lost').length).toBeLessThan(2);
+    }));
 });

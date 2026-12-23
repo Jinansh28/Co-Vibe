@@ -45,6 +45,9 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
   change_sets: { status: ['pending', 'accepted', 'rejected', 'stale', 'conflicted'] },
 };
 
+/** Two first requests of one person race to create this row. The database refuses the second. */
+const UNIQUE: Record<string, string> = { users: 'auth_user_id' };
+
 /** Times as PostgreSQL returns them. A filter with a time matches in either notation. */
 const asStoredTime = (value: unknown) =>
   typeof value === 'string' && /^\d{4}-\d\d-\d\dT[\d:]+\.\d{3}Z$/.test(value)
@@ -284,7 +287,9 @@ export async function startFakeSupabase() {
       for (const input of [body].flat()) {
         const problem = violation(table, input);
         if (problem) return reply(problem.code === '23503' ? 409 : 400, problem);
-        if (!unique && tables[table].some((row) => row.id === input.id))
+        const key = UNIQUE[table];
+        const taken = (row: Row) => row.id === input.id || (key && row[key] === input[key]);
+        if (!unique && tables[table].some(taken))
           return reply(409, { code: '23505', message: 'violates unique constraint' });
         const existing =
           unique && tables[table].find((row) => unique.every((key) => row[key] === input[key]));

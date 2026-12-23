@@ -109,7 +109,7 @@ Do these only after Phase C is reviewed. I cannot create accounts, accept terms 
 3. Run `staging:db:migrate` if anything is pending. Database first, because new code may need new columns. Migrations must therefore keep the running version working.
 4. Run `staging:worker:deploy`, then `staging:web:build` and `staging:web:deploy`.
 5. Check the browser's local-network prompt with one manual pairing.
-6. Run `staging:test`. It cannot pass completely yet: two of its nine tests state requirements that wait for TASK-061. The failed-writes test needs a deployment that includes TASK-068. The load test for p95 is [designed](load-test-design.md) but not built.
+6. Run `staging:test`. The deployment must include TASK-068 for the failed-writes test and the TASK-061 fix for the two runtime tests. The load test for p95 is [designed](load-test-design.md) but not built.
 7. Record the results, commit, Worker version and approver in the release report.
 
 ## Rollback

@@ -317,11 +317,18 @@ The Worker keeps one runtime per workspace. When a second one connects:
 
 **Changed in Phase C:** the Worker now keeps one runtime per user in each workspace. Pairing a second person's runtime no longer closes the first, and a Git or changeset request goes only to the runtime of the person who sent it. Someone without a runtime gets the existing offline response (503). This was fixed before TASK-061 on purpose, because a working bridge would otherwise have exposed the last point above.
 
-Still open under TASK-061: the connection list lives in one Worker instance's memory, and a deployed Worker cannot use a socket that another request opened.
+**Changed by TASK-061:** each user's runtime connection in a workspace is now owned by its own Durable Object, so any request can use it. This is built and tested locally, and not deployed.
 
-### Proposed design
+### Design
 
-A second Durable Object class, `RuntimeHub`, with one object per workspace. It holds the runtime sockets and routes requests. It is separate from `WorkspaceRoom` so that a slow Git request cannot delay editing or its p95.
+[ADR-016](../architecture.md#adr-016--one-durable-object-owns-each-runtime-connection) is the design that was built. It replaces the separate `RuntimeHub` class that this section first proposed. The objects use the existing namespace, so the staging configuration and manifest do not change. A slow Git request cannot delay editing, because a room is always a different object.
+
+The table shows the original proposal. Four of its rules were not built, because TASK-061 did not need them:
+
+- **Registration:** no stored list of runtimes with a label or connection times. The open connection is the only record.
+- **Replacement:** the user's newest pairing wins without a question. There is no `RUNTIME_ALREADY_ACTIVE` answer and no separate close code.
+- **Interface:** the two new messages were not added.
+- **Changesets from another person:** a decision does not wait for the original runtime. This belongs to TASK-062.
 
 ```mermaid
 flowchart LR
@@ -337,9 +344,10 @@ flowchart LR
   BB -- "terminal, files, AI" --> RB
   BA -- "Git as Alice" --> W["Worker"]
   BB -- "Git as Bob" --> W
-  W --> H["RuntimeHub for the workspace"]
-  H -- "Alice's requests only" --> RA
-  H -- "Bob's requests only" --> RB
+  W --> HA["Object for Alice's runtime"]
+  W --> HB["Object for Bob's runtime"]
+  HA -- "Alice's requests only" --> RA
+  HB -- "Bob's requests only" --> RB
 ```
 
 | Topic             | Rule                                                                                                                                                                                            |
@@ -364,7 +372,7 @@ flowchart LR
 
 **Compatibility:** `RuntimeGrant` already carries user, runtime and workspace IDs, so its format does not change. The new error and close codes are additions. An older daemon treats an unknown close code as a disconnect and reconnects, so it needs updating with the Worker.
 
-This design needs its own approval as part of TASK-061. The first staging deployment works without it. Pairing can be tested, but Git and changeset requests through the Worker return 503.
+The current staging deployment predates this change. Until it is redeployed, Git and changeset requests through the Worker return 503 there.
 
 ### Staging runtime setup
 
@@ -391,8 +399,8 @@ Every result records the commit, Worker version, project reference and time. A s
 | ST-07 | BUG-026 p95               | See below                                                                                                                                                                   | Designed, not built                                                             |
 | ST-08 | Two-account collaboration | Edits converge both ways, survive reconnection, and match after a room restart                                                                                              | After deployment                                                                |
 | ST-09 | Runtime pairing           | Pairing, wrong code, reuse, expiry, viewer refusal and revocation                                                                                                           | After deployment                                                                |
-| ST-10 | TASK-061 bridge           | Git status, diff, branch and commit succeed when the runtime connected in an earlier request, and after reconnection                                                        | **Blocked:** TASK-061                                                           |
-| ST-11 | Several runtimes          | Two users on two computers pair with one project. Each request reaches its own user's runtime. Neither disconnects the other                                                | Tests written. Routing is **blocked** by TASK-061                               |
+| ST-10 | TASK-061 bridge           | Git status, diff, branch and commit succeed when the runtime connected in an earlier request, and after reconnection                                                        | Rehearsed locally. Needs redeployment                                           |
+| ST-11 | Several runtimes          | Two users on two computers pair with one project. Each request reaches its own user's runtime. Neither disconnects the other                                                | Rehearsed locally. Needs redeployment                                           |
 | ST-12 | TASK-062 changesets       | A decision survives restart, applies once, detects a changed base, and reports a failed save                                                                                | **Blocked:** TASK-062                                                           |
 | ST-13 | Agent approval and cancel | A sensitive tool cannot start without approval. Cancel stops the provider, tool and process                                                                                 | **Blocked:** TASK-062                                                           |
 | ST-14 | Large documents           | 127 KiB, 129 KiB, 1 MiB and just above the storage limit. Each is restored exactly after restart, or shows the save warning                                                 | Test written, not run on staging. Staging storage only, not production evidence |
@@ -438,18 +446,18 @@ Steps are in the [deployment runbook](deployment-runbook.md#rollback).
 
 ## 11. Risks
 
-| Risk                                                                | Likelihood | Impact   | Response                                                             |
-| ------------------------------------------------------------------- | ---------- | -------- | -------------------------------------------------------------------- |
-| p95 misses 300 ms because the room is far from Mumbai               | Medium     | High     | Record location, use new rooms, test the `apac` hint                 |
-| Chrome blocks or prompts for the local runtime                      | Medium     | High     | Check in the first hour of staging, before other tests               |
-| Fixing TASK-061 routes one user's Git request to another's computer | High       | Critical | Approve the runtime rules with TASK-061                              |
-| Free plan limits stop a load test partway                           | Medium     | Medium   | See [cost and capacity](cost-and-capacity.md)                        |
-| Public logs or reports expose test data                             | Medium     | High     | No traces or videos, short retention, output checked before upload   |
-| Staging passes on SQLite while production uses key-value storage    | High       | High     | Label it, and settle section 6 before release                        |
-| Large rooms lose unsaved content when production is deployed        | Unknown    | High     | Find affected rooms before any production deployment                 |
-| Free Supabase project pauses before a test                          | High       | Low      | Preflight check and restore                                          |
-| Supabase removes the old key format in early 2027                   | High       | Medium   | Staging uses new keys. Development needs its own change              |
-| One person approves their own deployments                           | High       | Medium   | Typed confirmation and a written record. A second reviewer is better |
+| Risk                                                                | Likelihood | Impact   | Response                                                                         |
+| ------------------------------------------------------------------- | ---------- | -------- | -------------------------------------------------------------------------------- |
+| p95 misses 300 ms because the room is far from Mumbai               | Medium     | High     | Record location, use new rooms, test the `apac` hint                             |
+| Chrome blocks or prompts for the local runtime                      | Medium     | High     | Check in the first hour of staging, before other tests                           |
+| Fixing TASK-061 routes one user's Git request to another's computer | High       | Critical | One object per user and workspace, compared again before sending. Tested locally |
+| Free plan limits stop a load test partway                           | Medium     | Medium   | See [cost and capacity](cost-and-capacity.md)                                    |
+| Public logs or reports expose test data                             | Medium     | High     | No traces or videos, short retention, output checked before upload               |
+| Staging passes on SQLite while production uses key-value storage    | High       | High     | Label it, and settle section 6 before release                                    |
+| Large rooms lose unsaved content when production is deployed        | Unknown    | High     | Find affected rooms before any production deployment                             |
+| Free Supabase project pauses before a test                          | High       | Low      | Preflight check and restore                                                      |
+| Supabase removes the old key format in early 2027                   | High       | Medium   | Staging uses new keys. Development needs its own change                          |
+| One person approves their own deployments                           | High       | Medium   | Typed confirmation and a written record. A second reviewer is better             |
 
 ## 12. Decisions needed
 
@@ -458,7 +466,7 @@ Steps are in the [deployment runbook](deployment-runbook.md#rollback).
 | 1   | Was `co-vibe-api` ever deployed, and in which account?                       | **Still unknown.** Phase C found no sign of a deployment, but only the Cloudflare account can settle it. Production settings are unchanged |
 | 2   | Does the 300 ms gate apply to authorization wait or only the database check? | **Decided:** the full authorization wait                                                                                                   |
 | 3   | Is there a limit for end-to-end delivery?                                    | Record it first, then agree one                                                                                                            |
-| 4   | Approve `RuntimeHub` and the ownership rules for TASK-061?                   | Yes, as a separate task after the first deployment                                                                                         |
+| 4   | Approve `RuntimeHub` and the ownership rules for TASK-061?                   | Replaced by ADR-016, with the same ownership rules. Waiting for review                                                                     |
 | 5   | May another member's approval change files on the runtime owner's computer?  | **Decided:** no, not without the owner's explicit approval                                                                                 |
 | 6   | Free or paid Cloudflare plan for the load test?                              | Start Free. Use Paid, from $5 a month, for the full p95 test                                                                               |
 | 7   | How may staging simulate a database outage?                                  | Deploy a short-lived test version with an unreachable database address. Do not add an outage switch to the Worker                          |

@@ -21,7 +21,7 @@
 
 ```text
 Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-068 (BUG-030 persistence integrity, "Task 18") — built and checked locally, waiting for review. No hosted test has run
+Current Task:       TASK-061 (Worker-to-runtime bridge, "Task 19") — built and checked locally, waiting for review. No hosted test has run
 Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verification)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -44,9 +44,9 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          TASK-061 live Worker RPC, then TASK-062 durable outcomes, approval and cancellation, then the remaining TASK-059 staged release checks. The Zod remediation and staging prerequisites can proceed in parallel.
-Blocked Tasks:      - Staging deployment, migrations and hosted tests: the staging accounts do not exist, so `config/staging.manifest.json` is incomplete and every `staging:*` command stops. Production deployment is refused.
-                    - TASK-061 live RPC for Git and change sets uses a WebSocket opened by a separate Worker request. Local Wrangler reproduced the cross-request I/O restriction and a 503.
+Next Task:          Redeploy staging from the commit under test and run the hosted tests, each with its own approval. Then TASK-062 durable outcomes, approval and cancellation, and the remaining TASK-059 staged release checks. The Zod remediation can proceed in parallel.
+Blocked Tasks:      - Hosted tests: they need their own approval and a staging deployment from the commit under test. Production deployment is refused.
+                    - TASK-061 is fixed locally only. It stays a release blocker until `hosted-runtimes.spec.ts` passes on staging.
 Known Risks:        - Long-lived 24h DO memory soak (`SOAK_DURATION_MS=86400000`) remains to be executed on staging Worker environment (local 60s soak `60159ms`/`894` cycles/`45849` persistedBytes/`70.88MB` peakHeapDelta and simulated-network CRDT bench `CRDT_NETWORK_DELAY_MS=50 CRDT_JITTER_MS=20` `p95=195.3ms` pass).
                     - Live Playwright E2E browser run (`COL-01`–`COL-03`, `CS-01`, `BUG-021`) and `AUTH-03` live verification require target staging/dev services and user credentials before production release.
 ```
@@ -2672,7 +2672,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 ### TASK-061 — Bind runtime credentials and enforce workspace and realtime roles (Priority P0)
 
-- **Status:** IMPLEMENTED — LIVE WORKER RPC AND STAGING VERIFICATION BLOCKED (2026-12-01)
+- **Status:** READY FOR REVIEW (2026-12-23). The Worker bridge, known as "Task 19", works locally. Staging verification is outstanding
 - **Depends on:** TASK-055, TASK-056, TASK-057
 
 - The web workspace requests a short-lived, single-use code from the authenticated Worker. An owner or editor enters it in the runtime terminal. The Worker checks workspace membership and the daemon's instance key before issuing dedicated runtime claims. The daemon issues a separate scope-bound local grant and uses authenticated scope for files, processes, agent runs, and change sets. Existing users must pair again. Browser grants are held in page memory. Pair again after a reload, account change, daemon restart, or 24-hour expiry. [Runtime setup](../README.md#development)
@@ -2680,6 +2680,11 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - Regression tests cover authorized editor and daemon paths, denied pairing for viewers and non-members, missing/mismatched/expired grants, cross-workspace resources, reply sender and replacement, and viewer writes after wake and reconnect. Local Wrangler and the real daemon verified terminal approval, Worker WebSocket registration, authorized loopback file access, denied missing or mismatched scope, and two room sync handshakes.
 - `pnpm test` and `pnpm test:coverage` passed 468 tests in 77 files. Coverage met the 80% gate with 83.46% statements and lines, 80.71% branches, and 83.86% functions. `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm build`, Playwright typechecking, and `pnpm test:e2e --list --reporter=list` passed. Three live Docker cases returned early because the daemon was unreachable during the suites.
 - Live Worker Git RPC returned 503 in local Wrangler after successful runtime registration. A native WebSocket from the upgrade request could not perform I/O from the later Git HTTP request. Sender binding is verified in the regression tests. Live bridged Git and change-set operations require an architectural decision for connection coordination. This tracks the remaining RPC portion of [SEC-03](audit.md#176-security-audit).
+- **Worker bridge, 2026-12-23.** One Durable Object now owns each user's runtime connection in a workspace, so any later request can use it: [ADR-016](architecture.md#adr-016--one-durable-object-owns-each-runtime-connection), [audit](audit.md#follow-up--task-061-runtime-connection-audit-2026-12-23), [local results](testing.md#task-061-verification--2026-12-23).
+  - **Worker:** `RuntimeConnection.ts` and `workspaceObject.ts` are new. `runtimeBridge.ts` and `runtimeWs.ts` use them. No configuration, binding, migration or environment variable changed, and `WorkspaceRoom.ts` is untouched.
+  - **Runtime:** `workerClient.ts` reconnects after three unanswered heartbeats.
+  - **Change to `changesets.ts`:** a rejection is no longer saved when the runtime received it and its answer is missing. It is still saved when no runtime is connected. How decisions are saved (BUG-030) did not change.
+  - **Not proven:** anything on staging. The release decision is still **NO-GO**.
 - `pnpm verify:staging` stopped because `STAGING_API_URL` is unset. Live Playwright requires the staging sign-ins, target services, and interactive runtime approval for both browser contexts. The existing staging CI job needs an approved way to exercise that approval.
 
 ### TASK-062 — Enforce agent approval and reconcile durable change-set outcomes (Priority P0)
@@ -2762,7 +2767,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Validation:** [local results](testing.md#task-068-verification--2026-12-23).
 - **Not proven:** behavior with a real PostgreSQL and on staging. BUG-030 stays open until the hosted failed-writes test passes, and the release decision is still **NO-GO**.
 - **Deployment note:** deploy the Worker before the website, and both from the same commit. An older website with the new Worker shows its notice about unsynchronized history for further messages.
-- **Left for their own tasks:** TASK-061, TASK-062 and BUG-037.
+- **Left for their own tasks:** TASK-061 (since fixed locally), TASK-062 and BUG-037.
 
 ### Engineering audit follow-up — 2026-12-16
 

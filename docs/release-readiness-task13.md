@@ -110,3 +110,7 @@ BUG-030 is recorded with evidence and blocks release: the Worker can report that
 ## 12. Addendum — TASK-068, 2026-12-23
 
 BUG-030 is fixed and tested locally: a failed write is no longer reported as saved, and repeating a request does not save or apply anything twice. It still blocks release until the hosted failed-writes test passes on a deployed Worker. Two hosted tests are still expected to fail because of TASK-061. The recommendation remains **NO-GO**.
+
+## 13. Addendum — TASK-061, 2026-12-23
+
+The Worker-to-runtime bridge works in the local Workers engine with real runtime processes. Git and changeset requests reach the runtime from any later request, and a lost connection is reported as an unknown outcome instead of a false "offline". TASK-061 still blocks release until `hosted-runtimes.spec.ts` and the hosted pairing test pass on a deployed Worker. The recommendation remains **NO-GO**.

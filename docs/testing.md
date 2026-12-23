@@ -895,20 +895,18 @@ Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted fi
 ### What is real in the local rehearsals
 
 - **Real:** the Worker's code, Yjs clients over WebSockets, runtime processes, pairing and Git.
-- **Real local Workers engine** for member removal, large documents, failed writes and the TASK-061 check.
+- **Real local Workers engine** for every scenario, including Git and approvals through the Worker since TASK-061.
 - **Fake:** Supabase, the AI model, and the size limit of key-value storage, which the local engine does not apply.
-- **Routing between two runtimes** runs the Worker's code in Node, because the local engine reproduces TASK-061: Git requests answer 503 with "Cannot perform I/O on behalf of a different request".
 
 ### Expected failures
 
-**2 of the 120 local acceptance tests are expected failures. They are not passed acceptance tests.** Each one checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
+**1 of the 130 local acceptance tests is an expected failure. It is not a passed acceptance test.** It checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
 
-| Open item | Unmet requirement                                                  | Tests |
-| --------- | ------------------------------------------------------------------ | ----- |
-| BUG-037   | The browser may send a task's status to the Worker                 | 1     |
-| TASK-061  | A Git request reaches the runtime on the real local Workers engine | 1     |
+| Open item | Unmet requirement                                  | Tests |
+| --------- | -------------------------------------------------- | ----- |
+| BUG-037   | The browser may send a task's status to the Worker | 1     |
 
-The 23 markers for BUG-030 were removed in TASK-068, and those tests now pass.
+The 23 markers for BUG-030 were removed in TASK-068 and the one for TASK-061 with its fix. Those tests now pass.
 
 When a defect is fixed, its test fails until the marker is removed. The hosted versions have no marker and will simply fail.
 
@@ -945,7 +943,48 @@ All results are local. **No hosted test ran, and none of this is staging evidenc
 - **Real:** the Worker's code in the local Workers engine, HTTP, runtime processes, files and Git.
 - **Fake:** the database and the AI model. The fake has foreign keys, unique IDs, status checks and the update time of the real tables. It is not PostgreSQL.
 - **Not run:** a real PostgreSQL. Docker was stopped, and the computer had about 0.9 GB of free memory.
-- **All suites:** 1019 tests in 107 files. 1014 met their requirement, 2 were the expected failures above, and 3 live Docker tests were skipped.
+- **All suites:** 978 tests in 106 files. 973 met their requirement, 2 were expected failures (BUG-037 and TASK-061), and 3 live Docker tests were skipped. An earlier version of this line said 1019 in 107 files, which was a counting error.
 - **The tests notice a missing safeguard:** without the version check in the status update, and without the runtime's memory of applied changes, the matching tests failed.
 - **Browser:** `agent-experience.spec.ts` passed in Chromium with the real local runtime, a scripted model and the in-memory history service.
 - Every typecheck, lint on all tracked and new files, formatting and the production build passed.
+
+## TASK-061 verification — 2026-12-23
+
+All results are local. **No hosted test ran, and none of this is staging evidence.**
+
+Three kinds of test cover the bridge. Only the last one is end to end, and it still uses a fake database.
+
+| Kind        | What is real                                                              | Files                                                        | Bridge tests |
+| ----------- | ------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------ |
+| Unit        | The object's code. Sockets, storage and clock are fakes                   | `apps/api/tests/runtimeConnection.test.ts`                   | 14           |
+| Integration | The local Workers engine, HTTP and WebSockets. A script plays the runtime | `tests/acceptance/local/runtimeConnection.test.ts`           | 10           |
+| Whole path  | The local Workers engine, runtime processes, pairing and Git              | `runtimeBridge` and `independentRuntimes` in the same folder | 4            |
+
+| Required case                                   | Unit | Engine | Real runtime |
+| ----------------------------------------------- | ---- | ------ | ------------ |
+| Connects, and later requests reach it           | Yes  | Yes    | Yes          |
+| Another Worker instance sends the request       |      | Yes    |              |
+| Worker restarts, runtime reconnects by itself   |      |        | Yes          |
+| Disconnects after registration                  | Yes  | Yes    | Yes          |
+| Reconnects                                      | Yes  | Yes    | Yes          |
+| Two runtimes, each gets only its own requests   | Yes  | Yes    | Yes          |
+| 20 concurrent requests, answers in reverse      | Yes  | Yes    |              |
+| Disconnects during a request                    | Yes  | Yes    | Yes          |
+| No answer before the time limit                 | Yes  | Yes    |              |
+| Duplicate registration, older pairing           | Yes  | Yes    |              |
+| Missing, forged, unsigned and user tokens       | Yes  | Yes    |              |
+| Another workspace or member, forged answers     | Yes  | Yes    |              |
+| Stale registration                              | Yes  |        |              |
+| The object that owns the connection fails       | Yes  | Yes    | Yes          |
+| Runtime process ends during a commit            |      |        | Yes          |
+| Object hibernates and wakes with the connection | Yes  | Yes    |              |
+
+- **Reproduced first:** on the old code, Git status answered 503 in the same engine with "Cannot perform I/O on behalf of a different request".
+- **Hibernation is real:** the engine test counts how often the object was created. It was created twice while the socket stayed open.
+- **The tests notice a missing safeguard:** seven of eight rules were caught when removed one at a time. The eighth, that an answer must come from the socket that got the request, is a second line of defense. A replaced socket is already ignored before that check.
+- **Changed test helper:** the fake database now refuses a second user row for one account, as the real table does. Parallel tests had created two.
+- **Local engine:** a replaced runtime receives the close message within about 20 ms, but the TCP connection ends about ten seconds later. The object ignores the old socket from the start. Whether Cloudflare does the same is unknown.
+- **All suites, one run with the coverage gate:** 1003 tests in 108 files. 999 met their requirement, 1 was the expected failure for BUG-037, and 3 live Docker tests were skipped. Lines 87.34%, branches 82.24%, functions 86.03%. The gate is 80%. The only warning was Node's notice about its deprecated `punycode` module.
+- **Repeated runs:** the ten engine tests passed in five runs in a row after the test helper was corrected.
+- Every typecheck, lint on all tracked and new files, formatting and the production build passed.
+- **Not run:** hosted tests, live Docker tests and browser tests. The website did not change.

@@ -2976,7 +2976,18 @@ P0, M. Local runtime securely registers.
 
 The signed runtime credential includes the pairing account, runtime identity and workspace. `POST /api/v1/runtime/pairing/validate` accepts the Worker-issued runtime bearer credential and returns 204 for current owner/editor membership, 401 for an invalid credential, 403 for revoked access, or 503 when authorization is unavailable. Protected local runtime HTTP operations require a successful membership recheck. Existing deployments require a coordinated Worker/runtime update and new pairing.
 
-The Worker closes a runtime WebSocket with 1008 when access is revoked, which the daemon treats as final, and with 1013 when authorization is unavailable, which the daemon retries. Workspace UUIDs are lowercased before they are used as a room, grant or runtime key. A room reports failed document saves to its clients with message type 64 (`ROOM_SAVE_STATUS_MESSAGE`).
+The Worker closes a runtime WebSocket with 1008 when access is revoked, which the daemon treats as final, and with 1013 when authorization is unavailable, which the daemon retries. It also closes with 1008 when another connection replaces the runtime or the pairing expires, and with 1013 when the runtime was silent for 50 seconds.
+
+A Git or changeset request that gets no result from the runtime answers with one of these codes. `error` and `message` stay as they were, and `code` is new:
+
+| Status | Code                      | Meaning                                                                             |
+| ------ | ------------------------- | ----------------------------------------------------------------------------------- |
+| 503    | `RUNTIME_OFFLINE`         | The runtime never received the request                                              |
+| 503    | `RUNTIME_DISCONNECTED`    | The connection was lost while reading Git status or a diff. It is safe to repeat    |
+| 504    | `RUNTIME_OUTCOME_UNKNOWN` | The connection was lost during a change. It may have run, so check before repeating |
+| 504    | `RUNTIME_TIMEOUT`         | No answer within 15 seconds, or 30 for a clone. A change may still finish           |
+
+Workspace UUIDs are lowercased before they are used as a room, grant or runtime key. A room reports failed document saves to its clients with message type 64 (`ROOM_SAVE_STATUS_MESSAGE`).
 
 A collaboration room closes with 4403 when current membership does not permit the operation. The client reads its role again before it reconnects. The room closes with 1013 when membership cannot be read or the room is overloaded, and the client reconnects by itself. See ADR-015 in [architecture.md](architecture.md).
 

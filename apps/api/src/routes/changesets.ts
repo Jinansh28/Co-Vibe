@@ -8,10 +8,9 @@ import {
 } from '../services/agentHistoryService.js';
 import { getProjectService } from '../services/projectService.js';
 import {
-  runtimeBridge,
   RuntimeOfflineError,
   RuntimeRpcRemoteError,
-  RuntimeTimeoutError,
+  runtimeUnavailable,
   sendRuntimeRpc,
 } from '../services/runtimeBridge.js';
 import { WriteError } from '../services/serviceErrors.js';
@@ -113,11 +112,6 @@ changesetRoutes.post('/:id/accept', async (c) => {
   const { changeSet, historyService } = authz;
   const userId = c.get('authUser').sub;
 
-  // An accepted change is forwarded too. Another member may have accepted it on their computer
-  // only, and the runtime of this user knows whether these files already hold it.
-  if (!runtimeBridge.hasConnection(changeSet.workspaceId, userId))
-    return c.json({ error: 'Service Unavailable', message: 'Workspace runtime is offline' }, 503);
-
   const conflicted = async (message: string) => {
     const unsaved = await saveDecision(historyService, id, 'conflicted');
     return c.json(
@@ -128,7 +122,9 @@ changesetRoutes.post('/:id/accept', async (c) => {
 
   let result: { status?: string; filePath?: string; message?: string };
   try {
-    result = await sendRuntimeRpc(changeSet.workspaceId, userId, 'changeset.accept', {
+    // An accepted change is forwarded too. Another member may have accepted it on their computer
+    // only, and the runtime of this user knows whether these files already hold it.
+    result = await sendRuntimeRpc(c.env, changeSet.workspaceId, userId, 'changeset.accept', {
       changeSetId: id,
       acceptedHunks: parsed.data.acceptedHunks,
       expectedBaseRevision: parsed.data.expectedBaseRevision,
@@ -136,11 +132,13 @@ changesetRoutes.post('/:id/accept', async (c) => {
     });
   } catch (err) {
     if (err instanceof RuntimeRpcRemoteError && err.status === 409) return conflicted(err.message);
-    if (err instanceof RuntimeOfflineError) {
-      return c.json({ error: 'Service Unavailable', message: err.message }, 503);
-    }
-    if (err instanceof RuntimeTimeoutError) {
-      return c.json({ error: 'Gateway Timeout', message: err.message }, 504);
+    const unavailable = runtimeUnavailable(err);
+    if (unavailable) {
+      const { body, status } = unavailable;
+      // The website shows this message to the person who accepts the change.
+      const message =
+        err instanceof RuntimeOfflineError ? 'Workspace runtime is offline' : body.message;
+      return c.json({ ...body, message }, status);
     }
     return c.json(
       {
@@ -199,19 +197,19 @@ changesetRoutes.post('/:id/reject', async (c) => {
   if (changeSet.status === 'accepted')
     throw new WriteError('conflict', 'This change was already accepted, so it was not rejected.');
 
-  if (runtimeBridge.hasConnection(changeSet.workspaceId, userId)) {
-    try {
-      await sendRuntimeRpc(changeSet.workspaceId, userId, 'changeset.reject', {
-        changeSetId: id,
-      });
-    } catch (err) {
-      if (err instanceof RuntimeTimeoutError) {
-        return c.json({ error: 'Gateway Timeout', message: err.message }, 504);
-      }
-      if (err instanceof RuntimeRpcRemoteError) {
-        if (err.status === 409) return c.json({ error: 'Conflict', message: err.message }, 409);
-        return c.json({ error: 'Bad Gateway', message: err.message }, 502);
-      }
+  try {
+    await sendRuntimeRpc(c.env, changeSet.workspaceId, userId, 'changeset.reject', {
+      changeSetId: id,
+    });
+  } catch (err) {
+    // A rejection changes no files, so it can be saved without a runtime. It is not saved if the
+    // runtime received it and its answer is missing.
+    if (!(err instanceof RuntimeOfflineError)) {
+      const unavailable = runtimeUnavailable(err);
+      if (unavailable) return c.json(unavailable.body, unavailable.status);
+      if (!(err instanceof RuntimeRpcRemoteError)) throw err;
+      if (err.status === 409) return c.json({ error: 'Conflict', message: err.message }, 409);
+      return c.json({ error: 'Bad Gateway', message: err.message }, 502);
     }
   }
 

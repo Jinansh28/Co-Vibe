@@ -2858,6 +2858,37 @@ The supplied technical design selects this exact technology family and explicitl
 
 **Consequences:** Every write batch costs one database round trip, and shared editing pauses while the database is unavailable. The query must go to the primary database, not a read replica.
 
+## ADR-016 — One Durable Object owns each runtime connection
+
+**Status:** Implemented locally for TASK-061. Not deployed.
+
+**Context:** The Worker kept runtime sockets in a map in its own memory. Cloudflare binds a socket to the request that opened it, and it may serve the next request from another instance. A later Git request therefore failed with HTTP 503 although the runtime was connected.
+
+**Decision:** Each pair of workspace and user has one object in the existing `WORKSPACE_ROOM` namespace, named `runtime:<workspace ID>:<user ID>`. It holds that user's runtime socket and sends every request to it. Rooms keep their names, so a runtime object is never a room, and a slow Git command cannot delay editing.
+
+| Topic                        | Rule                                                                                                                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Registration**             | The socket is the registration. Its verified identity is stored with it and survives hibernation. Nothing else is stored, so nothing can be left behind                      |
+| **Authentication**           | The Worker checks the signature, expiry and current membership before it contacts the object. The object receives the verified grant, never the token                        |
+| **Routing**                  | The object name comes from the signed-in user and the authorized workspace, never from a request field. The object compares both again before it sends                       |
+| **Membership**               | Checked for each API request by the Worker and at each heartbeat, every 15 seconds, by the object. Lost access closes with 1008, an unreadable database with 1013, as before |
+| **Concurrency**              | The object creates a random ID for each request. An answer counts only once, and only from the socket that received the request                                              |
+| **Reconnection**             | The new socket replaces the old one. A runtime with an older pairing than the connected one is refused with 1008, so it cannot displace the newer runtime                    |
+| **Stale connection**         | Without a message for 50 seconds, the object closes the socket and reports the runtime as offline. The runtime reconnects by itself after three unanswered heartbeats        |
+| **Lost during a call**       | Reading Git returns 503. Anything that can change files returns 504 with `RUNTIME_OUTCOME_UNKNOWN`, because it may have run. Nothing is repeated automatically               |
+| **Worker or object restart** | The runtime reconnects with its existing pairing. Requests in progress end as described above                                                                                |
+| **Runtime restart**          | A new process has a new identity and must be paired again, as before                                                                                                         |
+
+**Why it fits Cloudflare:** A Durable Object is the documented place for state that several requests share. The object uses the hibernation interface, so an idle connection is not billed for duration. An unanswered request keeps the object in memory.
+
+**Alternatives**
+
+- **A separate `RuntimeHub` class**, as first proposed in the staging design. It separates the code better, but needs a new binding and a class migration in the production file, and Cloudflare does not allow a rollback past such a migration. The namespace already stores runtime pairing codes. Moving later is easy, because no data would have to move.
+- **One object for each workspace.** Then only a comparison would separate two members' runtimes. Now they are separate objects.
+- **Retries or a shared variable in the Worker.** They cannot work, because the socket belongs to another request.
+
+**Consequences:** `WorkspaceRoom.ts` and its authorization are unchanged. Deploying the Worker disconnects every runtime once, and each reconnects by itself. `workspaceObject.ts` decides whether an object acts as a room or as a runtime connection. No configuration, binding or migration changes.
+
 ---
 
 # 54. Technical Risk Matrix

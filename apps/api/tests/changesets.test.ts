@@ -1,13 +1,17 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { sign } from 'hono/jwt';
-import app from '../src/index.js';
+import worker from '../src/index.js';
 import { inMemoryProjectService } from '../src/services/projectService.js';
 import { inMemoryAgentHistoryService } from '../src/services/agentHistoryService.js';
-import { runtimeBridge } from '../src/services/runtimeBridge.js';
+import { createRuntimeNamespace } from './helpers/runtimeNamespace.js';
 
 const SECRET = 'dev-secret-key-change-in-prod';
 
 describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
+  let runtimes: ReturnType<typeof createRuntimeNamespace>;
+  const app = {
+    request: (path: string, init?: RequestInit) => worker.request(path, init, runtimes.env),
+  };
   let ownerToken: string;
   let viewerToken: string;
   let outsiderToken: string;
@@ -21,7 +25,7 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
   beforeEach(async () => {
     inMemoryProjectService.reset();
     inMemoryAgentHistoryService.reset();
-    runtimeBridge.reset();
+    runtimes = createRuntimeNamespace();
 
     const { project } = await inMemoryProjectService.createProject(ownerSub, 'owner@co-vibe.dev', {
       name: 'ChangeSet Test Project',
@@ -55,6 +59,13 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
     );
   });
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const connect = (respond: Parameters<typeof runtimes.connect>[1]) =>
+    runtimes.connect({ workspaceId, userId: ownerSub }, respond);
+
   it('enforces auth (401), missing changeset (404), and RBAC (403 for outsider & viewer)', async () => {
     const unauth = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
       method: 'POST',
@@ -82,25 +93,9 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
 
   it('forwards accept with acceptedHunks to connected runtime and persists accepted status', async () => {
     const receivedParams: any[] = [];
-    runtimeBridge.registerConnection({
-      runtimeId: 'rt-cs-1',
-      expiresAt: Date.now() + 60_000,
-      workspaceId,
-      userId: ownerSub,
-      socket: {
-        send(raw: string) {
-          const req = JSON.parse(raw);
-          receivedParams.push(req);
-          queueMicrotask(() => {
-            runtimeBridge.handleIncomingMessage(this, {
-              type: 'rpc.response',
-              requestId: req.requestId,
-              ok: true,
-              result: { status: 'accepted', filePath: 'a.ts' },
-            });
-          });
-        },
-      },
+    await connect((request) => {
+      receivedParams.push(request);
+      return { status: 'accepted', filePath: 'a.ts' };
     });
 
     const res = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
@@ -123,28 +118,8 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
   });
 
   it('propagates 409 Conflict from runtime and persists conflicted status', async () => {
-    runtimeBridge.registerConnection({
-      runtimeId: 'rt-cs-conflict',
-      expiresAt: Date.now() + 60_000,
-      workspaceId,
-      userId: ownerSub,
-      socket: {
-        send(raw: string) {
-          const req = JSON.parse(raw);
-          queueMicrotask(() => {
-            runtimeBridge.handleIncomingMessage(this, {
-              type: 'rpc.response',
-              requestId: req.requestId,
-              ok: false,
-              error: {
-                code: 'CHANGESET_CONFLICT',
-                message: '3-way merge conflict in a.ts',
-                status: 409,
-              },
-            });
-          });
-        },
-      },
+    await connect(() => {
+      throw { code: 'CHANGESET_CONFLICT', message: '3-way merge conflict in a.ts', status: 409 };
     });
 
     const res = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
@@ -178,6 +153,33 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
     expect(updated?.status).toBe('rejected');
   });
 
+  it.each(['accept', 'reject'])(
+    'saves nothing when the connection is lost during %s, because the outcome is unknown',
+    async (action) => {
+      let received!: () => void;
+      const reached = new Promise<void>((resolve) => (received = resolve));
+      const runtime = await runtimes.connect({ workspaceId, userId: ownerSub });
+      const send = runtime.socket.onSend!;
+      runtime.socket.onSend = (data) => {
+        send(data);
+        received();
+      };
+      const response = app.request(`/api/v1/changesets/${changeSetId}/${action}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+      });
+      await reached;
+      await runtime.disconnect(1006);
+      expect((await response).status).toBe(504);
+      expect(await (await response).json()).toMatchObject({
+        error: 'Gateway Timeout',
+        code: 'RUNTIME_OUTCOME_UNKNOWN',
+      });
+      const saved = await inMemoryAgentHistoryService.getChangeSetById(changeSetId);
+      expect(saved?.status).toBe('pending');
+    }
+  );
+
   it('validates payloads, handles conflicted/rejected/offline accept states, and surfaces runtime failures', async () => {
     const badJson = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
       method: 'POST',
@@ -198,96 +200,44 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
       headers: { Authorization: `Bearer ${ownerToken}` },
     });
     expect(offlineAccept.status).toBe(503);
+    expect(await offlineAccept.json()).toEqual({
+      error: 'Service Unavailable',
+      code: 'RUNTIME_OFFLINE',
+      message: 'Workspace runtime is offline',
+    });
     expect((await inMemoryAgentHistoryService.getChangeSetById(changeSetId))?.status).toBe(
       'pending'
     );
 
-    const replyWithoutStatus = {
-      send(raw: string) {
-        const { requestId } = JSON.parse(raw);
-        queueMicrotask(() => {
-          runtimeBridge.handleIncomingMessage(this, { type: 'rpc.response', requestId, ok: true });
-        });
-      },
-    };
-    const cleanupMissingStatus = runtimeBridge.registerConnection({
-      runtimeId: 'rt-cs-no-status',
-      expiresAt: Date.now() + 60_000,
-      workspaceId,
-      userId: ownerSub,
-      socket: replyWithoutStatus,
+    const silent = await connect(() => undefined);
+    const unconfirmedAccept = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
     });
-    try {
-      const unconfirmedAccept = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${ownerToken}` },
-      });
-      expect(unconfirmedAccept.status).toBe(502);
-      expect((await inMemoryAgentHistoryService.getChangeSetById(changeSetId))?.status).toBe(
-        'pending'
-      );
-    } finally {
-      cleanupMissingStatus();
-    }
+    expect(unconfirmedAccept.status).toBe(502);
+    expect((await inMemoryAgentHistoryService.getChangeSetById(changeSetId))?.status).toBe(
+      'pending'
+    );
+    await silent.disconnect();
 
     // Connected runtime returning conflicted payload object (409)
-    const cleanupConflictPayload = runtimeBridge.registerConnection({
-      runtimeId: 'rt-cs-conflict-res',
-      expiresAt: Date.now() + 60_000,
-      workspaceId,
-      userId: ownerSub,
-      socket: {
-        send(raw: string) {
-          const req = JSON.parse(raw);
-          queueMicrotask(() => {
-            runtimeBridge.handleIncomingMessage(this, {
-              type: 'rpc.response',
-              requestId: req.requestId,
-              ok: true,
-              result: { status: 'conflicted', message: 'Conflict on line 1' },
-            });
-          });
-        },
-      },
-    });
+    const conflicting = await connect(() => ({
+      status: 'conflicted',
+      message: 'Conflict on line 1',
+    }));
     const conflictPayloadRes = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${ownerToken}` },
     });
     expect(conflictPayloadRes.status).toBe(409);
-    cleanupConflictPayload();
+    await conflicting.disconnect();
 
     // Connected runtime returning rejected status on accept (200) and generic 502 error
     let callNum = 0;
-    const cleanupMixed = runtimeBridge.registerConnection({
-      runtimeId: 'rt-cs-mixed',
-      expiresAt: Date.now() + 60_000,
-      workspaceId,
-      userId: ownerSub,
-      socket: {
-        send(raw: string) {
-          const req = JSON.parse(raw);
-          callNum += 1;
-          const idx = callNum;
-          queueMicrotask(() => {
-            if (idx === 1) {
-              runtimeBridge.handleIncomingMessage(this, {
-                type: 'rpc.response',
-                requestId: req.requestId,
-                ok: true,
-                result: { status: 'rejected' },
-              });
-            } else {
-              runtimeBridge.handleIncomingMessage(this, {
-                type: 'rpc.response',
-                requestId: req.requestId,
-                ok: false,
-                error: { code: 'APPLY_FAILED', message: 'Git error', status: 500 },
-              });
-            }
-          });
-        },
-      },
+    await connect(() => {
+      callNum += 1;
+      if (callNum === 1) return { status: 'rejected' };
+      throw { code: 'APPLY_FAILED', message: 'Git error', status: 500 };
     });
 
     const rejectedRes = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
@@ -308,6 +258,5 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
       headers: { Authorization: `Bearer ${ownerToken}` },
     });
     expect(badGwReject.status).toBe(502);
-    cleanupMixed();
   });
 });

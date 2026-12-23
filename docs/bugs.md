@@ -1159,7 +1159,7 @@ The fixtures create a commit without setting an author. Developer computers have
 
 ## BUG-032 — Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests
 
-**Status:** Fixed locally on 2026-12-23. The cross-request limit in TASK-061 remains.
+**Status:** Fixed locally on 2026-12-23. TASK-061 is fixed locally too, and kept this rule: each user's runtime has its own Durable Object.
 
 **Severity:** S1 (High), changes on another person's computer.
 

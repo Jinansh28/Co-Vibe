@@ -9,9 +9,8 @@ import type { Env } from '../middleware/auth.js';
 import { getProjectService } from '../services/projectService.js';
 import { getGithubTokenService } from '../services/githubTokenService.js';
 import {
-  RuntimeOfflineError,
   RuntimeRpcRemoteError,
-  RuntimeTimeoutError,
+  runtimeUnavailable,
   sendRuntimeRpc,
 } from '../services/runtimeBridge.js';
 import { WriteError } from '../services/serviceErrors.js';
@@ -49,12 +48,8 @@ async function authorizeWorkspaceGit(
 }
 
 function handleGitRpcError(c: Context<Env>, err: unknown): Response {
-  if (err instanceof RuntimeOfflineError) {
-    return c.json({ error: 'Service Unavailable', message: err.message }, 503);
-  }
-  if (err instanceof RuntimeTimeoutError) {
-    return c.json({ error: 'Gateway Timeout', message: err.message }, 504);
-  }
+  const unavailable = runtimeUnavailable(err);
+  if (unavailable) return c.json(unavailable.body, unavailable.status);
   if (err instanceof RuntimeRpcRemoteError) {
     const status =
       err.status === 400 || err.status === 403 || err.status === 404 || err.status === 409
@@ -114,7 +109,13 @@ gitRoutes.get('/:workspaceId/status', async (c) => {
   if (authError) return authError;
 
   try {
-    const status = await sendRuntimeRpc(workspaceId, c.get('authUser').sub, 'git.status', {});
+    const status = await sendRuntimeRpc(
+      c.env,
+      workspaceId,
+      c.get('authUser').sub,
+      'git.status',
+      {}
+    );
     return c.json({ status });
   } catch (err) {
     return handleGitRpcError(c, err);
@@ -128,6 +129,7 @@ gitRoutes.get('/:workspaceId/diff', async (c) => {
 
   try {
     const result = await sendRuntimeRpc<{ diff?: string } | string>(
+      c.env,
       workspaceId,
       c.get('authUser').sub,
       'git.diff',
@@ -166,7 +168,9 @@ gitRoutes.post('/:workspaceId/branch', async (c) => {
 
   const branch = parsed.data.branchName;
   try {
-    await sendRuntimeRpc(workspaceId, c.get('authUser').sub, 'git.branch', { branchName: branch });
+    await sendRuntimeRpc(c.env, workspaceId, c.get('authUser').sub, 'git.branch', {
+      branchName: branch,
+    });
   } catch (err) {
     return handleGitRpcError(c, err);
   }
@@ -202,7 +206,7 @@ gitRoutes.post('/:workspaceId/commit', async (c) => {
   const authUser = c.get('authUser');
 
   try {
-    await sendRuntimeRpc(workspaceId, c.get('authUser').sub, 'git.commit', {
+    await sendRuntimeRpc(c.env, workspaceId, c.get('authUser').sub, 'git.commit', {
       message: parsed.data.message,
       stageAll: parsed.data.stageAll ?? false,
       authorName:
@@ -255,6 +259,7 @@ gitRoutes.post('/:workspaceId/clone', async (c) => {
   let result: { branch?: string } | undefined;
   try {
     result = await sendRuntimeRpc<{ branch?: string }>(
+      c.env,
       workspaceId,
       c.get('authUser').sub,
       'git.clone',

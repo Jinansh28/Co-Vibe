@@ -110,7 +110,10 @@ runtimePairingExchangeRoutes.post('/exchange', async (c) => {
  * Recheck an issued grant against current membership before local protected access.
  * Throws when membership cannot be read, so an outage is never treated as a revocation.
  */
-export async function runtimeGrantHasWriteAccess(grant: RuntimeGrant, env: Env['Bindings']) {
+export async function runtimeGrantHasWriteAccess(
+  grant: Pick<RuntimeGrant, 'workspaceId' | 'userId'>,
+  env: Env['Bindings']
+) {
   const membership = await getProjectService(env).checkWorkspaceMembership(
     grant.workspaceId,
     grant.userId

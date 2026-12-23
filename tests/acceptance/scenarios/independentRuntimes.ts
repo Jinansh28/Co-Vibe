@@ -153,7 +153,7 @@ export async function runtimeOwnershipScenario({
   );
 }
 
-/** Git and approvals that the Worker sends to a runtime. On staging this needs TASK-061. */
+/** Git and approvals that the Worker sends to a runtime. On staging this needs the TASK-061 fix deployed. */
 export async function runtimeRoutingScenario({
   fixture,
   workspaceId,

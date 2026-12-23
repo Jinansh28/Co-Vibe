@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { verify } from 'hono/jwt';
 import { RuntimeGrantSchema, type RuntimeGrant } from '@co-vibe/protocol';
 import { resolveJwtSecret, type Env } from '../middleware/auth.js';
-import { runtimeBridge } from '../services/runtimeBridge.js';
+import { connectRuntime } from '../services/runtimeBridge.js';
 import { runtimeGrantHasWriteAccess } from './runtimePairing.js';
 
 export const runtimeWsRoutes = new Hono<Env>();
@@ -69,70 +69,16 @@ runtimeWsRoutes.get('/', async (c) => {
     return c.json({ error: 'Runtime authorization unavailable' }, 503);
   }
 
-  const isWsUpgrade = c.req.header('Upgrade') === 'websocket';
-
-  if (isWsUpgrade && typeof WebSocketPair !== 'undefined') {
-    const [client, server] = Object.values(new WebSocketPair());
-
-    server.accept();
-
-    const cleanup = runtimeBridge.registerConnection({
-      runtimeId: payload.sub,
-      workspaceId: payload.workspaceId,
-      userId: payload.userId,
-      expiresAt: payload.exp * 1000,
-      socket: server,
-    });
-
-    server.addEventListener('message', async (event) => {
-      try {
-        if (Date.now() >= payload.exp * 1000) {
-          cleanup();
-          server.close(1008, 'Runtime pairing expired');
-          return;
-        }
-        const rawData =
-          typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data);
-        const msg: { type?: unknown; id?: unknown } | null = JSON.parse(rawData);
-
-        if (msg?.type === 'ping') {
-          let allowed: boolean;
-          try {
-            allowed = await runtimeGrantHasWriteAccess(payload, c.env);
-          } catch {
-            // Fail closed, but let the daemon reconnect. It treats 1008 as a permanent denial.
-            cleanup();
-            server.close(1013, 'Runtime authorization unavailable');
-            return;
-          }
-          if (!allowed) {
-            cleanup();
-            server.close(1008, 'Runtime access revoked');
-            return;
-          }
-          server.send(
-            JSON.stringify({
-              type: 'pong',
-              timestamp: Date.now(),
-              replyTo: msg.id,
-            })
-          );
-          return;
-        }
-
-        runtimeBridge.handleIncomingMessage(server, msg);
-      } catch (_err) {
-        // Non-JSON or invalid payload
-      }
-    });
-
-    server.addEventListener('close', cleanup);
-    server.addEventListener('error', cleanup);
-
-    return new Response(null, {
-      status: 101,
-      webSocket: client,
-    });
+  if (c.req.header('Upgrade') === 'websocket') {
+    // The socket has to outlive this request, so a Durable Object owns it. See ADR-016.
+    try {
+      return await connectRuntime(c.env, payload);
+    } catch (err) {
+      console.error('[runtime] Connection was not accepted', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return c.json({ error: 'Runtime connection unavailable' }, 503);
+    }
   }
 
   return c.json({

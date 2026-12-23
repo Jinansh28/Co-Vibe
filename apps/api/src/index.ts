@@ -16,7 +16,7 @@ import { agentHistoryRoutes } from './routes/agentHistory.js';
 import { checkHealth, configurationProblems } from './services/environmentCheck.js';
 import { ServiceUnavailableError, WriteError } from './services/serviceErrors.js';
 
-export { WorkspaceRoom } from './durable-objects/WorkspaceRoom.js';
+export { WorkspaceRoom } from './durable-objects/workspaceObject.js';
 
 const app = new Hono<Env>();
 
