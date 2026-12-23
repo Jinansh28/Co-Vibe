@@ -1,6 +1,6 @@
 # Staging database runbook
 
-**Status:** The runner and commands exist, 2026-12-23. The staging project exists, and no migration has been run on it. On 2026-12-23 the owner ran the read-only `staging:db:plan` against it and reported no applied and ten pending migrations. The container rehearsal passed on 2026-12-23. Repeat it before the first real migration if any migration changes.
+**Status:** The runner and commands exist, 2026-12-23. On 2026-12-23 the owner ran `staging:db:migrate` on the staging project and reported that all ten migrations were applied and its final check passed. The container rehearsal passed first, on the same files. Repeat it before the next migration.
 
 **Do not use `pnpm db:migrate` for staging.** It serves local databases and the development project, and refuses the staging project.
 
@@ -118,8 +118,8 @@ Use the numbered files for staging. Do not paste `all_migrations.sql` into the S
 
 ## Verification after migrating
 
-- [ ] `staging:db:plan` reports nothing pending.
-- [ ] Every application table has row-level security on.
+- [x] Nothing is pending. On 2026-12-23 the dashboard listed the same 15 tables and column counts as the rehearsal, and an estimated ten rows in `schema_migrations`.
+- [x] Every application table has row-level security on. The final check of `staging:db:migrate` covers this and the permissions of each role. The owner reported that it passed. Supabase's Security Advisor then showed no errors. Its one warning is that `set_updated_at` has no fixed `search_path`. The risk is low, because the function runs with the caller's own rights and only sets a timestamp. Fix it in a later migration. Its suggestions about tables without policies are expected.
 - [ ] The publishable key gets no rows from any table.
 - [ ] The Worker's key can read and write each application table.
 - [ ] Creating and deleting a disposable auth user works, and its profile, project and workspace are removed with it.
