@@ -120,8 +120,8 @@ Use the numbered files for staging. Do not paste `all_migrations.sql` into the S
 
 - [x] Nothing is pending. On 2026-12-23 the dashboard listed the same 15 tables and column counts as the rehearsal, and an estimated ten rows in `schema_migrations`.
 - [x] Every application table has row-level security on. The final check of `staging:db:migrate` covers this and the permissions of each role. The owner reported that it passed. Supabase's Security Advisor then showed no errors. Its one warning is that `set_updated_at` has no fixed `search_path`. The risk is low, because the function runs with the caller's own rights and only sets a timestamp. Fix it in a later migration. Its suggestions about tables without policies are expected.
-- [ ] The publishable key gets no rows from any table.
-- [ ] The Worker's key can read and write each application table.
+- [x] The publishable key gets no rows from any table. On 2026-12-23 a read of each of the 15 tables was refused with `42501`, permission denied.
+- [ ] The Worker's key can read and write each application table. Reading works: the Worker's health check reads all 14 tables it needs and reports `ok`. Writing is not tested.
 - [ ] Creating and deleting a disposable auth user works, and its profile, project and workspace are removed with it.
 - [ ] Creating a project through the Worker stores a row in this database. This proves the Worker is not using its in-memory fallback.
 

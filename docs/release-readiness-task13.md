@@ -97,6 +97,6 @@ BUG-026 is implemented. The unchanged hosted regression passes against the hoste
 
 ## 10. Addendum — TASK-065, 2026-12-23
 
-The repository can now describe, check and deploy an isolated staging environment, but none exists. No blocker in section 6 is closed.
+An isolated staging environment exists since 2026-12-23, with the Worker and site deployed from commit `78d75a7`. No hosted test has run there. No blocker in section 6 is closed.
 
 Hosted tests no longer read `TASK13_*` names. They start only with `pnpm staging:test` and use only the project in `config/staging.manifest.json`, so they can no longer run against the development project. The recommendation remains **NO-GO**.

@@ -21,7 +21,7 @@
 
 ```text
 Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-066 (Staging provisioning, "Task 16") — the four approved resources exist, nothing is deployed
+Current Task:       TASK-066 (Staging provisioning, "Task 16") — the staging Worker and site are deployed, and no hosted test has run
 Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verification)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -2729,12 +2729,14 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 - **Status:** IN PROGRESS (2026-12-23). Known as "Task 16". Depends on TASK-065.
 - **Done:** the merge and CI were verified, the `staging-infrastructure` branch was created, and tools and account access were checked without changing anything.
-- **Created and verified:** the GitHub `staging` environment, without secrets, the Supabase project, the Cloudflare account, and the Pages project, without a deployment.
+- **Created and verified:** the GitHub `staging` environment, without secrets, the Supabase project, the Cloudflare account and the Pages project.
 - **Configured:** the manifest and the staging Worker file. `staging:check` passes. This proves the files agree, not that staging works.
 - **Supabase settings:** site and redirect addresses, sign-ups off and SSL enforcement are saved and checked.
-- **Keys:** the owner reports that both Supabase secret keys and the Cloudflare token passed their checks. Nothing was deployed.
-- **Database:** the owner applied all ten migrations with `staging:db:migrate` and reported that its final check passed. The dashboard shows the expected 15 tables. No request has gone through the Worker or the Data API yet.
-- **Next:** the signing secrets, and separate approval for the first Worker deployment.
+- **Keys:** the owner reports that both Supabase secret keys and the Cloudflare token passed their checks.
+- **Database:** the owner applied all ten migrations with `staging:db:migrate` and reported that its final check passed. The dashboard shows the expected 15 tables.
+- **Deployed:** the owner deployed the Worker and the site from commit `78d75a7` on 2026-12-23. From outside, the Worker reports `staging`, that commit and a working database, and refuses a request without a sign-in. The site serves the matching build and names only the staging project and Worker. The public key is refused on all 15 tables. BUG-036 was found.
+- **Not proven:** sign-in, saving, collaboration, permission removal, runtime pairing and p95. No hosted test has run.
+- **Next:** the tests listed below, a staging-only AI key, and separate approval for the hosted tests. Those need the Worker and site redeployed from the commit under test.
 - **Still to build here:** the load test with room timing, saved IDs for cleanup, the leftover-account command, and hosted tests for member removal, large documents, failed writes and two runtimes.
 - **Gates:** creating resources, migrating, deploying the Worker, deploying Pages and running hosted tests each need separate approval.
 

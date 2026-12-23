@@ -1,6 +1,6 @@
 # Environment matrix
 
-**Status:** The repository enforces these rules, 2026-12-23. No staging or production value has been created. See [architecture.md](architecture.md) for the design and [the deployment runbook](deployment-runbook.md) for the commands.
+**Status:** The repository enforces these rules, 2026-12-23. Staging values exist for the database, Worker and site. The AI key and the GitHub environment values do not. No production value has been created. See [architecture.md](architecture.md) for the design and [the deployment runbook](deployment-runbook.md) for the commands.
 
 This file lists names only. Never add a secret value to it.
 

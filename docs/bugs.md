@@ -339,6 +339,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-033** | A Worker without a working database serves from memory and reports healthy                                                                  | S1       | API Worker                                 | **FIXED** | 2026-12-23 | TASK-065                                                              |
 | **BUG-034** | Migrations fail or lock the Worker out on a new Supabase project                                                                            | S1       | Database                                   | **FIXED** | 2026-12-23 | TASK-065                                                              |
 | **BUG-035** | Deployment, migration and hosted-test commands reach production or development by default                                                   | S1       | Scripts / CI                               | **FIXED** | 2026-12-23 | TASK-065                                                              |
+| **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **OPEN**  | 2026-12-23 | TASK-066                                                              |
 
 ---
 
@@ -1116,11 +1117,11 @@ With missing database settings or tables, services used memory in every environm
 
 **Fix.** Memory works only in development and tests. Elsewhere the Worker checks its settings before every route, and health checks all required tables. The rules and responses are in [the staging architecture](staging/architecture.md#worker-self-check).
 
-**Evidence.** `apps/api/tests/environmentCheck.test.ts`. In local `wrangler dev`, the staging file without secrets returned 503 on every route tried and `down` from health. Valid settings with an unreachable database returned `degraded`. A healthy report needs a real HTTPS database and has only been tested with stubbed responses.
+**Evidence.** `apps/api/tests/environmentCheck.test.ts`. In local `wrangler dev`, the staging file without secrets returned 503 on every route tried and `down` from health. Valid settings with an unreachable database returned `degraded`. The deployed staging Worker reported `ok` with its real database on 2026-12-23. The failure reports have not been tried there.
 
 ## BUG-034 — Migrations fail or lock the Worker out on a new Supabase project
 
-**Status:** Fixed locally on 2026-12-23. Not verified on a hosted Supabase project.
+**Status:** Fixed on 2026-12-23. All ten migrations applied on the new hosted staging project that day.
 
 **Severity:** S1 (High), blocks staging.
 
@@ -1132,7 +1133,7 @@ New projects do not allow tables in the `auth` schema and no longer grant table 
 
 **Evidence.** `pnpm db:rehearse` passed on 2026-12-23 on a throwaway PostgreSQL 17. The unchanged 001 file was refused under Supabase-like limits, and the runner then applied all ten migrations. It also applied them on plain PostgreSQL without the Supabase roles. A second run changed nothing.
 
-**Remaining.** The rehearsal copies the documented limits of a new project, not Supabase itself. It starts from empty databases, so bringing the development project from 007 to 010 has not been rehearsed. That run also needs approval.
+**Remaining.** The rehearsal and staging both started from empty databases, so bringing the development project from 007 to 010 has not been rehearsed. That run also needs approval.
 
 ## BUG-035 — Deployment, migration and hosted-test commands reach production or development by default
 
@@ -1146,4 +1147,18 @@ New projects do not allow tables in the `auth` schema and no longer grant table 
 
 **Fix.** Each command needs a named environment and an exact match with the staging manifest or a typed development reference. Production is always refused. See the [command table](staging/deployment-runbook.md#commands).
 
-**Evidence.** `scripts/staging.test.ts` and `scripts/migrate.test.ts`. No command has run against a real staging account.
+**Evidence.** `scripts/staging.test.ts` and `scripts/migrate.test.ts`. On 2026-12-23 the migration, Worker and site commands also ran against staging and reached the intended project and account.
+
+## BUG-036 — Other sites can embed the web app in a frame
+
+**Status:** Open. Found on 2026-12-23 on the deployed staging site.
+
+**Severity:** S3 (Low). The attack needs a signed-in user to visit a hostile page and click on it, and most current browsers would show it signed out.
+
+**Component:** `apps/web/public`, Cloudflare Pages.
+
+The site sends neither `X-Frame-Options` nor a `frame-ancestors` policy. Another site could place Co-Vibe in an invisible frame and trick someone into clicking its buttons, such as an approval. Current browsers usually separate storage for embedded sites, so the framed page would be signed out. That lowers the risk but is not a control.
+
+**Evidence.** Response headers of the staging site on 2026-12-23. No attack was tried.
+
+**Proposed fix.** Add a `_headers` file with `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`. The HTML preview is a frame inside the app, so it should not be affected. Check it after the change.

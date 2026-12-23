@@ -1,6 +1,6 @@
 # Staging security checklist
 
-**Status:** Local tests cover the items marked "local" below, 2026-12-23. Every other item is open. Tick those only with evidence from the real staging system.
+**Status:** Local tests cover the items marked "local" below, 2026-12-23. Tick the others only with evidence from the real staging system. The items ticked on 2026-12-23 without the "local" mark were checked on the deployed Worker, site and database.
 
 ## Boundaries
 
@@ -41,15 +41,15 @@
 - [ ] The Worker and the tests use different Supabase secret keys.
 - [ ] Legacy `anon` and `service_role` keys are disabled in the staging project.
 - [ ] Secrets are entered at a prompt, not as command arguments. Arguments stay in shell history.
-- [ ] The finished web build contains no `sb_secret_` value or service-role token.
+- [x] The finished web build contains no `sb_secret_` value or service-role token.
 - [ ] Replacing each secret has been tried once.
 
 ## Worker
 
 - [ ] With `SUPABASE_URL` missing or wrong, all routes except health return 503 and nothing is stored in memory.
 - [ ] With a table missing, requests return 503.
-- [ ] Health reports `staging` and the right commit, and reveals no secret or connection detail.
-- [ ] Only the staging web origin is allowed. `localhost` is refused.
+- [x] Health reports `staging` and the right commit, and reveals no secret or connection detail.
+- [x] Only the staging web origin is allowed. `localhost` is refused.
 - [ ] Preview addresses are off.
 - [ ] A development user token is refused by staging, and a staging token by development.
 
@@ -58,10 +58,10 @@
 ## Database
 
 - [ ] TLS is verified with the project's certificate.
-- [ ] The publishable key can read and write no table.
+- [x] The publishable key can read and write no table. Reads were refused from outside. For writes, the migration's final check confirmed that public roles have no permission.
 - [ ] Only the Worker's role has grants on application tables.
 - [ ] Data came only from tests. Nothing was copied from development.
-- [ ] Public sign-up is off, or its effect is understood.
+- [x] Public sign-up is off, or its effect is understood.
 
 ## Runtime
 
