@@ -988,6 +988,8 @@ The mandatory Chromium acceptance scenario passed against the production build u
 
 The December 1 runtime/room row above is historical. Scoped local grants, RPC sender checks and viewer restrictions have since been implemented and tested. TASK-061 remains blocked on live Worker cross-request RPC ownership. [Current audit](audit.md#186-security)
 
+Two more rows changed with TASK-062, locally only: a tool that passes its time limit is now stopped, and a change-set outcome survives a restart. The missing approval input is still open.
+
 ### Task 13 hosted integration evidence
 
 The mandatory same-browser acceptance also passed using actual hosted Supabase Auth and PostgreSQL, a local Wrangler Worker, and disposable A/B identities. The hosted project rows were confirmed, A's join code and cached card were removed on logout, B's project-list failure produced the intended error, and an observer recorded zero A-data exposures in the DOM or browser storage. B's direct database query for A's exact fixture row and the anonymous query returned zero rows. A reauthenticated successfully. All fixture accounts were removed and their project rows were confirmed deleted. A deployed staging Worker is still outside this verification environment.
@@ -1137,8 +1139,7 @@ Local only: see [TASK-068 verification](testing.md#task-068-verification--2026-1
 
 ### Remaining limits
 
-- A restarted runtime forgets which changes it applied. Accepting such a change again is then checked against the files. It normally ends as a conflict, and the saved decision stays. A durable record belongs to TASK-062.
-- A decision that the website sends directly to the runtime is not recorded on the server. That also belongs to TASK-062.
+- Fixed locally by TASK-062: a restarted runtime forgot which changes it had applied, and the server did not record a decision that the website sent directly to the runtime.
 - Unsaved history is kept in the open page only. Closing the page loses the unsaved part on the server. The local copy stays.
 - On a hosted site the browser still blocks the final status of an interrupted or reviewed task (BUG-037).
 - Creating a workspace and joining a project report a failure correctly, but a repeated request after a lost answer can create a second workspace.
@@ -1173,7 +1174,7 @@ The Worker kept one runtime per workspace. A second member's runtime closed the 
 
 **Evidence.** `apps/api/tests/runtimeOwnership.test.ts`.
 
-**Remaining.** A member without a runtime can still record a rejection through the Worker. It changes no files, but the runtime that made the proposal is not told. TASK-062 covers that.
+**Remaining.** A member without a runtime can still record a rejection through the Worker. It changes no files. The runtime that made the proposal is not told, but since TASK-062 the Worker refuses to apply a rejected change, and the website no longer sends decisions directly to the runtime.
 
 ## BUG-033 — A Worker without a working database serves from memory and reports healthy
 

@@ -9,6 +9,8 @@ export type ReviewStatus =
   | 'accepted'
   | 'rejected'
   | 'conflicted'
+  /** Approved, but nobody can say yet whether the files have the change. */
+  | 'unconfirmed'
   | 'apply_failed'
   | 'unavailable';
 
@@ -19,11 +21,15 @@ export interface ReviewContext {
   status?: ReviewStatus;
   message?: string;
   acceptedHunks?: string[];
+  /** The server has the proposal, so it has to save the decision too. */
+  saved?: boolean;
+  /** It can be read but not decided here. */
+  locked?: boolean;
 }
 
 export interface ReviewOutcome {
   changeSetId: string;
-  status: 'accepted' | 'rejected' | 'conflicted' | 'apply_failed' | 'unavailable';
+  status: 'accepted' | 'rejected' | 'conflicted' | 'unconfirmed' | 'apply_failed' | 'unavailable';
   message?: string;
   acceptedHunks?: string[];
   affectedFiles?: string[];
@@ -266,6 +272,7 @@ export function reviewStatusLabel(status: ReviewStatus) {
     accepted: 'Applied',
     rejected: 'Rejected',
     conflicted: 'Conflict detected',
+    unconfirmed: 'Result not confirmed',
     apply_failed: 'Review action failed',
     unavailable: 'Proposal unavailable',
   };

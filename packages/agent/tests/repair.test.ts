@@ -188,7 +188,11 @@ describe('Repair Loop', () => {
     );
 
     expect(result).toBe('Repair completed successfully.');
-    expect(toolRegistry.executeTool).toHaveBeenCalledWith('edit_file', { path: 'src/math.ts' });
+    expect(toolRegistry.executeTool).toHaveBeenCalledWith(
+      'edit_file',
+      { path: 'src/math.ts' },
+      undefined
+    );
     expect(onProgress).toHaveBeenCalledWith(
       'REPAIRING',
       'Test Repair',

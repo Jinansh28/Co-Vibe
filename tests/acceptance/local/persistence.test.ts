@@ -315,7 +315,7 @@ describe('SIMULATED: agent history keeps its promises when the database fails (B
         code: 'STATUS_NOT_APPLIED',
       });
       expect(await chat.status()).toBe('planning');
-      expect(await chat.run(next)).toMatchObject({ status: 'running' });
+      expect(await chat.run(next)).toMatchObject({ status: 'created' });
       // Its answer still belongs to the conversation.
       expect(await chat.messages()).toContain('The login works.');
     });

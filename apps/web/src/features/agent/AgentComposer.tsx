@@ -9,8 +9,10 @@ interface ComposerProps {
   onRemoveAttachment: () => void;
   onRemoveSnippet: () => void;
   onSend: () => void;
+  onStop: () => void;
   disabled: boolean;
   executing: boolean;
+  cancelling: boolean;
   readOnly: boolean;
   error: string;
   continuing: boolean;
@@ -24,8 +26,10 @@ export function AgentComposer({
   onRemoveAttachment,
   onRemoveSnippet,
   onSend,
+  onStop,
   disabled,
   executing,
+  cancelling,
   readOnly,
   error,
   continuing,
@@ -116,6 +120,17 @@ export function AgentComposer({
           <div className="ag-mode" title="The runtime supports one tool-enabled agent mode">
             <span aria-hidden="true">✦</span> Agent
           </div>
+          {executing && (
+            <button
+              type="button"
+              className="ag-stop"
+              data-testid="agent-stop-button"
+              disabled={cancelling}
+              onClick={onStop}
+            >
+              {cancelling ? 'Stopping…' : 'Stop'}
+            </button>
+          )}
           <button
             className="ag-send"
             type="submit"
@@ -136,7 +151,9 @@ export function AgentComposer({
         {readOnly
           ? 'Edit access required for agent execution.'
           : executing
-            ? 'The task continues if you hide the panel.'
+            ? cancelling
+              ? 'Waiting for the agent to confirm that it has stopped.'
+              : 'The task continues if you hide the panel.'
             : 'Enter to send · Shift + Enter for a new line'}
       </small>
     </form>

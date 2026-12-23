@@ -132,6 +132,8 @@ export const RuntimeRpcMethodSchema = z.enum([
   'changeset.accept',
   'changeset.reject',
   'test.run',
+  'agent.cancel',
+  'agent.status',
 ]);
 
 export type RuntimeRpcMethod = z.infer<typeof RuntimeRpcMethodSchema>;
@@ -223,3 +225,74 @@ export const ChangeSetAcceptBodySchema = z.object({
 });
 
 export type ChangeSetAcceptBody = z.infer<typeof ChangeSetAcceptBodySchema>;
+
+export const AgentRunParamsSchema = z.object({ runId: z.string().min(1).max(200) });
+
+/**
+ * A saved proposal, as the Worker sends it to a runtime. It has a Git patch, or the whole file if
+ * the workspace has no Git history.
+ */
+export const SavedChangeSetSchema = z.object({
+  taskId: z.string().optional(),
+  baseRevision: z.string().optional(),
+  patch: z.string().optional(),
+  changedFiles: z.array(z.string()).optional(),
+  filePath: z.string().optional(),
+  originalContent: z.string().optional(),
+  originalExists: z.boolean().optional(),
+  modifiedContent: z.string().optional(),
+});
+
+export type SavedChangeSet = z.infer<typeof SavedChangeSetSchema>;
+
+export const AgentStatusParamsSchema = z.object({
+  runs: z
+    .array(AgentRunParamsSchema.extend({ savedChangeSets: z.array(z.string()).default([]) }))
+    .max(50)
+    .default([]),
+  changeSets: z
+    .array(SavedChangeSetSchema.extend({ changeSetId: z.string().min(1) }))
+    .max(200)
+    .default([]),
+});
+
+export type AgentStatusParams = z.input<typeof AgentStatusParamsSchema>;
+
+/** What a runtime knows about one agent run. */
+export const AgentRunReportSchema = z.object({
+  /**
+   * `cancelling` means that something may still be running. `not_started` means that this computer
+   * never started the run and will refuse it from now on. `unknown` promises nothing.
+   */
+  state: z.enum([
+    'running',
+    'cancelling',
+    'cancelled',
+    'completed',
+    'failed',
+    'not_started',
+    'unknown',
+  ]),
+  message: z.string().optional(),
+  /** Proposals that the caller did not list as saved. */
+  proposals: z
+    .array(z.object({ changeSetId: z.string().min(1), filePath: z.string().min(1) }).passthrough())
+    .optional(),
+  /** More proposals are waiting. Ask again once these are saved. */
+  more: z.boolean().optional(),
+});
+
+export type AgentRunReport = z.infer<typeof AgentRunReportSchema>;
+
+/**
+ * Whether a change is in the files of one computer. `interrupted` means that applying it started
+ * and that the files do not tell how it ended.
+ */
+export const ChangeSetStateSchema = z.enum(['accepted', 'applying', 'interrupted', 'none']);
+
+export type ChangeSetState = z.infer<typeof ChangeSetStateSchema>;
+
+export const AgentStatusReportSchema = z.object({
+  runs: z.record(AgentRunReportSchema).default({}),
+  changeSets: z.record(ChangeSetStateSchema).default({}),
+});

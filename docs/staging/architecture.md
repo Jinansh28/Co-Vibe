@@ -328,7 +328,7 @@ The table shows the original proposal. Four of its rules were not built, because
 - **Registration:** no stored list of runtimes with a label or connection times. The open connection is the only record.
 - **Replacement:** the user's newest pairing wins without a question. There is no `RUNTIME_ALREADY_ACTIVE` answer and no separate close code.
 - **Interface:** the two new messages were not added.
-- **Changesets from another person:** a decision does not wait for the original runtime. This belongs to TASK-062.
+- **Changesets from another person:** a decision does not wait for the original runtime. TASK-062 kept this: each person decides on their own computer, and the saved decision is shared.
 
 ```mermaid
 flowchart LR
@@ -401,8 +401,8 @@ Every result records the commit, Worker version, project reference and time. A s
 | ST-09 | Runtime pairing           | Pairing, wrong code, reuse, expiry, viewer refusal and revocation                                                                                                           | After deployment                                                                |
 | ST-10 | TASK-061 bridge           | Git status, diff, branch and commit succeed when the runtime connected in an earlier request, and after reconnection                                                        | Rehearsed locally. Needs redeployment                                           |
 | ST-11 | Several runtimes          | Two users on two computers pair with one project. Each request reaches its own user's runtime. Neither disconnects the other                                                | Rehearsed locally. Needs redeployment                                           |
-| ST-12 | TASK-062 changesets       | A decision survives restart, applies once, detects a changed base, and reports a failed save                                                                                | **Blocked:** TASK-062                                                           |
-| ST-13 | Agent approval and cancel | A sensitive tool cannot start without approval. Cancel stops the provider, tool and process                                                                                 | **Blocked:** TASK-062                                                           |
+| ST-12 | TASK-062 changesets       | A decision survives restart, applies once, detects a changed base, and reports a failed save                                                                                | Rehearsed locally. Needs migration 011, redeployment and a hosted test          |
+| ST-13 | Agent approval and cancel | A sensitive tool cannot start without approval. Cancel stops the provider, tool and process                                                                                 | Cancel rehearsed locally. **Blocked:** approval is not built                    |
 | ST-14 | Large documents           | 127 KiB, 129 KiB, 1 MiB and just above the storage limit. Each is restored exactly after restart, or shows the save warning                                                 | Test written, not run on staging. Staging storage only, not production evidence |
 | ST-15 | Failed database writes    | A failed insert or update never appears as success. Agent history and branch names were fixed locally in TASK-068                                                           | Test written. Needs a deployment with TASK-068                                  |
 | ST-16 | Deployment recovery       | Redeploy during editing, then roll back one version without a class change. Clients reconnect and no confirmed edit is lost                                                 | After deployment                                                                |

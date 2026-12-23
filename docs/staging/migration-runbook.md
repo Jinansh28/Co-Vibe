@@ -99,20 +99,25 @@ Use the session pooler on port 5432 from networks without IPv6. Supabase's direc
 
 ## Order
 
-| Step | File                                | Creates                                                |
-| ---- | ----------------------------------- | ------------------------------------------------------ |
-| 1    | `001_initial_schema.sql`            | `users`, `projects`, `project_members`, update trigger |
-| 2    | `002_workspaces_repos.sql`          | `workspaces`, `repositories`                           |
-| 3    | `003_collaboration_sessions.sql`    | `collaboration_sessions`                               |
-| 4    | `004_agent_execution.sql`           | `agents`, `agent_tasks`, `agent_runs`, `tool_calls`    |
-| 5    | `005_changesets_conversations.sql`  | `change_sets`, `ai_conversations`                      |
-| 6    | `006_runtimes_git_audit.sql`        | `audit_logs`                                           |
-| 7    | `007_project_join_code.sql`         | `projects.join_code`                                   |
-| 8    | `008_github_oauth_tokens.sql`       | `github_oauth_tokens`                                  |
-| 9    | `009_enable_row_level_security.sql` | Row-level security                                     |
-| 10   | `010_data_api_grants.sql` (new)     | Worker permissions                                     |
+| Step | File                                                               | Creates                                                                  |
+| ---- | ------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| 1    | `001_initial_schema.sql`                                           | `users`, `projects`, `project_members`, update trigger                   |
+| 2    | `002_workspaces_repos.sql`                                         | `workspaces`, `repositories`                                             |
+| 3    | `003_collaboration_sessions.sql`                                   | `collaboration_sessions`                                                 |
+| 4    | `004_agent_execution.sql`                                          | `agents`, `agent_tasks`, `agent_runs`, `tool_calls`                      |
+| 5    | `005_changesets_conversations.sql`                                 | `change_sets`, `ai_conversations`                                        |
+| 6    | `006_runtimes_git_audit.sql`                                       | `audit_logs`                                                             |
+| 7    | `007_project_join_code.sql`                                        | `projects.join_code`                                                     |
+| 8    | `008_github_oauth_tokens.sql`                                      | `github_oauth_tokens`                                                    |
+| 9    | `009_enable_row_level_security.sql`                                | Row-level security                                                       |
+| 10   | `010_data_api_grants.sql`                                          | Worker permissions                                                       |
+| 11   | `011_durable_runs_and_decisions.sql` (new, not applied to staging) | Run and change states, `started_by`, `cancel_requested_at`, `decided_by` |
 
 Use the numbered files for staging. Do not paste `all_migrations.sql` into the SQL editor. That skips target checks and does not test the runner.
+
+**Migration 011** only adds values and nullable columns, so the Worker that is running keeps working. Apply it before the Worker that needs it. That Worker reports itself unhealthy without it.
+
+The runner needs no separate step for its ledger. It takes a lock, creates `schema_migrations` if it is missing, and refuses an unknown or edited file. Then it runs each file and its ledger entry in one transaction. On 2026-12-23 an isolated local PostgreSQL 17 with 001 to 010 and 95 existing rows was upgraded this way, see [testing](../testing.md#migration-011). **That was not the staging database.** An upgrade test with staging's own data needs separate approval.
 
 **Rehearse first** with `pnpm db:rehearse`. It starts a throwaway local PostgreSQL container that copies Supabase's restrictions: a separate owner for `auth`, no create permission there, and no default grants. It also runs every migration on plain PostgreSQL. It needs Docker and touches no other database.
 

@@ -20,11 +20,54 @@ export interface ChangeSet {
   changedFiles: string[];
 }
 
+/** Git stopped while it was writing files, so some of them may already be changed. */
+export class PatchOutcomeUnknownError extends Error {
+  constructor() {
+    super('Git stopped while it applied the change. Some files may already be changed.');
+    this.name = 'PatchOutcomeUnknownError';
+  }
+}
+
 export class ChangeSetManager {
   constructor(private workspacePath: string) {}
 
   private async execGit(args: string[]) {
     return execFileAsync('git', args, { cwd: this.workspacePath });
+  }
+
+  /** Writes the patch to a temporary file, outside the workspace, for one use. */
+  private async withPatchFile<T>(patch: string, use: (patchPath: string) => Promise<T>) {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'covibe-review-'));
+    const patchPath = path.join(directory, 'approved.diff');
+    try {
+      await fs.writeFile(patchPath, patch.endsWith('\n') ? patch : patch + '\n', 'utf8');
+      return await use(patchPath);
+    } finally {
+      await fs.unlink(patchPath).catch(() => {});
+      await fs.rmdir(directory).catch(() => {});
+    }
+  }
+
+  /**
+   * Compares the files with a patch, and changes nothing. `unclear` means that the files match
+   * neither the state before the patch nor the state after it.
+   */
+  async inspectPatch(
+    patch: string,
+    acceptedHunks?: string[]
+  ): Promise<'applied' | 'absent' | 'unclear'> {
+    const effective = acceptedHunks ? filterPatchByHunks(patch, acceptedHunks) : patch;
+    if (!effective.trim()) return 'unclear';
+    return this.withPatchFile(effective, async (patchPath) => {
+      const fits = (...args: string[]) =>
+        this.execGit(['apply', '--check', ...args, patchPath]).then(
+          () => true,
+          () => false
+        );
+      const [before, after] = [await fits(), await fits('--reverse')];
+      if (before === after) return 'unclear';
+      return after ? 'applied' : 'absent';
+    });
   }
 
   async applyChangeSet(
@@ -40,8 +83,6 @@ export class ChangeSetManager {
       if (!effectivePatch.trim()) return 'rejected';
     } else if (acceptedHunks === false) return 'rejected';
 
-    let tempDirectory: string | undefined;
-    let patchPath: string | undefined;
     try {
       const parsed = parseDiff(effectivePatch);
       // Derive the actual affected paths from the selected patch, not possibly stale summary metadata.
@@ -74,23 +115,25 @@ export class ChangeSetManager {
         ]);
         if (state.stdout.trim()) return 'conflicted';
       }
-      tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'covibe-review-'));
-      patchPath = path.join(tempDirectory, 'approved.diff');
-      await fs.writeFile(
-        patchPath,
-        effectivePatch.endsWith('\n') ? effectivePatch : effectivePatch + '\n',
-        'utf8'
-      );
       const args = isThreeWay ? ['--3way'] : [];
-      // A conflicting preflight must never change the workspace or index.
-      const check = await this.execGit(['apply', '--check', ...args, patchPath]);
-      if (isThreeWay && /with conflicts/i.test(check.stderr)) return 'conflicted';
-      try {
-        const applied = await this.execGit(['apply', ...args, patchPath]);
-        if (!isThreeWay || !/with conflicts/i.test(applied.stderr)) return 'accepted';
-      } catch {
-        if (!isThreeWay) return 'conflicted';
+      const outcome = await this.withPatchFile(effectivePatch, async (patchPath) => {
+        // A conflicting preflight must never change the workspace or index.
+        const check = await this.execGit(['apply', '--check', ...args, patchPath]);
+        if (isThreeWay && /with conflicts/i.test(check.stderr)) return 'conflicted';
+        try {
+          const applied = await this.execGit(['apply', ...args, patchPath]);
+          if (!isThreeWay || !/with conflicts/i.test(applied.stderr)) return 'accepted';
+        } catch {
+          // The preflight had passed, so Git may have stopped halfway.
+          if (!isThreeWay) return 'interrupted';
+        }
+        return 'undo';
+      });
+      if (outcome === 'interrupted') {
+        if ((await this.inspectPatch(effectivePatch)) === 'absent') return 'conflicted';
+        throw new PatchOutcomeUnknownError();
       }
+      if (outcome !== 'undo') return outcome;
       // The preflight established these selected paths were clean. Never reset unrelated files.
       await this.execGit([
         '--literal-pathspecs',
@@ -100,13 +143,13 @@ export class ChangeSetManager {
         '--worktree',
         '--',
         ...affected,
-      ]);
+      ]).catch(() => {
+        throw new PatchOutcomeUnknownError();
+      });
       return 'conflicted';
-    } catch {
+    } catch (error) {
+      if (error instanceof PatchOutcomeUnknownError) throw error;
       return 'conflicted';
-    } finally {
-      if (patchPath) await fs.unlink(patchPath).catch(() => {});
-      if (tempDirectory) await fs.rmdir(tempDirectory).catch(() => {});
     }
   }
 }

@@ -16,6 +16,8 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
   let viewerToken: string;
   let outsiderToken: string;
   let workspaceId: string;
+  let taskId: string;
+  let runId: string;
   let changeSetId: string;
 
   const ownerSub = 'cs-owner-01';
@@ -38,10 +40,7 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
 
     await inMemoryProjectService.addMember(project.id, viewerSub, 'viewer@co-vibe.dev', 'viewer');
 
-    const { taskId, runId } = await inMemoryAgentHistoryService.createTask(
-      workspaceId,
-      'Update file'
-    );
+    ({ taskId, runId } = await inMemoryAgentHistoryService.createTask(workspaceId, 'Update file'));
     changeSetId = await inMemoryAgentHistoryService.saveChangeSet(
       taskId,
       runId,
@@ -175,8 +174,10 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
         error: 'Gateway Timeout',
         code: 'RUNTIME_OUTCOME_UNKNOWN',
       });
+      // An approval may have changed files, so it stays open. A rejection cannot have.
       const saved = await inMemoryAgentHistoryService.getChangeSetById(changeSetId);
-      expect(saved?.status).toBe('pending');
+      expect(saved?.status).toBe(action === 'accept' ? 'applying' : 'pending');
+      expect(saved?.decidedBy).toBe(action === 'accept' ? ownerSub : undefined);
     }
   );
 
@@ -215,8 +216,9 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
       headers: { Authorization: `Bearer ${ownerToken}` },
     });
     expect(unconfirmedAccept.status).toBe(502);
+    // The answer does not say whether files changed.
     expect((await inMemoryAgentHistoryService.getChangeSetById(changeSetId))?.status).toBe(
-      'pending'
+      'applying'
     );
     await silent.disconnect();
 
@@ -234,7 +236,7 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
 
     // Connected runtime returning rejected status on accept (200) and generic 502 error
     let callNum = 0;
-    await connect(() => {
+    const failing = await connect(() => {
       callNum += 1;
       if (callNum === 1) return { status: 'rejected' };
       throw { code: 'APPLY_FAILED', message: 'Git error', status: 500 };
@@ -247,16 +249,32 @@ describe('Worker ChangeSet Routes (/api/v1/changesets/:id/*)', () => {
     expect(rejectedRes.status).toBe(200);
     expect(((await rejectedRes.json()) as Record<string, any>).status).toBe('rejected');
 
-    const badGwAccept = await app.request(`/api/v1/changesets/${changeSetId}/accept`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${ownerToken}` },
+    const decide = async (id: string, action: 'accept' | 'reject') => {
+      const response = await app.request(`/api/v1/changesets/${id}/${action}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+      });
+      return { ...((await response.json()) as object), http: response.status };
+    };
+    const statusOf = async (id: string) =>
+      (await inMemoryAgentHistoryService.getChangeSetById(id))?.status;
+    // A rejection is final, also for a late approval.
+    expect(await decide(changeSetId, 'accept')).toMatchObject({
+      http: 409,
+      code: 'WRITE_CONFLICT',
     });
-    expect(badGwAccept.status).toBe(502);
+    expect(callNum).toBe(1);
 
-    const badGwReject = await app.request(`/api/v1/changesets/${changeSetId}/reject`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${ownerToken}` },
-    });
-    expect(badGwReject.status).toBe(502);
+    const secondId = await inMemoryAgentHistoryService.saveChangeSet(taskId, runId, 'diff', [
+      'b.ts',
+    ]);
+    expect(await decide(secondId, 'reject')).toMatchObject({ http: 502 });
+    expect(await statusOf(secondId)).toBe('pending');
+    expect(await decide(secondId, 'accept')).toMatchObject({ http: 502, status: 'applying' });
+    expect(await statusOf(secondId)).toBe('applying');
+    // Some files may have the change, so it cannot be rejected any more.
+    expect(await decide(secondId, 'reject')).toMatchObject({ http: 409 });
+    expect(await statusOf(secondId)).toBe('applying');
+    await failing.disconnect();
   });
 });

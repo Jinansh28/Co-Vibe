@@ -2,7 +2,12 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { normalizeWorkspaceId } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
-import { AGENT_TASK_STATUSES, getAgentHistoryService } from '../services/agentHistoryService.js';
+import {
+  AGENT_TASK_STATUSES,
+  getAgentHistoryService,
+  type AgentTaskDetails,
+} from '../services/agentHistoryService.js';
+import { cancelAgentRun, reconcileTask } from '../services/agentRecovery.js';
 import { getProjectService } from '../services/projectService.js';
 import { WriteError } from '../services/serviceErrors.js';
 
@@ -111,7 +116,10 @@ const SaveChangeSetSchema = z.object({
 });
 
 const UpdateTaskStatusSchema = z.object({
-  status: z.enum(AGENT_TASK_STATUSES),
+  // Only a runtime can confirm that a run has stopped.
+  status: z.enum(AGENT_TASK_STATUSES).refine((status) => status !== 'cancelled', {
+    message: 'Use the cancel route to stop a run',
+  }),
   error: z.string().optional(),
   runId: IdSchema.optional(),
 });
@@ -155,9 +163,28 @@ agentHistoryRoutes.post('/workspaces/:wsId/agent/tasks', async (c) => {
   if (!parsed.success) return badRequest(c, problem(parsed.error));
 
   const { prompt, taskId, runId } = parsed.data;
-  const result = await getAgentHistoryService(c.env).createTask(wsId, prompt, { taskId, runId });
+  const startedBy = c.get('authUser').sub;
+  const ids = { taskId, runId, startedBy };
+  const result = await getAgentHistoryService(c.env).createTask(wsId, prompt, ids);
   return c.json(result, 201);
 });
+
+/** Members see whether a run or decision is their own, but not the user IDs of others. */
+function forUser(task: AgentTaskDetails, userId: string) {
+  const change = <T extends { decidedBy?: string }>({ decidedBy, ...saved }: T) => ({
+    ...saved,
+    decidedByYou: decidedBy === userId,
+  });
+  return {
+    ...task,
+    runs: task.runs.map(({ startedBy, ...run }) => ({
+      ...run,
+      startedByYou: startedBy === userId,
+    })),
+    changeSet: task.changeSet && change(task.changeSet),
+    changeSets: task.changeSets.map(change),
+  };
+}
 
 // GET /api/v1/agent/tasks/:taskId
 agentHistoryRoutes.get('/agent/tasks/:taskId', async (c) => {
@@ -172,7 +199,7 @@ agentHistoryRoutes.get('/agent/tasks/:taskId', async (c) => {
     return c.json({ error: 'Not Found', message: 'Agent task not found' }, 404);
   }
 
-  return c.json({ task });
+  return c.json({ task: forUser(task, c.get('authUser').sub) });
 });
 
 // POST /api/v1/agent/tasks/:taskId/conversations
@@ -190,7 +217,7 @@ agentHistoryRoutes.post('/agent/tasks/:taskId/conversations', async (c) => {
   const service = getAgentHistoryService(c.env);
   await service.addConversation(taskId, role, content, tool_calls, id);
   if (runId) {
-    await service.startRun(taskId, runId).catch((err) => {
+    await service.startRun(taskId, runId, c.get('authUser').sub).catch((err) => {
       if (!(err instanceof WriteError) || err.outcome === 'conflict') throw err;
       throw new WriteError(
         'partial',
@@ -276,6 +303,55 @@ agentHistoryRoutes.post('/agent/tasks/:taskId/changesets', async (c) => {
     id
   );
   return c.json({ changeSetId }, 201);
+});
+
+async function recoveryContext(c: Context<Env>, taskId: string) {
+  const history = getAgentHistoryService(c.env);
+  const workspaceId = await history.getTaskWorkspaceId(taskId);
+  if (!workspaceId) throw new WriteError('conflict', 'The agent task no longer exists.');
+  return { env: c.env, history, workspaceId, taskId, userId: c.get('authUser').sub };
+}
+
+// POST /api/v1/agent/tasks/:taskId/runs/:runId/cancel
+// 200: the run has ended, and `status` says how. 202: the request is saved but not confirmed.
+agentHistoryRoutes.post('/agent/tasks/:taskId/runs/:runId/cancel', async (c) => {
+  const taskId = idParam(c, 'taskId');
+  const authError = await authorizeTaskAccess(c, taskId, true);
+  if (authError) return authError;
+
+  const runId = idParam(c, 'runId');
+  const answer = await cancelAgentRun(await recoveryContext(c, taskId), runId);
+  if (answer === 'unknown_run')
+    return c.json({ error: 'Not Found', message: 'Agent run not found' }, 404);
+  if (answer === 'not_yours')
+    return c.json(
+      {
+        error: 'Forbidden',
+        code: 'NOT_YOUR_RUN',
+        message:
+          'Only the person who started this run can cancel it, because it uses their computer.',
+      },
+      403
+    );
+  return c.json({ ok: true, runId, ...answer }, answer.status === 'cancelling' ? 202 : 200);
+});
+
+// POST /api/v1/agent/tasks/:taskId/reconcile
+// Saves what the caller's own runtime knows about unfinished work, and returns the task.
+agentHistoryRoutes.post('/agent/tasks/:taskId/reconcile', async (c) => {
+  const taskId = idParam(c, 'taskId');
+  const authError = await authorizeTaskAccess(c, taskId, true);
+  if (authError) return authError;
+
+  const context = await recoveryContext(c, taskId);
+  const problem = await reconcileTask(context);
+  const task = await context.history.getTaskDetails(taskId);
+  if (!task) return c.json({ error: 'Not Found', message: 'Agent task not found' }, 404);
+  return c.json({
+    ok: true,
+    task: forUser(task, context.userId),
+    ...(problem ? { unresolved: problem } : {}),
+  });
 });
 
 // PATCH /api/v1/agent/tasks/:taskId/status

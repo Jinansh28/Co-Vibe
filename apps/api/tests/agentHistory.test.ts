@@ -60,7 +60,8 @@ describe('Saved Agent Task & Run History API & Service (TASK-053)', () => {
       expect(details?.status).toBe('planning');
       expect(details?.runCount).toBe(1);
       expect(details?.runs[0].id).toBe(runId);
-      expect(details?.runs[0].status).toBe('running');
+      // The runtime has not reported anything yet.
+      expect(details?.runs[0].status).toBe('created');
       expect(details?.conversations.length).toBe(1);
       expect(details?.conversations[0].role).toBe('user');
       expect(details?.conversations[0].content).toBe(prompt);

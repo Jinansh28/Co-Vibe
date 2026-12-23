@@ -2889,6 +2889,105 @@ The supplied technical design selects this exact technology family and explicitl
 
 **Consequences:** `WorkspaceRoom.ts` and its authorization are unchanged. Deploying the Worker disconnects every runtime once, and each reconnects by itself. `workspaceObject.ts` decides whether an object acts as a room or as a runtime connection. No configuration, binding or migration changes.
 
+## ADR-017 — Durable runs, cancellation and review decisions
+
+**Status:** Implemented locally for TASK-062. Not deployed. Needs migration 011.
+
+**Context:** The [audit](audit.md#follow-up--task-062-run-and-changeset-audit-2026-12-23) found that a run could not be stopped, that closing the page lost its result, and that decisions reached the computer without reaching the database.
+
+**Decision:** Two records decide, and memory never does.
+
+| Record                          | What it decides                                                               | Written by                           |
+| ------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------ |
+| Database rows                   | What every member sees: task, run, cancellation request and review decision   | The Worker, with conditional writes  |
+| Operation journal on a computer | What this computer has started, finished, stopped or applied to its own files | The runtime, before and after acting |
+
+The journal is a small file for each run and each applied change, next to the workspace folders and outside the project files. It holds IDs, states, times and the final message of a run. It holds no file contents. The runtime writes it before it acts and does not act if it cannot write it.
+
+### Runs
+
+| Saved run state       | Meaning                                                           | Next                     |
+| --------------------- | ----------------------------------------------------------------- | ------------------------ |
+| `created`             | Saved, and nothing was reported yet                               | `running`, or any result |
+| `running`             | The runtime has reported progress                                 | Any result               |
+| `completed`, `failed` | Final                                                             | None                     |
+| `cancelled`           | Final. The runtime confirmed that everything has stopped          | None                     |
+| `ended`               | Final. A newer message replaced it and its result was never saved | None                     |
+
+- A cancellation request is a separate column, `cancel_requested_at`. An unfinished run with it is shown as `cancelling`. It is not a result, so a run that finishes first is saved as `completed`.
+- The first result wins. A run takes a result only while it has none, and a later event cannot change it.
+- A task can be `interrupted`: the website lost its connection and nobody can say yet how the run went. This is not final.
+- When a run completes, its changes decide the status of the task: `awaiting_review` while one is open, `accepted` or `rejected` if all were decided the same way, and otherwise `completed`.
+
+### Cancellation
+
+| Stage                         | Evidence                                                                                                         |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 1. Requested                  | The website sent the request. Nothing is promised                                                                |
+| 2. Accepted                   | `cancel_requested_at` is saved. Only then does the Worker answer                                                 |
+| 3. Delivered                  | The runtime has written the request to its journal                                                               |
+| 4. Acknowledged               | The model request, tools and commands have settled, and the sandbox and its working copy are removed             |
+| 5. Completed                  | The run and task are saved as `cancelled`                                                                        |
+| 6. Not able to complete (yet) | The run stays `cancelling`, with a code that says why: offline, no answer, still stopping or a change is applied |
+
+- The Worker sends the request to the runtime of the person who asks, so only the person who started a run can cancel it.
+- Repeating a request is safe. It delivers the same request again and never creates a second one.
+- After the request reaches the runtime, no further model request, tool, command or proposal starts. A run that has not started is refused later.
+- Cancelling undoes nothing. Agent tools work in a separate copy, so the project files change only when a person accepts a change.
+
+### Review decisions
+
+| Saved change state    | Meaning                                                                  | Next                                                                                       |
+| --------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `pending`             | Saved and waiting for a person                                           | `applying`, `rejected`                                                                     |
+| `applying`            | A person approved it, `decided_by` says who. The result is not confirmed | `accepted`, `conflicted`, `rejected` if no part was selected, or `pending` if it never ran |
+| `accepted`            | The runtime applied it and the result is saved. Final                    | None                                                                                       |
+| `rejected`            | Final. This changed: a rejected change could be accepted later           | None                                                                                       |
+| `conflicted`, `stale` | It could not be applied and no file changed                              | `applying`, `rejected`                                                                     |
+
+- The Worker saves the approval first, then asks the runtime, then saves the result. Each write names the version it expects, so an approval and a rejection cannot both succeed.
+- After `RUNTIME_OUTCOME_UNKNOWN` or `RUNTIME_TIMEOUT`, the change stays `applying`. Before, it went back to `pending`, which hid that files may have changed.
+- Only the person who approved it can continue. Accepting again asks the same computer, whose journal answers without applying it twice.
+- An accepted change can still be accepted by another member for their own computer. That does not change the saved decision.
+
+### Races
+
+| Race                                            | Result                                                                                                                  |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Approve and reject                              | One conditional write matches. The other request gets 409                                                               |
+| The same approval twice                         | The second request joins the first on the runtime and gets the same answer                                              |
+| Complete and cancel                             | The runtime decides once, in its journal. The database keeps the first result                                           |
+| Approve and cancel                              | Each writes first and then reads the other. The approval withdraws, or the cancellation waits until it is settled       |
+| A late event after a final state                | Ignored                                                                                                                 |
+| The runtime applies a change and the save fails | 503 with `applied: true`, and the change stays `applying`                                                               |
+| The runtime stops while it applies a change     | It compares the patch with the files. Fully there is `accepted`, not there is `pending`, anything else stays `applying` |
+| The runtime stops during a run                  | The run is `failed`, or `cancelled` if that was requested. Its sandbox is removed first                                 |
+
+### Recovery
+
+The Worker owns recovery, and it runs when a person needs the answer. There is no scheduler. `POST /api/v1/agent/tasks/:taskId/reconcile` first delivers every open cancellation again. Then it asks the caller's runtime about unfinished runs and undecided changes, and saves only what the runtime knows. The order matters: a run that a crash left behind must end as `cancelled`, not as `failed`. If the runtime says that an approved change is not in the files, the Worker believes it only once the approval is 30 seconds old, because a younger request may still be on its way. Until then the change stays `applying`. Reconciling never starts a run and never applies a change. The website calls it when a person opens an unfinished task or loses the connection to a run.
+
+A change that stays uncertain needs a person: once its files are restored or completed, checking again settles it.
+
+**Migration 011:** adds `cancelled` and `interrupted` for tasks, `applying` for changes, and three columns: `agent_runs.started_by`, `agent_runs.cancel_requested_at` and `change_sets.decided_by`. The existing checks refuse these values, and no existing column can hold them. It only adds, so the deployed Worker keeps working with it. Apply it before the new Worker, which reports itself unhealthy without it.
+
+**Alternatives**
+
+- **Keep the state in a Durable Object.** The Worker would then have a second source of truth beside the database, and it still would not know what happened on the computer.
+- **Let the runtime write to the database.** It would need a new credential and API for work that the website and the Worker can already do.
+- **Repeat an unanswered request automatically.** It could change files a second time.
+- **Database functions for each step.** They would make two rows change together. Conditional writes are enough, and the existing code uses them.
+
+**Limits**
+
+- A journal knows only its own computer. A person who switches computers can be told that a change is `pending` although the other computer applied it. No computer applies it twice.
+- Events between closing the page and the end of a run are not saved, except the result and the proposals.
+- A proposal too large for one answer of the runtime (512 KiB) cannot be recovered after the page was closed.
+- A run that the database shows as `created` can be saved as cancelled through another computer of the same person, because that computer cannot know that it already started elsewhere.
+- The browser still passes on the events of a run, as before. So the Worker trusts a member who may write to the workspace, also when an event says that the run was cancelled or finished. Only the cancel route and reconciling ask the runtime itself.
+- Nothing here runs a remote operation exactly once. A change is applied at most once per computer, and an unknown result is shown as unknown.
+- Approval before each sensitive tool is not part of this decision. It stays open in TASK-062.
+
 ---
 
 # 54. Technical Risk Matrix

@@ -168,6 +168,7 @@ export class GeminiProvider implements AIProvider {
         'x-goog-api-key': this.apiKey,
       },
       body: JSON.stringify(payload),
+      signal: options.signal,
     });
 
     if (!response.ok) {
@@ -238,6 +239,7 @@ export class GeminiProvider implements AIProvider {
         'x-goog-api-key': this.apiKey,
       },
       body: JSON.stringify(payload),
+      signal: options.signal,
     });
 
     if (!response.ok) {

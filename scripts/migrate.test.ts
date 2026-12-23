@@ -205,6 +205,7 @@ describe('Database Initial Migration (TASK-006)', () => {
         '008_github_oauth_tokens.sql',
         '009_enable_row_level_security.sql',
         '010_data_api_grants.sql',
+        '011_durable_runs_and_decisions.sql',
       ]);
       expect((await planMigrations(database(null), files)).pending).toHaveLength(files.length);
     });
@@ -231,9 +232,10 @@ describe('Database Initial Migration (TASK-006)', () => {
         expect(grants).toMatch(new RegExp(`public\\.${table}\\b`));
       }
       for (const { name } of files) expect(all).toContain(`('${name}')`);
-      expect(all.replaceAll('\r\n', '\n')).toContain(
-        grants.replaceAll('\r\n', '\n').split('\n').slice(2).join('\n').trim()
-      );
+      for (const { sql: repeated } of files.slice(9))
+        expect(all.replaceAll('\r\n', '\n')).toContain(
+          repeated.replaceAll('\r\n', '\n').split('\n').slice(2).join('\n').trim()
+        );
     });
   });
 

@@ -114,3 +114,9 @@ BUG-030 is fixed and tested locally: a failed write is no longer reported as sav
 ## 13. Addendum — TASK-061, 2026-12-23
 
 The Worker-to-runtime bridge works in the local Workers engine with real runtime processes. Git and changeset requests reach the runtime from any later request, and a lost connection is reported as an unknown outcome instead of a false "offline". TASK-061 still blocks release until `hosted-runtimes.spec.ts` and the hosted pairing test pass on a deployed Worker. The recommendation remains **NO-GO**.
+
+## 14. Addendum — TASK-062, 2026-12-23
+
+Review decisions, the results of runs and cancellations are now saved before they are shown as fact, and they survive restarts of the Worker, the runtime and the browser. This works locally with real runtime processes and a fake database. Migration 011 ran only on a throwaway PostgreSQL.
+
+TASK-062 still blocks release for two reasons: approval before sensitive tools is not built, and nothing was checked on a deployed Worker. The recommendation remains **NO-GO**.

@@ -993,6 +993,31 @@ Acceptance request:
 
 The server must reject acceptance if the base revision is stale unless a fresh three-way/patch applicability check succeeds.
 
+Accepting saves the approval, then asks the caller's runtime, then saves the result. Answers new since TASK-062:
+
+| Status          | Fields                             | Meaning                                                                         |
+| --------------- | ---------------------------------- | ------------------------------------------------------------------------------- |
+| 409             | `code: RUN_CANCELLING`             | The run is being cancelled. Decide once it has stopped                          |
+| 409             | `code: CHANGESET_OUTCOME_UNKNOWN`  | The runtime cannot tell whether the files have the change. It stays `applying`  |
+| 409             | `status: conflicted`               | It did not fit, and no file changed                                             |
+| 503, 504 or 409 | `code: DECISION_NOT_SAVED`         | `applied` says what the files have. The result could not be saved               |
+| 504             | The runtime codes, with `applying` | The request may have run. Accepting again asks the same runtime, which knows it |
+
+Another member's unconfirmed approval, and an approval that lost against a rejection, also return 409.
+
+### Stopping and checking a run
+
+```text
+POST /agent/tasks/:taskId/runs/:runId/cancel
+POST /agent/tasks/:taskId/reconcile
+```
+
+- **Cancel:** 200 when the run has ended, and `status` says how. 202 with `status: cancelling` and a `code` when the request is saved but not confirmed. 403 `NOT_YOUR_RUN` for anyone but the person who started the run. It is safe to repeat.
+- **Reconcile:** returns the task as it is saved after asking the caller's runtime. `unresolved` has a `code` and a `message` if something is still not certain. It never starts a run or applies a change.
+- The local runtime also offers `POST /api/v1/agent/runs/:runId/cancel`. The website uses it only if the Worker could not save the request.
+
+States and guarantees are in ADR-017 in [architecture.md](architecture.md).
+
 ## 13.5 Git
 
 ```text

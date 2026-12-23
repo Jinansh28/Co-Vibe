@@ -48,7 +48,10 @@ describe('ToolRegistry', () => {
     });
 
     expect(result).toBe('file content');
-    expect(mockTool.execute).toHaveBeenCalledWith({ path: 'test.txt' });
+    expect(mockTool.execute).toHaveBeenCalledWith(
+      { path: 'test.txt' },
+      { signal: expect.any(AbortSignal) }
+    );
   });
 
   it('should enforce execution timeouts', async () => {
@@ -85,7 +88,10 @@ describe('ToolRegistry', () => {
     });
 
     expect(result).toBe('namespaced content');
-    expect(mockTool.execute).toHaveBeenCalledWith({ path: 'test.txt' });
+    expect(mockTool.execute).toHaveBeenCalledWith(
+      { path: 'test.txt' },
+      { signal: expect.any(AbortSignal) }
+    );
   });
 
   it('converts Zod object schemas into non-empty JSON Schema parameter declarations', () => {
@@ -154,6 +160,7 @@ describe('ToolRegistry', () => {
     expect(mockExecutor).toHaveBeenCalledWith('node', ['script.js', 'safe; echo not-executed'], {
       cwd: '/tmp/ws-test',
       timeoutMs: 60000,
+      signal: expect.any(AbortSignal),
     });
     expect(cmdOutput).toBe('ok [REDACTED_SECRET]');
 
@@ -161,6 +168,7 @@ describe('ToolRegistry', () => {
     expect(mockExecutor).toHaveBeenLastCalledWith('npm', ['test'], {
       cwd: '/tmp/ws-test',
       timeoutMs: 60000,
+      signal: expect.any(AbortSignal),
     });
     expect(testOutput).toBe('ok [REDACTED_SECRET]');
   });

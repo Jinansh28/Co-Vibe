@@ -140,6 +140,14 @@ export class DockerManager {
     }
   }
 
+  /** Removes every sandbox made for this key, including those of an earlier runtime process. */
+  public async removeWorkspaceContainers(workspaceId: string): Promise<void> {
+    const prefix = `covibe-sandbox-${workspaceId}-`;
+    const found = await this.docker.listContainers({ all: true, filters: { name: [prefix] } });
+    for (const { Id, Names } of found)
+      if (Names.some((name) => name.startsWith(`/${prefix}`))) await this.removeContainer(Id);
+  }
+
   public async inspectContainer(containerId: string): Promise<Docker.ContainerInspectInfo> {
     const container = this.docker.getContainer(containerId);
     return await container.inspect();

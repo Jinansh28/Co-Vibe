@@ -63,6 +63,15 @@ export async function performReviewAction(
           (message || 'The original files changed since the proposal.') +
           ' Resolve the original changes or regenerate the proposal before retrying.',
       };
+    if (
+      action === 'accept' &&
+      (result?.status === 'applying' || result?.code === 'CHANGESET_OUTCOME_UNKNOWN')
+    )
+      return {
+        changeSetId: diff.changeSetId,
+        status: 'unconfirmed',
+        message: message || 'The runtime did not confirm whether the change was applied.',
+      };
     if (response.status === 404)
       return {
         changeSetId: diff.changeSetId,
@@ -80,9 +89,11 @@ export async function performReviewAction(
   } catch {
     return {
       changeSetId: diff.changeSetId,
-      status: 'apply_failed',
+      status: action === 'accept' ? 'unconfirmed' : 'apply_failed',
       message:
-        'The connection failed. The application outcome is unconfirmed. Check the runtime before retrying.',
+        action === 'accept'
+          ? 'The connection failed. The application outcome is unconfirmed. Check the runtime before retrying.'
+          : 'The connection failed, so the rejection is not confirmed. Try again.',
     };
   }
 }

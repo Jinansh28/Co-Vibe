@@ -16,6 +16,7 @@ import type { Fixture, Identity } from './fixture.ts';
  */
 export async function startScriptedModel() {
   const requests: string[] = [];
+  let held = Promise.resolve();
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -26,6 +27,7 @@ export async function startScriptedModel() {
     const file = prompt.match(/Edit (\S+)/)![1];
     const results = messages.filter(({ role }) => role === 'tool').map(({ content }) => content);
     requests.push(prompt);
+    await held;
     const call = (name: string, args: object) => ({
       role: 'assistant',
       content: '',
@@ -43,6 +45,12 @@ export async function startScriptedModel() {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
+    /** Keeps every later answer back until the returned function is called. */
+    hold() {
+      let release!: () => void;
+      held = new Promise((resolve) => (release = resolve));
+      return release;
+    },
     async stop() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
@@ -109,6 +117,10 @@ export function createComputer(
 
 export interface Runtime {
   identity: object;
+  /** Address of this computer's local server. */
+  url: string;
+  /** Types into this computer's terminal. */
+  type(text: string): void;
   /** Calls this computer's local server with a grant that some runtime issued. */
   call(grant: string, workspaceId: string, path: string, body?: unknown): Promise<Response>;
   /** Asks the Worker for a pairing challenge. */
@@ -153,6 +165,8 @@ async function startRuntime(fixture: Fixture, base: string, modelUrl: string): P
   const local = `http://127.0.0.1:${port}`;
   const runtime: Runtime = {
     identity,
+    url: local,
+    type: (text) => void child.stdin!.write(`${text}\n`),
     call: (grant, workspaceId, route, body) =>
       fetch(local + route, {
         method: body === undefined ? 'GET' : 'POST',
@@ -180,7 +194,7 @@ async function startRuntime(fixture: Fixture, base: string, modelUrl: string): P
         body: JSON.stringify({ challengeId, workspaceId }),
         signal: AbortSignal.timeout(60_000),
       });
-      child.stdin!.write(`${code}\n`);
+      runtime.type(code);
       const response = await answer;
       const { token } = (await response.json().catch(() => ({}))) as { token?: string };
       return { status: response.status, token };

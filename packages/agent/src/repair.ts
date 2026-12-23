@@ -20,6 +20,7 @@ export interface RepairLoopOptions {
     percentage?: number
   ) => void;
   maxAttempts?: number;
+  signal?: AbortSignal;
 }
 
 export async function runRepairLoop(
@@ -71,12 +72,15 @@ export async function runRepairLoop(
 
     while (loopCount < MAX_LOOPS) {
       loopCount++;
+      options.signal?.throwIfAborted();
 
       const response = await options.provider.generate({
         model: 'default',
         messages,
         tools,
+        signal: options.signal,
       });
+      options.signal?.throwIfAborted();
 
       messages.push(response.message);
 
@@ -103,7 +107,11 @@ export async function runRepairLoop(
             continue;
           }
 
-          const toolResult = await options.toolRegistry.executeTool(call.function.name, args);
+          const toolResult = await options.toolRegistry.executeTool(
+            call.function.name,
+            args,
+            options.signal
+          );
 
           messages.push({
             role: 'tool',
@@ -119,6 +127,7 @@ export async function runRepairLoop(
 
     await options.stateMachine.transition('validating');
     currentFailure = await options.validateTask();
+    options.signal?.throwIfAborted();
 
     if (currentFailure.passed) {
       if (options.onProgress)

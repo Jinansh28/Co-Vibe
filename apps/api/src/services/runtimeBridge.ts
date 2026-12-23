@@ -12,7 +12,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 /** The object reports a timeout itself. This limit applies only if the object does not answer. */
 const OWNER_GRACE_MS = 5_000;
 /** These only read. Everything else may have changed files before the connection was lost. */
-const READ_ONLY_METHODS: readonly RuntimeRpcMethod[] = ['git.status', 'git.diff'];
+const READ_ONLY_METHODS: readonly RuntimeRpcMethod[] = ['git.status', 'git.diff', 'agent.status'];
 const MAY_HAVE_RUN = 'It may still have finished. Check the result before you repeat it.';
 
 /** The request never reached a runtime. */

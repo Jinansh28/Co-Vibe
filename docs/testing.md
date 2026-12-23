@@ -230,7 +230,7 @@ Failure indicates:
 
 ## 6. AI AGENT & STATE MACHINE TESTING
 
-The AI sidebar's component and stream tests verify the existing request and history contracts, attachment retention on failure, task/run identity, approval state, access restrictions, and chronological progress. The opt-in browser test `agent-experience.spec.ts` (`COVIBE_LIVE_AGENT=1`) exercises the actual local runtime, real filesystem tool dispatch, the in-memory history service, and a deterministic local Ollama-compatible response endpoint. Provider inference is controlled; the runtime events, filesystem reads, staged changes and existing review action are real. The test does not require real provider credentials or Docker command execution.
+The AI sidebar's component and stream tests verify the existing request and history contracts, attachment retention on failure, task/run identity, approval state, access restrictions, and chronological progress. The opt-in browser test `durable-review.spec.ts` uses the real Worker for decisions and cancellation. `agent-experience.spec.ts` (`COVIBE_LIVE_AGENT=1`) imitates the Worker's routes and exercises the actual local runtime, real filesystem tool dispatch, the in-memory history service, and a deterministic local Ollama-compatible response endpoint. Provider inference is controlled; the runtime events, filesystem reads, staged changes and existing review action are real. The test does not require real provider credentials or Docker command execution.
 
 The agent test suite verifies state transitions, tool execution safety, context budgeting, and automated repair iterations.
 
@@ -889,6 +889,7 @@ All results are local. **No hosted test ran, and none of this is staging evidenc
 | BUG-029 large documents | `largeDocuments.test.ts`                                | `hosted-large-documents.spec.ts`, SQLite only |
 | BUG-030 failed writes   | `failedWrites`, `persistence` and `runtimeBridge` tests | `hosted-failed-writes.spec.ts`                |
 | Two runtimes            | `independentRuntimes.test.ts`, `runtimeBridge.test.ts`  | `hosted-runtimes.spec.ts`                     |
+| TASK-062 decisions      | `durableRuns.test.ts`, `durableRuntime.test.ts`         | None yet                                      |
 
 Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted files are in `tests/e2e/` and run only through `pnpm staging:test`. Both call the same code in `tests/acceptance/scenarios/`, so a passing rehearsal shows that the test works, not that staging does.
 
@@ -900,7 +901,7 @@ Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted fi
 
 ### Expected failures
 
-**1 of the 130 local acceptance tests is an expected failure. It is not a passed acceptance test.** It checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
+**1 of the 176 local acceptance tests is an expected failure. It is not a passed acceptance test.** It checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
 
 | Open item | Unmet requirement                                  | Tests |
 | --------- | -------------------------------------------------- | ----- |
@@ -988,3 +989,87 @@ Three kinds of test cover the bridge. Only the last one is end to end, and it st
 - **Repeated runs:** the ten engine tests passed in five runs in a row after the test helper was corrected.
 - Every typecheck, lint on all tracked and new files, formatting and the production build passed.
 - **Not run:** hosted tests, live Docker tests and browser tests. The website did not change.
+
+## TASK-062 verification — 2026-12-23
+
+All results are local. **No hosted test ran, and none of this is staging evidence.** Migration 011 was applied to no remote database.
+
+### Kinds of test
+
+| Kind                                 | What is real                                                              | What is fake                                          | Files                                                                                               | Tests    |
+| ------------------------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------- |
+| Unit                                 | The code under test. For `agentRuns` also files and Git                   | Model, tools, Docker, HTTP answers                    | `cancellation.test.ts`, `agentRuns.test.ts`, and the changed tests of the Worker, agent and website | 4 and 17 |
+| Local Worker and Durable Objects     | The Worker in the local Workers engine, HTTP and WebSockets               | Database and model. A script plays the runtime        | `tests/acceptance/local/durableRuns.test.ts`                                                        | 39       |
+| Real runtime processes               | The same, plus runtime processes, pairing, Git and files                  | Database and model                                    | `tests/acceptance/local/durableRuntime.test.ts`                                                     | 7        |
+| Browser, Worker and runtime          | The same, plus the website in Chromium                                    | Sign-in, database, model and the collaboration socket | `tests/e2e/durable-review.spec.ts`                                                                  | 4        |
+| Browser and runtime, Worker imitated | The website in Chromium and a runtime                                     | The Worker's routes, database and model               | `tests/e2e/agent-experience.spec.ts`                                                                | 1        |
+| Local PostgreSQL                     | PostgreSQL 17, the migration runner and the SQL of the conditional writes | Supabase's roles are copied. No Worker takes part     | `pnpm db:rehearse` and a one-time upgrade script                                                    | 2 runs   |
+
+No test connects the Worker to a real database, so none of them is a complete end-to-end test.
+
+### Failures that were caused on purpose
+
+| Required case                                        | Engine | Real runtime      | Browser |
+| ---------------------------------------------------- | ------ | ----------------- | ------- |
+| Cancel before the start, during a run, or as it ends | Yes    | Before and during | During  |
+| Repeated and simultaneous cancellations              | Yes    |                   |         |
+| The request to cancel cannot be saved                | Yes    |                   |         |
+| A tool that does not stop                            | Yes    | Unit              |         |
+| Worker restart during a cancellation                 | Yes    | Yes               |         |
+| Runtime crash during a run                           | Yes    | Yes               |         |
+| Runtime crash while it applies a change              | Yes    | Unit              | Yes     |
+| Approval and rejection at the same moment            | Yes    |                   | Yes     |
+| Repeated approval applies a change once              | Yes    | Yes               |         |
+| No answer, or a lost connection                      | Yes    |                   | Yes     |
+| Files changed, but the result was not saved          | Yes    | Yes               |         |
+| A proposal that could not be saved                   | Yes    |                   |         |
+| Late events after a final state                      | Yes    |                   | Yes     |
+| The browser was closed or reloaded                   | Yes    | Yes               | Yes     |
+| Other people, viewers and workspaces                 | Yes    | Yes               | Yes     |
+
+### Browser tests
+
+`durable-review.spec.ts` covers these steps:
+
+1. A proposal, its approval and the applied result appear only after the Worker has saved them. A second member's rejection then gets 409, and a reload shows the saved state.
+2. A rejection goes through the Worker's route and changes no file. An approval that lost against it is refused.
+3. The runtime process is killed while it applies a change. The page shows "Result not confirmed". After the restart, "Check again" settles it from the files.
+4. Stop shows "Cancelling" until the run has ended. Late events do not change the saved result, a stranger gets 403, and a reload shows "Cancelled".
+
+Requests from the page are passed on to the local Worker and runtime by the test, so **CORS is not covered**. BUG-037 is still open for that reason. The other local browser tests that show the agent panel also passed: `agent-experience`, `workspace-shell`, `editor-experience` and `preview-experience`.
+
+```bash
+COVIBE_LIVE_AGENT=1 pnpm exec playwright test -c tests/e2e/playwright.config.ts durable-review agent-experience --workers=1
+```
+
+It needs the website on `http://localhost:5173`, started with `VITE_API_URL`, `VITE_WS_URL` and `VITE_SUPABASE_URL` set to local or invalid addresses, never to a hosted project.
+
+### Migration 011
+
+- **`pnpm db:rehearse`:** all 11 files applied on plain PostgreSQL and under Supabase-like limits. A second run changed nothing.
+- **Upgrade of existing data:** a throwaway PostgreSQL 17 had 001 to 010 and 95 rows in every old status. Two runners started at once and applied 011 exactly once. All 95 rows and 44 indexes were unchanged, and the ledger had all 11 files with their checksums.
+- **Constraints:** only four were new or changed. Unknown statuses and unknown people were refused, and deleting a person kept the decision.
+- **Permissions:** as `service_role`, the insert of the older Worker still worked. The public roles could neither read changes nor write runs.
+- **Races:** 300 simultaneous approvals and rejections had one winner each, and 100 simultaneous completions and cancellations had one result each.
+- **Failures of the runner:** a file that failed halfway left neither a change nor a ledger entry, and an edited file was refused.
+- This was an isolated local database, not staging. No upgrade was tested with staging's data.
+
+### Results
+
+- **Complete suite with coverage, one run without an unexpected failure:** 1083 tests in 112 files. 1079 met their requirement, 1 is the expected failure for BUG-037, 3 live Docker tests were skipped, and none is marked as todo. Vitest reports this as "1080 passed".
+- **Coverage:** statements and lines 85.92%, branches 82.38%, functions 85.3%. The limit is 80%. `agentRecovery.ts` shows 5.2% because it runs in the Workers engine, where coverage is not collected. The 39 engine tests cover it.
+- **Second run, after changes to tests only:** the 903 tests outside the integration project had no failure. The integration project ran twice with 180 tests, and **neither run was free of failures**: 2 failed in the first and 1 in the second. No test failed in both. Repeated alone, `memberRemoval` and `independentRuntimes` passed three times out of three, and `largeDocuments` failed once in three.
+
+| Unstable test                                    | Cause                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memberRemoval`: long outage, lost connection    | Timing gap in the test. The room's 30-second sweep fell into the outage and also asked the second client to retry, as designed. The test reconnects only the first. The log fits this: the room reported the outage twice, and once in every passing run                                           |
+| `largeDocuments`: wrong version after a restart  | Defect in the test client. `settled()` in `roomClient.ts` counts another member's forwarded handshake as the room's answer, so it can return one step early. The test then took a refused version for the saved one. The log shows the extra step. The room had warned, and no saved data was lost |
+| `largeDocuments`: the local Worker did not start | Windows refused the local Workers engine its earlier port after a restart (error 10013), before any product code ran                                                                                                                                                                               |
+| `independentRuntimes`: approvals of two people   | The local Worker closed a reused HTTP connection while the test sent its pairing request. Probably a race in the test's HTTP client. **Not reproduced, so not proven**                                                                                                                             |
+
+TASK-062 changed neither these tests, nor their client, nor the collaboration code. They still have to be made reliable, because CI can fail on them.
+
+- **Warnings:** Node's `punycode` deprecation, as before. The new panel tests first caused React `act` warnings. The cause was fixed in the test, and none is left. The other error lines in the log belong to simulated failures.
+- **Regressions:** the runtime bridge and connection tests of TASK-061, the 106 persistence and failed-write tests of BUG-030 (including the expected failure), and the 143 script tests of TASK-067 passed.
+- Every typecheck, lint on all tracked and new files without warnings, formatting and the production build passed.
+- **Not run:** live Docker commands in the sandbox, so stopping a command there is not proven. No hosted test exists for TASK-062 yet.

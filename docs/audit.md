@@ -964,7 +964,7 @@ This entry supersedes earlier tables where they differ. Full Task 13 evidence is
 | Workspace ID spelling             | Fixed locally by TASK-063. One UUID in two letter cases opened two documents                                                                     | BUG-028  |
 | Large room documents              | **Open.** Collaborators are now warned. The storage limit itself remains                                                                         | BUG-029  |
 | Worker to runtime RPC             | **Release blocker until verified on staging.** Fixed locally: one Durable Object owns each runtime connection                                    | TASK-061 |
-| Review outcomes and agent control | **Open, release blocker.** Scope now covers replay, base revisions, approval and cancellation                                                    | TASK-062 |
+| Review outcomes and agent control | **Open, release blocker.** Decisions, recovery and cancellation are fixed locally. Approval before sensitive tools is not built                  | TASK-062 |
 | Production dependencies           | **Open, release blocker.** Zero critical and one high (Zod)                                                                                      | Task 13  |
 | Dedicated staging                 | **Missing, release blocker**                                                                                                                     | TASK-059 |
 
@@ -1019,3 +1019,36 @@ Read before any code changed. The failure was reproduced in the real local Worke
 Several runtimes could coexist on paper only, because none of them could be reached from a later request.
 
 **Result:** every defect above is fixed locally. See the [verification](testing.md#task-061-verification--2026-12-23). Staging has not been tested.
+
+### Follow-up — TASK-062 run and changeset audit (2026-12-23)
+
+Read before any code changed. The chosen design is [ADR-017](architecture.md#adr-017--durable-runs-cancellation-and-review-decisions).
+
+**Where each state lived before the fix**
+
+| State                       | Database                             | Runtime memory           | Browser                       |
+| --------------------------- | ------------------------------------ | ------------------------ | ----------------------------- |
+| Task, run and first message | Yes, with IDs from the website       | Run ID only              | Copy in local storage         |
+| Progress, tools and result  | Only what the open page passed on    | No                       | Copy in local storage         |
+| Cancellation                | No                                   | No                       | No                            |
+| Proposal                    | Yes, but not in a form Git can apply | Yes, the only usable one | Shown before it was saved     |
+| Decision                    | Only through the unused Worker route | Yes, for applied changes | Yes, and it was shown as fact |
+
+**Root causes**
+
+| Stage                      | Before the fix                                                                         | Verdict                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Create a task              | Saved first with caller-chosen IDs. A repeated request saves it once                   | Sound since TASK-068                                         |
+| Run                        | One HTTP request between the page and the local runtime                                | **Defect.** Closing the page loses every later event         |
+| End of a run               | With a pending proposal, the run was never ended in the database                       | **Defect.** It stayed `running` for good                     |
+| Lost connection            | The website saved the task as `failed` while the agent could still be working          | **Defect.** A guess was saved as a fact                      |
+| Cancel                     | No button, route, message or signal existed. A `CANCELLED` event was saved as `failed` | **Missing**                                                  |
+| Tool timeout               | The answer was given while the tool kept running                                       | **Defect**                                                   |
+| Runtime restart            | Started runs, applied changes and proposals were forgotten                             | **Defect.** A change could be applied twice                  |
+| Save a proposal            | `base_revision` was always `HEAD`, and the patch was JSON that Git cannot apply        | **Defect.** Nothing could be applied after a runtime restart |
+| Show proposals             | Only the newest proposal of a task was returned                                        | **Defect.** Earlier ones disappeared after a reload          |
+| Accept and reject          | The website sent them straight to the runtime                                          | **Defect.** The database stayed `pending`                    |
+| Accept through the Worker  | No approval was saved before the files changed                                         | **Defect.** A lost answer left no trace                      |
+| Accept and reject together | Nothing ordered them, and a rejected change could still be accepted                    | **Defect**                                                   |
+| Late events                | Only the newest unfinished run could set the status                                    | Sound, except when two results arrived at the same moment    |
+| Other users and workspaces | Every route checks membership, and a request reaches only the caller's runtime         | Sound                                                        |

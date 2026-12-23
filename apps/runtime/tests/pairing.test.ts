@@ -767,7 +767,10 @@ describe('Pairing Server HTTP Endpoints', () => {
       method: 'POST',
       headers: authHeaders({ 'X-Workspace-Id': testWsId }),
     });
-    expect(duplicate.status).toBe(404);
+    // The answer comes from the journal. The files are not touched again.
+    expect(duplicate.status).toBe(200);
+    expect(await duplicate.json()).toMatchObject({ status: 'accepted' });
+    expect(await fs.readFile(path.join(wsRoot, 'src/staged.ts'), 'utf8')).toBe(writtenContent);
 
     const staleId = 'stale-' + changeSetId;
     const stagedFile = path.join(wsRoot, 'src/staged.ts');

@@ -93,7 +93,7 @@ const finishTask = (part: Partial<WriteOperation>): WriteOperation => ({
       saved: async () =>
         part.table === 'agent_runs'
           ? (await fixture.rows('agent_runs', { task_id: taskId })).filter(
-              (row) => row.status !== 'running'
+              (row) => row.completed_at
             ).length
           : (await fixture.rows('agent_tasks', { id: taskId, status: 'completed' })).length,
     };

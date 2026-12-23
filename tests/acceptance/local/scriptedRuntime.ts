@@ -53,6 +53,8 @@ export async function connect(api: string, token?: string) {
       until(`${count} requests to reach the runtime`, () => received.length >= count),
     answer: (requestId: string, result: unknown) =>
       send({ type: 'rpc.response', requestId, ok: true, result }),
+    refuse: (requestId: string, error: object) =>
+      send({ type: 'rpc.response', requestId, ok: false, error }),
     ping: () => send({ type: 'ping', id: 'ping-test', timestamp: Date.now() }),
     close: () => socket.close(),
     /** Ends the connection as a lost network or a killed process does. */

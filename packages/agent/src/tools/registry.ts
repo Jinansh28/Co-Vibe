@@ -7,7 +7,8 @@ export interface ToolDefinition<T extends z.ZodTypeAny = z.ZodTypeAny> {
   description: string;
   schema: T;
   timeoutMs: number;
-  execute: (args: z.infer<T>) => Promise<string>;
+  /** The signal ends when the task is cancelled or the time limit has passed. */
+  execute: (args: z.infer<T>, context?: { signal?: AbortSignal }) => Promise<string>;
 }
 
 interface ZodDefLike {
@@ -129,6 +130,8 @@ export function zodSchemaToJsonSchema(schema: z.ZodTypeAny): Record<string, unkn
 
 export class ToolRegistry {
   private tools: Map<string, ToolDefinition> = new Map();
+  /** Includes tools whose time limit has passed but which have not stopped yet. */
+  private running = new Set<Promise<string>>();
 
   register(tool: ToolDefinition) {
     this.tools.set(tool.name, tool);
@@ -153,7 +156,14 @@ export class ToolRegistry {
     }));
   }
 
-  async executeTool(name: string, args: unknown): Promise<string> {
+  /** Resolves when no tool is running any more. */
+  async settled(): Promise<void> {
+    while (this.running.size) await Promise.all(this.running);
+  }
+
+  /** Throws if the signal has ended, but only after a tool that was running has stopped. */
+  async executeTool(name: string, args: unknown, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
     const cleanName = name.includes(':') ? name.split(':').pop()! : name;
     const tool = this.tools.get(name) || this.tools.get(cleanName);
     if (!tool) {
@@ -165,34 +175,31 @@ export class ToolRegistry {
       return `Error: Tool input validation failed.\n${validationResult.error.message}`;
     }
 
-    return new Promise((resolve) => {
-      let isSettled = false;
+    const limit = new AbortController();
+    const running = (async () => {
+      try {
+        const context = {
+          signal: signal ? AbortSignal.any([signal, limit.signal]) : limit.signal,
+        };
+        return redactSecrets(await tool.execute(validationResult.data, context));
+      } catch (error) {
+        return redactSecrets(`Error: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
+    this.running.add(running);
+    void running.then(() => this.running.delete(running));
 
-      const timer = setTimeout(() => {
-        if (!isSettled) {
-          isSettled = true;
-          resolve(`Error: Tool execution exceeded timeout of ${tool.timeoutMs}ms.`);
-        }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<string>((resolve) => {
+      timer = setTimeout(() => {
+        const message = `Tool execution exceeded timeout of ${tool.timeoutMs}ms.`;
+        limit.abort(new Error(message));
+        resolve(`Error: ${message}`);
       }, tool.timeoutMs);
-
-      tool.execute(validationResult.data).then(
-        (result) => {
-          if (!isSettled) {
-            isSettled = true;
-            clearTimeout(timer);
-            resolve(redactSecrets(result));
-          }
-        },
-        (error) => {
-          if (!isSettled) {
-            isSettled = true;
-            clearTimeout(timer);
-            resolve(
-              redactSecrets(`Error: ${error instanceof Error ? error.message : String(error)}`)
-            );
-          }
-        }
-      );
     });
+    const result = await Promise.race([running, late]);
+    clearTimeout(timer);
+    signal?.throwIfAborted();
+    return result;
   }
 }

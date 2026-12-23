@@ -3,6 +3,8 @@ export interface HistoryWrite {
   body: unknown;
   /** PATCH sets a status. A new run replaces it, so an unsaved one is not worth keeping. */
   method?: 'POST' | 'PATCH';
+  /** Called with true once the server confirmed it, or false if it will never be saved. */
+  onSettled?: (saved: boolean) => void;
 }
 
 /** `retry` means that the server is unavailable or gave no answer, so the result is unknown. */
@@ -36,11 +38,13 @@ export class HistoryWriter {
 
   refuse() {
     this.incomplete = true;
+    const dropped = this.waiting;
     this.waiting = [];
+    for (const write of dropped) write.onSettled?.(false);
   }
 
   add(write: HistoryWrite) {
-    if (this.incomplete) return;
+    if (this.incomplete) return write.onSettled?.(false);
     this.waiting.push(write);
     if (!this.paused) void this.drain(RETRY_DELAYS_MS);
   }
@@ -68,7 +72,10 @@ export class HistoryWriter {
       if (!this.waiting.includes(write)) continue;
       if (result === 'refused') this.refuse();
       else if (result === 'retry') this.paused = true;
-      else this.waiting = this.waiting.filter((item) => item !== write);
+      else {
+        this.waiting = this.waiting.filter((item) => item !== write);
+        write.onSettled?.(true);
+      }
     }
     this.sending = undefined;
   }

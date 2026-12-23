@@ -21,7 +21,7 @@
 
 ```text
 Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-061 (Worker-to-runtime bridge, "Task 19") — built and checked locally, waiting for review. No hosted test has run
+Current Task:       TASK-062 (durable changesets and cancellation, "Task 20") — built and checked locally, waiting for review. Approval before sensitive tools is not built. No hosted test has run
 Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verification)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -44,9 +44,10 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          Redeploy staging from the commit under test and run the hosted tests, each with its own approval. Then TASK-062 durable outcomes, approval and cancellation, and the remaining TASK-059 staged release checks. The Zod remediation can proceed in parallel.
+Next Task:          Redeploy staging from the commit under test and run the hosted tests, each with its own approval. The new Worker needs migration 011 first. Then approval before sensitive tools (part 3 of TASK-062) and the remaining TASK-059 staged release checks. The Zod remediation can proceed in parallel.
 Blocked Tasks:      - Hosted tests: they need their own approval and a staging deployment from the commit under test. Production deployment is refused.
                     - TASK-061 is fixed locally only. It stays a release blocker until `hosted-runtimes.spec.ts` passes on staging.
+                    - TASK-062 is fixed locally except for part 3. No hosted test for it exists yet.
 Known Risks:        - Long-lived 24h DO memory soak (`SOAK_DURATION_MS=86400000`) remains to be executed on staging Worker environment (local 60s soak `60159ms`/`894` cycles/`45849` persistedBytes/`70.88MB` peakHeapDelta and simulated-network CRDT bench `CRDT_NETWORK_DELAY_MS=50 CRDT_JITTER_MS=20` `p95=195.3ms` pass).
                     - Live Playwright E2E browser run (`COL-01`–`COL-03`, `CS-01`, `BUG-021`) and `AUTH-03` live verification require target staging/dev services and user credentials before production release.
 ```
@@ -2689,7 +2690,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 ### TASK-062 — Enforce agent approval and reconcile durable change-set outcomes (Priority P0)
 
-- **Status:** OPEN
+- **Status:** PARTS 1, 2, 4 AND 5 READY FOR REVIEW (2026-12-23), known as "Task 20". Part 3, approval before sensitive tools, is OPEN
 - **Depends on:** TASK-060, TASK-061
 
 - Carry authorized scope and approval to sensitive tool execution. Propagate cancellation through provider, tool, and process boundaries.
@@ -2703,6 +2704,16 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 3. **Approval before sensitive tools.** The tool registry has no approval input. Accept when a sensitive tool cannot start without an approval bound to the actor, workspace, tool and arguments, and a denied, expired or mismatched approval causes no side effect.
 4. **Real cancellation.** A registry timeout settles the response while the tool keeps running. Accept when cancelling or timing out stops the provider request, tool and process, with no later file, process or Git effect.
 5. **Separate computers.** Each browser talks to its own machine's daemon. Task 13 used one shared daemon, so review by two people on two computers still needs a defined contract and a test.
+
+**Local result, 2026-12-23.** [Design](architecture.md#adr-017--durable-runs-cancellation-and-review-decisions), [audit](audit.md#follow-up--task-062-run-and-changeset-audit-2026-12-23), [test results](testing.md#task-062-verification--2026-12-23).
+
+- **Part 1:** decisions go through the Worker, which saves the approval before a file changes. The runtime keeps a journal, so a change is applied at most once per computer, also after a crash.
+- **Part 2:** the actual commit is saved with each proposal. A change that does not fit is reported as a conflict, and no file changes.
+- **Part 4:** a Stop button, a saved cancellation request, and a run that ends only when the model request, tool and command have stopped. The same applies to a tool that passes its time limit.
+- **Part 5:** the first saved decision is shared by all. Another member can apply an accepted change on their own computer. A rejected change cannot be applied.
+- **Main files:** migration 011, `agentRecovery.ts`, `agentHistoryService.ts` and `changesets.ts` in the Worker, `operationJournal.ts` and `agentRuns.ts` in the runtime, the agent package, and the agent panel and review window of the website.
+- **Deployment order:** migration 011, then the Worker, then the website and runtimes.
+- **Not proven:** anything on staging, and stopping a command in a real Docker sandbox. The release decision is still **NO-GO**.
 
 ### TASK-063 — Outage classification, workspace identity and room persistence visibility (Priority P0)
 

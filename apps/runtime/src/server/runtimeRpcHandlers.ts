@@ -1,11 +1,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  AgentRunParamsSchema,
+  AgentStatusParamsSchema,
   ChangeSetAcceptBodySchema,
   GitBranchBodySchema,
   GitCloneBodySchema,
   GitCommitBodySchema,
   SafeRepoUrlSchema,
+  SavedChangeSetSchema,
+  type AgentRunReport,
+  type ChangeSetState,
 } from '@co-vibe/protocol';
 import { GitManager } from '@co-vibe/git';
 import { assertWorkspacePath, redactSecrets } from '@co-vibe/security';
@@ -15,12 +20,18 @@ import { TestRunner } from '../process/TestRunner.js';
 import {
   applyChangeSetInWorkspace,
   applyingWorkspaces,
-  appliedChangeSets,
+  changeSetStateInWorkspace,
   pendingChangeSets,
+  pendingProposals,
   validateWorkspaceId,
   resolveWorkspaceRoot,
 } from './pairingServer.js';
 import { RpcHandlerError, type WorkerClient } from './workerClient.js';
+import { cancelRun, reportRun } from './agentRuns.js';
+import { readRecord } from './operationJournal.js';
+
+/** Proposals in one answer. A WebSocket message to the Worker must stay well below 1 MiB. */
+const MAX_PROPOSALS_LENGTH = 512 * 1024;
 
 export interface RuntimeRpcDependencies {
   dockerManager: DockerManager;
@@ -185,32 +196,25 @@ export function registerRuntimeRpcHandlers(
       );
     }
 
-    const applied = appliedChangeSets.get(changeSetId);
-    if (applied?.workspaceRoot === wsRoot)
-      return { status: 'accepted', filePath: applied.filePath };
-
     const localProposal = pendingChangeSets.get(changeSetId);
     const pending = localProposal?.workspaceRoot === wsRoot ? localProposal : undefined;
-    const remoteCs =
-      params.changeSet && typeof params.changeSet === 'object'
-        ? (params.changeSet as Record<string, any>)
-        : undefined;
+    const remote = SavedChangeSetSchema.safeParse(params.changeSet);
 
     const result = await applyChangeSetInWorkspace(wsRoot, {
       changeSetId,
       acceptedHunks: bodyParsed.data.acceptedHunks,
       expectedBaseRevision: bodyParsed.data.expectedBaseRevision,
       pending,
-      remoteChangeSet: remoteCs
-        ? {
-            id: remoteCs.id,
-            taskId: remoteCs.taskId,
-            baseRevision: remoteCs.baseRevision,
-            patch: remoteCs.patch,
-            changedFiles: Array.isArray(remoteCs.changedFiles) ? remoteCs.changedFiles : undefined,
-          }
-        : undefined,
+      remoteChangeSet: remote.data,
     });
+
+    if (result.status === 'unknown') {
+      throw new RpcHandlerError(
+        'CHANGESET_OUTCOME_UNKNOWN',
+        result.message || 'It is not certain whether this change is in the files.',
+        409
+      );
+    }
 
     if (result.status === 'conflicted') {
       throw new RpcHandlerError('CHANGESET_CONFLICT', result.message || 'Merge conflict', 409);
@@ -234,16 +238,57 @@ export function registerRuntimeRpcHandlers(
     const wsRoot = getSafeWsRoot(req.workspaceId);
     if (applyingWorkspaces.has(wsRoot))
       throw new RpcHandlerError('CHANGESET_BUSY', 'A changeset is currently being applied.', 409);
-    if (appliedChangeSets.get(changeSetId)?.workspaceRoot === wsRoot)
+    const record = readRecord(wsRoot, 'changes', changeSetId);
+    if (record?.state === 'accepted')
       throw new RpcHandlerError(
         'CHANGESET_ALREADY_APPLIED',
         'This change was already applied to the files, so it cannot be rejected.',
+        409
+      );
+    if (record)
+      throw new RpcHandlerError(
+        'CHANGESET_OUTCOME_UNKNOWN',
+        'Applying this change was interrupted, so some files may already have it.',
         409
       );
     if (pendingChangeSets.get(changeSetId)?.workspaceRoot === wsRoot) {
       pendingChangeSets.delete(changeSetId);
     }
     return { status: 'rejected' };
+  });
+
+  client.registerRpcHandler('agent.cancel', async (params, req) => {
+    const parsed = AgentRunParamsSchema.safeParse(params);
+    if (!parsed.success) throw new RpcHandlerError('INVALID_PARAMS', 'runId is required', 400);
+    return cancelRun(getSafeWsRoot(req.workspaceId), parsed.data.runId, deps.dockerManager);
+  });
+
+  client.registerRpcHandler('agent.status', async (params, req) => {
+    const parsed = AgentStatusParamsSchema.safeParse(params);
+    if (!parsed.success) throw new RpcHandlerError('INVALID_PARAMS', 'Invalid status request', 400);
+    const wsRoot = getSafeWsRoot(req.workspaceId);
+    const runs: Record<string, AgentRunReport> = {};
+    let room = MAX_PROPOSALS_LENGTH;
+    for (const { runId, savedChangeSets } of parsed.data.runs) {
+      const report = await reportRun(wsRoot, runId, deps.dockerManager);
+      const proposals = [];
+      for (const proposal of pendingProposals(wsRoot, runId, savedChangeSets)) {
+        const { length } = JSON.stringify(proposal);
+        // It could never be sent. It stays available on this computer.
+        if (length > MAX_PROPOSALS_LENGTH) continue;
+        room -= length;
+        if (room < 0) {
+          report.more = true;
+          break;
+        }
+        proposals.push(proposal);
+      }
+      runs[runId] = proposals.length ? { ...report, proposals } : report;
+    }
+    const changeSets: Record<string, ChangeSetState> = {};
+    for (const { changeSetId, ...saved } of parsed.data.changeSets)
+      changeSets[changeSetId] = await changeSetStateInWorkspace(wsRoot, changeSetId, saved);
+    return { runs, changeSets };
   });
 
   client.registerRpcHandler('test.run', async (_params, req) => {

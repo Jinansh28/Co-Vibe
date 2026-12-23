@@ -5,6 +5,8 @@ import { redactSecrets, validateCommandPolicy } from '@co-vibe/security';
 export interface ShellExecOptions {
   cwd?: string;
   timeoutMs?: number;
+  /** The executor must end the command when this signal ends. */
+  signal?: AbortSignal;
 }
 
 export interface ShellExecResult {
@@ -35,7 +37,8 @@ export function createShellTools(workspaceRootOrOptions?: string | CreateShellTo
   const executeSandboxed = async (
     label: string,
     command: string,
-    args: string[]
+    args: string[],
+    signal?: AbortSignal
   ): Promise<string> => {
     const cmdArray = [command, ...args];
     try {
@@ -53,6 +56,7 @@ export function createShellTools(workspaceRootOrOptions?: string | CreateShellTo
       const result = await executor(command, args, {
         cwd: workspaceRoot,
         timeoutMs: 60000,
+        signal,
       });
       const combined = redactSecrets([result.stdout, result.stderr].filter(Boolean).join('\n'));
       if (result.exitCode !== 0) {
@@ -76,8 +80,8 @@ export function createShellTools(workspaceRootOrOptions?: string | CreateShellTo
       args: z.array(z.string()).optional().describe('Arguments for the command'),
     }),
     timeoutMs: 60000,
-    execute: async ({ command, args }) => {
-      return executeSandboxed('Command', command, args || []);
+    execute: async ({ command, args }, context) => {
+      return executeSandboxed('Command', command, args || [], context?.signal);
     },
   };
 
@@ -96,10 +100,10 @@ export function createShellTools(workspaceRootOrOptions?: string | CreateShellTo
         .describe('Arguments for the test runner (default: ["test"]).'),
     }),
     timeoutMs: 60000,
-    execute: async ({ testBinary, testArgs }) => {
+    execute: async ({ testBinary, testArgs }, context) => {
       const binary = testBinary || 'npm';
       const binaryArgs = testArgs || ['test'];
-      return executeSandboxed('Tests', binary, binaryArgs);
+      return executeSandboxed('Tests', binary, binaryArgs, context?.signal);
     },
   };
 

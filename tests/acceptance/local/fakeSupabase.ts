@@ -39,11 +39,16 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
   agent_tasks: {
     status: (
       'created planning executing validating needs_fix awaiting_review accepted rejected ' +
-      'failed completed'
+      'failed completed cancelled interrupted'
     ).split(' '),
   },
-  change_sets: { status: ['pending', 'accepted', 'rejected', 'stale', 'conflicted'] },
+  change_sets: {
+    status: ['pending', 'applying', 'accepted', 'rejected', 'stale', 'conflicted'],
+  },
 };
+
+/** Columns that name a person by `users.auth_user_id`. Deleting the person empties them. */
+const PERSON: Record<string, string> = { agent_runs: 'started_by', change_sets: 'decided_by' };
 
 /** Two first requests of one person race to create this row. The database refuses the second. */
 const UNIQUE: Record<string, string> = { users: 'auth_user_id' };
@@ -87,6 +92,11 @@ export async function startFakeSupabase() {
   };
 
   function remove(table: string, id: string) {
+    if (table === 'users') {
+      const person = tables.users.find((row) => row.id === id)?.auth_user_id;
+      for (const [child, column] of Object.entries(PERSON))
+        for (const row of tables[child]) if (row[column] === person) row[column] = null;
+    }
     tables[table] = tables[table].filter((row) => row.id !== id);
     for (const [child, links] of Object.entries(PARENTS)) {
       for (const [column, parent] of links) {
@@ -104,6 +114,9 @@ export async function startFakeSupabase() {
       if (row[column] != null && !tables[parent].some((item) => item.id === row[column]))
         return { code: '23503', message: `violates foreign key constraint on ${column}` };
     }
+    const person = row[PERSON[table]];
+    if (person != null && !tables.users.some((user) => user.auth_user_id === person))
+      return { code: '23503', message: `violates foreign key constraint on ${PERSON[table]}` };
     for (const [column, values] of Object.entries(ALLOWED[table] ?? {})) {
       if (row[column] !== undefined && !values.includes(row[column]))
         return { code: '23514', message: `violates check constraint on ${column}` };

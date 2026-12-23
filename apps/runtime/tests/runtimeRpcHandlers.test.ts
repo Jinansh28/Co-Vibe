@@ -19,6 +19,7 @@ const execFileAsync = promisify(execFile);
 describe('registerRuntimeRpcHandlers', { timeout: 30000 }, () => {
   let handlers: Map<string, RpcHandler>;
   let fakeClient: WorkerClient;
+  let tmpBase: string;
   let tmpRoot: string;
 
   const invoke = async (method: string, params: Record<string, unknown> = {}, wsId = 'ws-rpc') => {
@@ -42,7 +43,10 @@ describe('registerRuntimeRpcHandlers', { timeout: 30000 }, () => {
       },
     } as unknown as WorkerClient;
 
-    tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'rt-handlers-'));
+    // The journal is kept beside the workspace, so the workspace gets a parent of its own.
+    tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'rt-handlers-'));
+    tmpRoot = path.join(tmpBase, 'ws-rpc');
+    await fs.mkdir(tmpRoot);
     await execFileAsync('git', ['init'], { cwd: tmpRoot });
     await execFileAsync('git', ['config', 'user.name', 'Test'], { cwd: tmpRoot });
     await execFileAsync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpRoot });
@@ -53,7 +57,7 @@ describe('registerRuntimeRpcHandlers', { timeout: 30000 }, () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(tmpBase, { recursive: true, force: true }).catch(() => {});
   });
 
   it('resolves default workspace root safely and rejects invalid workspace ids', () => {

@@ -977,7 +977,8 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
         <DiffReviewModal
           readOnly={readOnly}
           diffData={activeDiff}
-          runtimeUrl={RUNTIME_URL}
+          // The server saves the decision before it asks this user's runtime to act on it.
+          runtimeUrl={reviewContext?.saved ? undefined : RUNTIME_URL}
           workspaceId={workspaceId}
           onClose={() => setActiveDiff(null)}
           accessToken={session?.access_token}

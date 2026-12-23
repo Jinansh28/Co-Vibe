@@ -61,16 +61,24 @@ describe('SIMULATED: work on the computer that the database fails to save (BUG-0
       expect(proposed.status).toBe(200);
       const accept = () => post(`/api/v1/changesets/${proposal.changeSetId}/accept`);
       const decision = async () => (await only('change_sets', proposal.changeSetId)).status;
+      // Without a saved approval, nothing is applied.
       supabase.fail('change_sets', ['PATCH']);
+      expect(await accept()).toMatchObject({ status: 503, code: 'WRITE_NOT_SAVED' });
+      supabase.recover();
+      expect(fs.readFileSync(file, 'utf8')).toBe('before\n');
+      expect(await decision()).toBe('pending');
+
+      // The approval is saved, and the database fails before its result is.
+      supabase.interrupt('change_sets', 'PATCH', () => supabase.fail('change_sets', ['PATCH']));
       expect(await accept()).toMatchObject({
-        status: 503,
+        status: 'applying',
         success: false,
         applied: true,
         code: 'DECISION_NOT_SAVED',
       });
       supabase.recover();
       expect(fs.readFileSync(file, 'utf8')).toBe(proposal.modifiedContent);
-      expect(await decision()).toBe('pending');
+      expect(await decision()).toBe('applying');
 
       // The person keeps working before they accept again. Applying it twice would undo that.
       fs.writeFileSync(file, 'later work\n');
