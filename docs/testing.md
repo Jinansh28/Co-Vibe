@@ -1219,3 +1219,23 @@ $env:SANDBOX_DOCKER_IMAGE = "an image on this computer"
 pnpm exec vitest run --project runtime operationSandbox untrustedGitSandbox processManager dockerManager
 pnpm db:rehearse
 ```
+
+## Combined regression — 2026-12-24
+
+Run on commit `1475e32` of `integration/bug039-bug040`, on Windows, with one test worker and one suite at a time. All results are local. None is staging evidence.
+
+| Tests                                                             | Kind                                            | Result                       |
+| ----------------------------------------------------------------- | ----------------------------------------------- | ---------------------------- |
+| `security`, `protocol`, `git`, 12 files                           | Unit tests and tests with real local Git        | 152 passed                   |
+| `runtime`, `agent`, 21 files                                      | Unit tests, partly with real files and sockets  | 208 passed, 12 skipped       |
+| `api`, `shared`, `context`, `scripts`, 30 files                   | Unit tests, partly with simulated services      | 376 passed                   |
+| `web`, 43 files                                                   | Unit tests, with a simulated browser and server | 347 passed                   |
+| Complete `integration` project, 19 files                          | Real Worker in the local engine, fake database  | 249 passed                   |
+| Seven local browser test files                                    | Chromium. Two use a real runtime                | 13 passed                    |
+| `untrustedRepository`, repeated                                   | Real local Git                                  | 10 of 10 runs, 41 tests each |
+| `workerClientReconnect` and `operationGate`, repeated             | Fake and real local sockets, fake Docker        | 10 of 10 runs, 66 tests each |
+| `runtimeReconnect`, `operations` and `approvedCommands`, repeated | Real local Worker                               | 5 of 5 runs, 36 tests each   |
+
+**The 12 skipped tests** are 11 that need Docker, which was stopped during this run, and one about links that this Windows account cannot create. Earlier the same night, the complete `runtime` project ran with real Docker: 158 passed, 1 failed and 1 was skipped. The failure is `TEST-RUN-001`, which needs Node in the image, and the image on the computer had none. The code that makes the sandbox did not change afterwards.
+
+**Not run:** hosted tests, `terminal-experience.spec.ts`, the product's default sandbox image, Linux, macOS and other Node versions.
