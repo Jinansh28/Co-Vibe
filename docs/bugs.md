@@ -343,6 +343,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **OPEN**  | 2026-12-23 | TASK-066                                                              |
 | **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **OPEN**  | 2026-12-23 | TASK-067                                                              |
 | **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **OPEN**  | 2026-12-23 | TASK-067                                                              |
+| **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **OPEN**  | 2026-12-23 | Found in the test reliability work                                    |
 
 ---
 
@@ -1257,3 +1258,17 @@ The site sends neither `X-Frame-Options` nor a `frame-ancestors` policy. Another
 **Component:** `webSocketClose` in `apps/api/src/durable-objects/WorkspaceRoom.ts`.
 
 The room answers a close message only while the connection still counts as open, which is no longer true at that moment. On the local engine, Node's client waited 10 seconds for the answer. Newer Cloudflare compatibility dates may answer automatically. Check this on staging before changing anything.
+
+## BUG-040 — A runtime stops reconnecting after one failed attempt
+
+**Status:** Open. Found on 2026-12-23 while the local acceptance tests were made reliable.
+
+**Severity:** S1 (High). The runtime stays offline until a person acts, after any outage that is longer than the first retry delay of one second.
+
+**Component:** `WorkerClient` in `apps/runtime/src/server/workerClient.ts`.
+
+The client plans its next attempt only when the socket reports `close`, and `onerror` relies on that. In Node 22.13.0, a connection that was never opened reports `error` and no `close`. The client then stays in `connecting` or `reconnecting` with no timer. The unit tests use a fake socket, so they do not show this.
+
+**Evidence, local only.** With a refused port, a dropped connection and an HTTP 503, Node's `WebSocket` reported `error` alone within 4 seconds each. The real `WorkerClient` made no further attempt in 10 seconds with a retry delay of 0.1 seconds. In `runtimeBridge.test.ts`, 'works again by itself after the Worker restarts' fails whenever the restart takes two seconds longer, also with the earlier test helpers. Other Node versions were not checked.
+
+**Proposed fix.** Treat `error` before `open` as a disconnection, once for each socket, with a test that uses Node's real `WebSocket` and an address that refuses connections.

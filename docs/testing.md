@@ -901,7 +901,7 @@ Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted fi
 
 ### Expected failures
 
-**1 of the 176 local acceptance tests is an expected failure. It is not a passed acceptance test.** It checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
+**1 of the 180 local acceptance tests is an expected failure. It is not a passed acceptance test.** It checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
 
 | Open item | Unmet requirement                                  | Tests |
 | --------- | -------------------------------------------------- | ----- |
@@ -1067,9 +1067,26 @@ It needs the website on `http://localhost:5173`, started with `VITE_API_URL`, `V
 | `largeDocuments`: the local Worker did not start | Windows refused the local Workers engine its earlier port after a restart (error 10013), before any product code ran                                                                                                                                                                               |
 | `independentRuntimes`: approvals of two people   | The local Worker closed a reused HTTP connection while the test sent its pairing request. Probably a race in the test's HTTP client. **Not reproduced, so not proven**                                                                                                                             |
 
-TASK-062 changed neither these tests, nor their client, nor the collaboration code. They still have to be made reliable, because CI can fail on them.
+TASK-062 changed neither these tests, nor their client, nor the collaboration code. They were made reliable afterwards. Two of the causes in this table turned out to be different or are now proven: see [the reliability work](#reliability-of-the-local-acceptance-tests--2026-12-23).
 
 - **Warnings:** Node's `punycode` deprecation, as before. The new panel tests first caused React `act` warnings. The cause was fixed in the test, and none is left. The other error lines in the log belong to simulated failures.
 - **Regressions:** the runtime bridge and connection tests of TASK-061, the 106 persistence and failed-write tests of BUG-030 (including the expected failure), and the 143 script tests of TASK-067 passed.
 - Every typecheck, lint on all tracked and new files without warnings, formatting and the production build passed.
 - **Not run:** live Docker commands in the sandbox, so stopping a command there is not proven. No hosted test exists for TASK-062 yet.
+
+## Reliability of the local acceptance tests — 2026-12-23
+
+Only test code changed, and no expectation did. All results are local, and none is staging evidence.
+
+| Test                            | Proven cause                                                                                                                                                                                                                                                                                                                                                                            | Fix                                                                                            |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `largeDocuments`, wrong version | `settled()` took a forwarded reply of another member for the room's answer. `openRoom()` had the same fault and could return without the document                                                                                                                                                                                                                                       | Each request names a position that only its own answer starts at                               |
+| `memberRemoval`, long outage    | **Not the 30-second sweep.** A sweep whose checks all failed closed nobody. `openRoom()` returned before the room had handled that client's own handshake reply. The outage then refused the reply and closed the client with 1013                                                                                                                                                      | `openRoom()` asks after its reply, so the answer covers both. The test did not change          |
+| `largeDocuments`, error 10013   | Another program listened on the port that the engine had released during the restart                                                                                                                                                                                                                                                                                                    | The test process holds the public address all the time and passes connections on to the engine |
+| `independentRuntimes`, pairing  | The first pairing request reused a connection that had been idle since the join. `git clone` had blocked the process, so `fetch` noticed neither its own 4-second limit nor in time that the engine closes after 5. The byte count of the recorded failure, 2491, matches this request exactly. A separate probe gave the same error for 16 of 240 requests, and for none without reuse | Each fixture request to the local Worker has its own connection. Nothing is sent twice         |
+
+- **New tests:** `roomClient.test.ts` (3) and `localWorker.test.ts` (1). All four failed with the earlier helpers. There is no automatic test for the reused connection, because it depends on a gap of a few milliseconds.
+- **Repeats:** each of the 11 local acceptance files passed ten times. One run each of `durableRuntime` and `runtimeBridge` failed because the computer slept for ten minutes during it. Both were repeated and passed.
+- **Complete `integration` project, two workers:** 184 tests in 14 files. 183 met their requirement and 1 is the expected failure for BUG-037.
+- **Can still fail:** `runtimeBridge`, 'works again by itself after the Worker restarts', if the engine needs more than about a second to listen again. That is a product defect, [BUG-040](bugs.md#bug-040--a-runtime-stops-reconnecting-after-one-failed-attempt), and the test is right to report it.
+- **Not run:** the hosted tests, which use the same `roomClient.ts`.

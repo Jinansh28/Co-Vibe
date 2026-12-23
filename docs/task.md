@@ -2768,6 +2768,13 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Not proven:** anything on staging. BUG-026 stays open and the release decision is still **NO-GO**.
 - **Next, each with its own approval:** the load-test design, the BUG-030 fix, a redeployment from the commit under test, and the hosted tests.
 
+### Reliability of the local acceptance tests — 2026-12-23
+
+- **Status:** READY FOR REVIEW. Test code only. Removes the four causes of intermittent failures that TASK-062 recorded.
+- **Files:** `roomClient.ts` and `local/localWorker.ts` in `tests/acceptance/`, with the new tests `local/roomClient.test.ts` and `local/localWorker.test.ts`.
+- **Validation:** [causes, fixes and results](testing.md#reliability-of-the-local-acceptance-tests--2026-12-23).
+- **Found, not fixed:** BUG-040. A runtime stops reconnecting after one failed attempt. BUG-026 stays open and the release decision is still **NO-GO**.
+
 ### TASK-068 — Persistence integrity for agent history, decisions and branch names (Priority P0)
 
 - **Status:** READY FOR REVIEW (2026-12-23). Known as "Task 18". Fixes BUG-030 locally. No migration, deployment or hosted test.
