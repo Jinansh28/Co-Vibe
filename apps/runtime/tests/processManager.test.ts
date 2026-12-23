@@ -486,7 +486,9 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     let error: any = null;
 
     try {
-      await processManager.execCommand(containerId, ['sleep', '300'], {
+      // A child and a grandchild, as `npm test` has them.
+      const tree = '(sleep 300; true) & sh -c "sleep 301; true"; true';
+      await processManager.execCommand(containerId, ['sh', '-c', tree], {
         timeoutMs: 1000,
       });
     } catch (err) {
@@ -499,12 +501,13 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     expect(duration).toBeGreaterThanOrEqual(950);
     expect(duration).toBeLessThan(1500);
 
-    // Verify process tree inside container is completely terminated (no orphan sleep 300 processes)
-    const checkOrphans = await dockerManager.execCommand(containerId, [
+    // The default image has no `ps`, so the processes are read from the kernel.
+    const { stdout: left } = await dockerManager.execCommand(containerId, [
       '/bin/sh',
       '-c',
-      'ps aux | grep "[s]leep 300" || true',
+      "cat /proc/[0-9]*/cmdline | tr '\\0' ' '",
     ]);
-    expect(checkOrphans.stdout.trim()).toBe('');
+    expect(left).toContain('sleep infinity');
+    expect(left).not.toMatch(/sleep 30[01]/);
   });
 });

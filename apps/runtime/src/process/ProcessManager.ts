@@ -70,6 +70,9 @@ interface InternalProcessRecord extends ManagedProcess {
   stderrBuffer: StreamBuffer;
 }
 
+/** A Docker that does not answer must not keep the caller waiting. */
+const KILL_WAIT_MS = 5_000;
+
 export class ProcessManager implements IProcessManager {
   private docker: Docker;
   private dockerManager?: DockerManager;
@@ -406,36 +409,45 @@ export class ProcessManager implements IProcessManager {
     const pidFile = `/tmp/covibe-${processId}.pid`;
     const sigNum = signal === 'SIGKILL' || signal === '9' ? '9' : signal.replace(/^SIG/, '');
 
-    // Process tree killer script:
-    // 1. Reads recorded PID from pidFile
-    // 2. Kills process tree using pkill -P if available
-    // 3. Walks /proc/<pid>/status to kill any child processes (orphans)
-    // 4. Kills parent PID with requested signal (default SIGKILL / 9)
-    // 5. Removes pidFile
+    // Each process is stopped before its children are listed, so it can start no other one. Only
+    // /proc is used, because the default image has neither `ps` nor `pkill`.
     const script = `
+      tree() {
+        kill -STOP "$1" 2>/dev/null
+        echo "$1"
+        for child in $(grep -l "^PPid:[[:space:]]*$1$" /proc/[0-9]*/status 2>/dev/null | cut -d/ -f3); do
+          tree "$child"
+        done
+      }
       PID=$(cat "${pidFile}" 2>/dev/null)
       if [ -n "$PID" ]; then
-        if command -v pkill >/dev/null 2>&1; then
-          pkill -${sigNum} -P "$PID" 2>/dev/null || true
-        fi
-        for cpid in $(grep -l "PPID.*$PID" /proc/[0-9]*/status 2>/dev/null | cut -d/ -f3); do
-          kill -${sigNum} "$cpid" 2>/dev/null || true
-        done
-        kill -${sigNum} "$PID" 2>/dev/null || true
-        rm -f "${pidFile}" 2>/dev/null || true
+        ALL=$(tree "$PID")
+        kill -${sigNum} $ALL 2>/dev/null
+        kill -CONT $ALL 2>/dev/null
+        rm -f "${pidFile}" 2>/dev/null
       fi
     `;
 
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const container = this.docker.getContainer(containerId);
       const killExec = await container.exec({
         Cmd: ['/bin/sh', '-c', script],
-        AttachStdout: false,
-        AttachStderr: false,
+        AttachStdout: true,
+        AttachStderr: true,
       });
-      await killExec.start({ hijack: false, stdin: false });
+      const stream = await killExec.start({ hijack: true, stdin: false });
+      // The caller says that the command has stopped, so this waits until the signals were sent.
+      await new Promise<void>((resolve) => {
+        if (!stream) return resolve();
+        timer = setTimeout(resolve, KILL_WAIT_MS);
+        for (const event of ['end', 'close', 'error']) stream.once(event, () => resolve());
+        stream.resume();
+      });
     } catch (_e) {
       // Best-effort cleanup inside container
+    } finally {
+      clearTimeout(timer);
     }
   }
 

@@ -345,6 +345,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **OPEN**                            | 2026-12-23 | TASK-067                                                              |
 | **BUG-039** | Code in the sandbox can run a program on the host through Git settings, hooks and filters                                                   | S0       | Runtime / Git                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-062, before part 3                                               |
 | **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | Found in the test reliability work                                    |
+| **BUG-041** | A stopped or timed-out command leaves its child processes running in the sandbox                                                            | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the live tests of TASK-062                                   |
 
 ---
 
@@ -1343,3 +1344,25 @@ The client then stayed in `connecting` or `reconnecting` without a timer. The ea
 **Regression tests.** `workerClientReconnect.test.ts` (29) and `tests/acceptance/local/runtimeReconnect.test.ts` (2). See [the results](testing.md#bug-040-verification--2026-12-23).
 
 **Limits.** Only Node 22.13.0 on Windows was tested. The retry delays have no random part, so all runtimes try again at about the same time after a Worker outage. A connection that is lost without any event is still noticed only after three unanswered heartbeats, about one minute.
+
+## BUG-041 — A stopped command leaves its child processes running
+
+**Status:** Fixed locally, staging pending. The fix was verified in a real Docker container on Windows. It is not deployed.
+
+**Severity:** S2 (Medium). After a time limit or a manual stop, the runtime said that a command had ended while processes that it had started, such as the test runner behind `npm test`, continued in the project's sandbox. They used its limited memory and process slots, and could still change project files. The sandbox limits held. Commands of the agent are not affected, because each one has its own sandbox, which is removed.
+
+**Component:** `ProcessManager` in `apps/runtime/src/process/ProcessManager.ts`.
+
+**Root cause.** Three faults in the script that stops a command:
+
+- It searched `/proc` for `PPID`, but Linux writes `PPid`, so it never found a child.
+- The other way, `pkill`, does not exist in the default image `node:22-bookworm-slim`. Where it exists, it reached the children only, not their children.
+- The runtime did not wait for the script, so it reported the end before the signals were sent.
+
+**Why no test showed it.** The live test looked for leftovers with `ps`, which the default image does not have either, and it used a command without children. An empty answer counted as a success.
+
+**Fix.** The script stops each process before it lists its children, follows the whole tree through `/proc`, and then signals all of them. The runtime waits for it, for at most 5 seconds.
+
+**Regression test.** `TEST-RUN-002` now starts a child and a grandchild, reads `/proc`, and first checks that this shows the processes that must be there. It failed 4 of 4 times with the old code and passed 4 of 4 times with the new one.
+
+**Limits.** A process that detached from its parent before the stop is not found. It ends with the sandbox. The live test ran in an Alpine image, because the default image was not on the test computer.
