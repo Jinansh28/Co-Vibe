@@ -901,7 +901,7 @@ Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted fi
 
 ### Expected failures
 
-**1 of the 176 local acceptance tests is an expected failure. It is not a passed acceptance test.** It checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
+**1 of the 182 local acceptance tests is an expected failure. It is not a passed acceptance test.** It checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
 
 | Open item | Unmet requirement                                  | Tests |
 | --------- | -------------------------------------------------- | ----- |
@@ -1067,7 +1067,7 @@ It needs the website on `http://localhost:5173`, started with `VITE_API_URL`, `V
 | `largeDocuments`: the local Worker did not start | Windows refused the local Workers engine its earlier port after a restart (error 10013), before any product code ran                                                                                                                                                                               |
 | `independentRuntimes`: approvals of two people   | The local Worker closed a reused HTTP connection while the test sent its pairing request. Probably a race in the test's HTTP client. **Not reproduced, so not proven**                                                                                                                             |
 
-TASK-062 changed neither these tests, nor their client, nor the collaboration code. They still have to be made reliable, because CI can fail on them.
+TASK-062 changed neither these tests, nor their client, nor the collaboration code. They were made reliable afterwards. Two of the causes in this table turned out to be different or are now proven: see [the reliability work](#reliability-of-the-local-acceptance-tests--2026-12-23).
 
 - **Warnings:** Node's `punycode` deprecation, as before. The new panel tests first caused React `act` warnings. The cause was fixed in the test, and none is left. The other error lines in the log belong to simulated failures.
 - **Regressions:** the runtime bridge and connection tests of TASK-061, the 106 persistence and failed-write tests of BUG-030 (including the expected failure), and the 143 script tests of TASK-067 passed.
@@ -1098,3 +1098,56 @@ $env:SANDBOX_DOCKER_IMAGE = 'postgres:17-alpine'; pnpm exec vitest run --project
 - **One Task 19 test failed first.** `runtimeBridge` held a commit open with a project hook, and hooks no longer run. It now uses a locked branch, with the same expectations, and its file passed twice in a row.
 - Type checks, lint, formatting and the production build passed. Coverage was not measured again.
 - **Not run:** browser tests, the product's own sandbox image, Linux and macOS, and a clone of a private repository. One clone of a small public GitHub repository worked.
+
+## Reliability of the local acceptance tests — 2026-12-23
+
+Only test code changed, and no expectation did. All results are local, and none is staging evidence.
+
+| Test                            | Proven cause                                                                                                                                                                                                                                                                                                                                                                            | Fix                                                                                            |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `largeDocuments`, wrong version | `settled()` took a forwarded reply of another member for the room's answer. `openRoom()` had the same fault and could return without the document                                                                                                                                                                                                                                       | Each request names a position that only its own answer starts at                               |
+| `memberRemoval`, long outage    | **Not the 30-second sweep.** A sweep whose checks all failed closed nobody. `openRoom()` returned before the room had handled that client's own handshake reply. The outage then refused the reply and closed the client with 1013                                                                                                                                                      | `openRoom()` asks after its reply, so the answer covers both. The test did not change          |
+| `largeDocuments`, error 10013   | Another program listened on the port that the engine had released during the restart                                                                                                                                                                                                                                                                                                    | The test process holds the public address all the time and passes connections on to the engine |
+| `independentRuntimes`, pairing  | The first pairing request reused a connection that had been idle since the join. `git clone` had blocked the process, so `fetch` noticed neither its own 4-second limit nor in time that the engine closes after 5. The byte count of the recorded failure, 2491, matches this request exactly. A separate probe gave the same error for 16 of 240 requests, and for none without reuse | Each fixture request to the local Worker has its own connection. Nothing is sent twice         |
+
+- **New tests:** `roomClient.test.ts` (3) and `localWorker.test.ts` (1). All four failed with the earlier helpers. There is no automatic test for the reused connection, because it depends on a gap of a few milliseconds.
+- **Repeats:** each of the 11 local acceptance files passed ten times. One run each of `durableRuntime` and `runtimeBridge` failed because the computer slept for ten minutes during it. Both were repeated and passed.
+- **Complete `integration` project, two workers:** 184 tests in 14 files. 183 met their requirement and 1 is the expected failure for BUG-037.
+- **Could still fail then:** `runtimeBridge`, 'works again by itself after the Worker restarts', if the engine needed more than about a second to listen again. That was a product defect, [BUG-040](bugs.md#bug-040--a-runtime-stops-reconnecting-after-one-failed-attempt), fixed [below](#bug-040-verification--2026-12-23).
+- **Not run:** the hosted tests, which use the same `roomClient.ts`.
+
+## BUG-040 verification — 2026-12-23
+
+All results are local, on Windows with Node 22.13.0. None is staging evidence.
+
+| Tests                                                                        | Before the fix | After the fix               |
+| ---------------------------------------------------------------------------- | -------------- | --------------------------- |
+| `workerClientReconnect.test.ts`, a fake socket and fake timers (21)          | 18 failed      | Passed, 22 runs of the file |
+| `workerClientReconnect.test.ts`, Node's own WebSocket and a local server (8) | 6 failed       | Passed, 22 runs of the file |
+| `runtimeReconnect.test.ts`, the real Worker in the local engine (2)          | Both failed    | Passed, 20 runs             |
+
+- **Real Worker outage:** both runtime processes connect again by themselves after the Worker was away for at least 5 seconds. A commit that was running when it stopped exists exactly once afterwards.
+- **Refused pairing:** the client keeps trying while the database is unavailable, and stops after the member was removed.
+- **Unit projects:** 925 passed and 3 skipped, in 99 files. The 3 need a running Docker and test sandbox commands, not the connection.
+- **Complete `integration` project, one worker:** 186 tests in 15 files. 185 met their requirement and 1 is the expected failure for BUG-037.
+- **One failed run before that:** 'sends Git and approvals only to the runtime of the person who asked' reached its limit of 90 seconds, on a computer with little free memory. Alone, it took 26 to 49 seconds with the earlier client and 24 to 51 with the fixed one, three runs each. Its limit was not changed, so it can fail again on a slow computer.
+- Every typecheck, lint of the whole repository, formatting of the changed files and the production build passed.
+- **Not run:** browser tests, hosted tests, live Docker, Linux, macOS and other Node versions. At that time, nothing was tested together with the Git fix for BUG-039, which was on another branch.
+
+## Combined verification of BUG-039 and BUG-040 — 2026-12-24
+
+The branch `integration/bug039-bug040` merges `staging-infrastructure` (`2c3f952`) and `claude/vibrant-poincare-487556` (`cafeed0`). All results are local, on Windows, with one test worker and one suite at a time. None is staging evidence.
+
+| Tests                                                                            | Kind                                           | Result                       |
+| -------------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------- |
+| Unit projects `runtime`, `agent`, `git` and `security`, 26 files                 | Unit tests and tests with real local Git       | 242 passed, 6 skipped        |
+| Unit projects `api`, `web`, `scripts`, `context`, `protocol`, `shared`, 75 files | Unit tests, partly with simulated services     | 730 passed                   |
+| Complete `integration` project, 15 files                                         | Real Worker in the local engine, fake database | 186 passed, 0 failed         |
+| `workerClientReconnect.test.ts`, repeated                                        | Fake socket and Node's own WebSocket           | 10 of 10 runs, 29 tests each |
+| `runtimeReconnect.test.ts`, repeated                                             | Real local Worker                              | 10 of 10 runs, 2 tests each  |
+| Git project, `untrustedRepository.test.ts`, repeated                             | Real local Git                                 | 10 of 10 runs, 41 tests each |
+
+- One of the 186 integration tests is the expected failure for BUG-037, so it shows that the defect still exists.
+- **Not verified:** the 6 skipped tests need Docker, which was not running. They are the live container tests in `processManager.test.ts` (2), `dockerManager.test.ts` (1) and `untrustedGitSandbox.test.ts` (3). The last three are the only proof with a real sandbox that it cannot change `.git`.
+- Every typecheck, lint, formatting and the production build passed.
+- **Not run:** browser tests, hosted tests, Linux, macOS and other Node versions.

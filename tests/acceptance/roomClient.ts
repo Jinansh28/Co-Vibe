@@ -77,6 +77,13 @@ export interface RoomClient {
   close(): void;
 }
 
+/** An awaited answer of the room, and the position that identifies it. */
+interface Answer {
+  author: number | undefined;
+  start: number;
+  received: boolean;
+}
+
 /** Speaks the room protocol like the web editor: it syncs, sends every edit and never retries. */
 export async function openRoom(
   fixture: Fixture,
@@ -92,8 +99,9 @@ export async function openRoom(
   const saves: boolean[] = [];
   let receivedBytes = 0;
   let closed: { code: number; at: number } | undefined;
-  let answers = 0;
   let failed = false;
+  let joined: Answer | undefined;
+  const awaited: Answer[] = [];
 
   const send = (write: (encoder: any) => void) => {
     if (socket.readyState !== WebSocket.OPEN) return;
@@ -107,8 +115,25 @@ export async function openRoom(
   };
   doc.on('update', onUpdate);
 
-  const ask = () => send((encoder) => sync.writeSyncStep1(encoder, doc));
-  socket.addEventListener('open', ask);
+  /**
+   * Asks for everything that `doc` lacks. The room also passes on the replies of other members,
+   * which have the same type as its answer. To tell them apart, the request names a position just
+   * before the end of a text in `known`, a state that the room has reached. Only the answer to
+   * this request starts there. An empty room has no such text, and nothing to wait for either.
+   */
+  const ask = (known: Map<number, number>) => {
+    const vector: Map<number, number> = Y.decodeStateVector(Y.encodeStateVector(doc));
+    const author = known.has(doc.clientID) ? doc.clientID : [...known.keys()][0];
+    const start = Math.min(vector.get(author) ?? 0, (known.get(author) ?? 0) - 1);
+    if (known.size) vector.set(author, start);
+    const answer: Answer = { author, start, received: false };
+    awaited.push(answer);
+    send((encoder) => {
+      encoding.writeVarUint(encoder, sync.messageYjsSyncStep1);
+      encoding.writeVarUint8Array(encoder, Y.encodeStateVector(vector));
+    });
+    return answer;
+  };
   socket.addEventListener('error', () => (failed = true));
   socket.addEventListener('close', (event) => {
     closed ??= { code: event.code, at: Date.now() };
@@ -125,15 +150,26 @@ export async function openRoom(
     frames.push(Buffer.from(frame));
     const reply = encoding.createEncoder();
     encoding.writeVarUint(reply, MESSAGE_SYNC);
+    const content = decoding.clone(decoder);
     const kind = sync.readSyncMessage(decoder, reply, doc, socket);
     if (encoding.length(reply) > 1 && socket.readyState === WebSocket.OPEN)
       socket.send(encoding.toUint8Array(reply));
-    if (kind === sync.messageYjsSyncStep2) answers++;
+    decoding.readVarUint(content);
+    const payload = decoding.readVarUint8Array(content);
+    // The room greets with its state. Asking after the reply to that greeting means that the room
+    // has handled the reply too when it answers.
+    if (kind === sync.messageYjsSyncStep1) joined ??= ask(Y.decodeStateVector(payload));
+    if (kind !== sync.messageYjsSyncStep2) return;
+    const { from } = Y.parseUpdateMeta(payload);
+    const index = awaited.findIndex(
+      ({ author, start }) => author === undefined || from.get(author) === start
+    );
+    if (index >= 0) awaited.splice(index, 1)[0].received = true;
   });
 
   await until('the room to send its document', () => {
-    if (failed || (closed && !answers)) throw new Error('The room refused the connection');
-    return answers;
+    if (failed || (closed && !joined?.received)) throw new Error('The room refused the connection');
+    return joined?.received;
   });
   const content = () => doc.getText(FILE).toString() as string;
   return {
@@ -157,9 +193,8 @@ export async function openRoom(
     },
     async settled() {
       // The room handles one batch at a time and answers only after it saved that batch.
-      const before = answers;
-      ask();
-      await until('the room to answer', () => closed || answers > before, 60_000);
+      const answer = ask(Y.decodeStateVector(Y.encodeStateVector(doc)));
+      await until('the room to answer', () => closed || answer.received, 60_000);
     },
     received: (text) => frames.some((frame) => frame.includes(text)),
     reconnect: () => openRoom(fixture, actor, workspaceId, doc),

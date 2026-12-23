@@ -2770,6 +2770,22 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Not proven:** anything on staging. BUG-026 stays open and the release decision is still **NO-GO**.
 - **Next, each with its own approval:** the load-test design, the BUG-030 fix, a redeployment from the commit under test, and the hosted tests.
 
+### Reliability of the local acceptance tests — 2026-12-23
+
+- **Status:** READY FOR REVIEW. Test code only. Removes the four causes of intermittent failures that TASK-062 recorded.
+- **Files:** `roomClient.ts` and `local/localWorker.ts` in `tests/acceptance/`, with the new tests `local/roomClient.test.ts` and `local/localWorker.test.ts`.
+- **Validation:** [causes, fixes and results](testing.md#reliability-of-the-local-acceptance-tests--2026-12-23).
+- **Found:** BUG-040. A runtime stops reconnecting after one failed attempt. Fixed separately, see below. BUG-026 stays open and the release decision is still **NO-GO**.
+
+### BUG-040 — Runtime reconnection — 2026-12-23
+
+- **Status:** READY FOR REVIEW. Fixed and verified locally. No deployment, hosted test or migration.
+- **Cause, fix and limits:** [BUG-040](bugs.md#bug-040--a-runtime-stops-reconnecting-after-one-failed-attempt).
+- **Files:** `workerClient.ts`, `runtimePairing.ts` and `index.ts` in `apps/runtime/src/`. New tests `apps/runtime/tests/workerClientReconnect.test.ts` and `tests/acceptance/local/runtimeReconnect.test.ts`. `localWorker.ts` can now stay down for a given time.
+- **Validation:** [results](testing.md#bug-040-verification--2026-12-23).
+- **Still needed:** a check against a deployed Worker. The release decision is still **NO-GO**.
+- **Integration:** `integration/bug039-bug040` merges this fix with the one for BUG-039. [Combined results](testing.md#combined-verification-of-bug-039-and-bug-040--2026-12-24).
+
 ### TASK-068 — Persistence integrity for agent history, decisions and branch names (Priority P0)
 
 - **Status:** READY FOR REVIEW (2026-12-23). Known as "Task 18". Fixes BUG-030 locally. No migration, deployment or hosted test.

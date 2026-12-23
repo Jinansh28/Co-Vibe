@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import net, { type AddressInfo, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { rootDir } from '../../../scripts/lib/guard.ts';
@@ -36,11 +37,59 @@ const localTarget = (supabase: string, api: string, dir: string): AcceptanceTarg
   projectRef: 'localfixturelocalfix',
   supabase,
   api,
+  // Each request has its own connection. The engine closes an idle one after five seconds. While
+  // Git blocks this process, `fetch` does not notice, and could send a request into the closed one.
+  apiFetch: (url, init) =>
+    fetch(url, { ...init, headers: { ...(init?.headers as object), Connection: 'close' } }),
   secretKey: FAKE_SECRET_KEY,
   publishableKey: FAKE_PUBLISHABLE_KEY,
   identities: { prefix: 'covibe-staging-', domain: 'example.invalid' },
   journalDir: path.join(dir, 'journal'),
 });
+
+/**
+ * Keeps one address for the whole test and passes each connection on to the current engine. An
+ * engine that is started again on its old port can find it taken, because the port was free for
+ * a moment. Windows reports that as error 10013.
+ */
+async function startFrontDoor() {
+  const options = { allowHalfOpen: true, noDelay: true };
+  const sockets = new Set<Socket>();
+  let enginePort: number | undefined;
+  const link = (from: Socket, to: Socket) => {
+    sockets.add(from);
+    from.pipe(to);
+    from.on('error', () => to.destroy());
+    from.on('close', () => sockets.delete(from));
+  };
+  const server = net.createServer(options, (client) => {
+    if (!enginePort) return void client.destroy();
+    const engine = net.connect({ ...options, host: '127.0.0.1', port: enginePort });
+    link(client, engine);
+    link(engine, client);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    open(port: number) {
+      enginePort = port;
+    },
+    /** Ends every connection, as the end of the engine does, and accepts no new one. */
+    shut() {
+      enginePort = undefined;
+      for (const socket of sockets) socket.destroy();
+    },
+    stop: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+async function freePort(): Promise<number> {
+  const server = net.createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
 
 /**
  * Runs the real Worker in the local Workers engine with a fake Supabase. The engine is started
@@ -91,7 +140,7 @@ export async function startLocalWorker({
       ),
     },
   });
-  const start = (port = 0) =>
+  const createEngine = (port: number) =>
     new Miniflare({
       host: '127.0.0.1',
       port,
@@ -112,21 +161,42 @@ export async function startLocalWorker({
         ...(secondInstance ? [{ config: instance(SECOND) }] : []),
       ],
     });
-  let engine = start();
-  const target = localTarget(supabase.url, (await engine.ready).origin, dir);
+  const door = await startFrontDoor();
+  /**
+   * The front door knows the port before the engine is ready, so connections are refused until the
+   * engine listens and pass from then on, as without the door. No test sees this port, so another
+   * one will do if it was taken.
+   */
+  const start = async () => {
+    for (let attempt = 1; ; attempt++) {
+      const port = await freePort();
+      const started = createEngine(port);
+      door.open(port);
+      try {
+        await started.ready;
+        return started;
+      } catch (error) {
+        await started.dispose().catch(() => {});
+        if (attempt === 3) throw error;
+      }
+    }
+  };
+  let engine = await start();
+  const target = localTarget(supabase.url, door.url, dir);
 
   return {
     target,
     supabase,
     /**
      * Ends the process that holds every room and connection. Only what was saved survives. The
-     * address stays the same, as it does when a Worker is deployed again.
+     * address stays the same, as it does when a Worker is deployed again. The outage lasts at
+     * least `outageMs`.
      */
-    async restart() {
-      const { port } = new URL(target.api);
+    async restart(outageMs = 0) {
       await engine.dispose();
-      engine = start(Number(port));
-      target.api = (await engine.ready).origin;
+      door.shut();
+      await new Promise((resolve) => setTimeout(resolve, outageMs));
+      engine = await start();
     },
     /** Sends a request through the second instance. */
     async second(path: string, init: RequestInit = {}): Promise<Response> {
@@ -139,6 +209,8 @@ export async function startLocalWorker({
     },
     async stop() {
       await engine.dispose();
+      door.shut();
+      await door.stop();
       await supabase.stop();
       fs.rmSync(dir, { recursive: true, force: true });
     },

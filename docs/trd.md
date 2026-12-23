@@ -3014,6 +3014,20 @@ The signed runtime credential includes the pairing account, runtime identity and
 
 The Worker closes a runtime WebSocket with 1008 when access is revoked, which the daemon treats as final, and with 1013 when authorization is unavailable, which the daemon retries. It also closes with 1008 when another connection replaces the runtime or the pairing expires, and with 1013 when the runtime was silent for 50 seconds.
 
+#### Runtime connection to the Worker
+
+The daemon keeps at most one connection, one attempt or one planned attempt for each pairing.
+
+| Event                                                      | What the daemon does                                                                     |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| An attempt reports `error` or `close`, or nothing for 10 s | Tries again, and asks the validation route above whether the pairing is still accepted   |
+| The validation route answers 401 or 403                    | Stops. The person has to pair again. Any other answer, or none, keeps the attempts going |
+| An open connection is lost                                 | Tries again. Three heartbeats without any message count as a loss                        |
+| The Worker closes with 1008                                | Stops                                                                                    |
+| The pairing expires, or the daemon stops                   | Stops, and removes its timers and connection                                             |
+
+It waits 1, 2 and then 5 seconds before each next attempt, and starts again with 1 second after a successful connection. Reconnecting never repeats a request or sends an earlier answer.
+
 A Git or changeset request that gets no result from the runtime answers with one of these codes. `code` is new since TASK-061:
 
 | Status | Code                      | Meaning                                                                             |
