@@ -60,6 +60,8 @@ export interface OperationPolicy {
 const PROGRAMS = ['node', 'npm', 'pnpm', 'npx', 'vitest', 'git'];
 /** Everything else of a package manager installs, publishes or changes settings. */
 const SCRIPT_COMMANDS = ['test', 't', 'tst', 'run', 'run-script', 'start', 'exec', 'x'];
+/** Options such as `--prefix` or `--filter` would run another script than the one that is shown. */
+const SCRIPT_OPTIONS = ['--silent', '-s', '--if-present'];
 const LOCAL_GIT = [
   ...['add', 'apply', 'blame', 'branch', 'checkout', 'cherry-pick', 'clean', 'commit', 'describe'],
   ...['diff', 'grep', 'init', 'log', 'ls-files', 'merge', 'mv', 'rebase', 'reset', 'restore'],
@@ -101,10 +103,19 @@ export function classifyCommand(command: readonly string[]): OperationPolicy {
         'network',
         'Only scripts can run. Installing and publishing packages is not supported.'
       );
+    const end = args.includes('--') ? args.indexOf('--') : args.length;
+    const options = args.slice(1, end).filter((arg) => arg.startsWith('-'));
+    if (first !== 'exec' && first !== 'x' && !options.every((arg) => SCRIPT_OPTIONS.includes(arg)))
+      return refuse(
+        'unknown',
+        'Options for a script must come after "--". No others are supported.'
+      );
     const script = args.slice(1).find((arg) => !arg.startsWith('-')) ?? '';
     if (first.startsWith('run') && DEPLOYMENT_SCRIPT.test(script))
       return refuse('deployment', 'Deployment and release scripts are not supported.');
   }
+  if (program === 'node' && args.some((arg) => /^--run(?:=|$)/.test(arg)))
+    return refuse('unknown', 'Use "npm run", so that the script can be shown.');
   // Any position, because the value of an option looks like a program.
   if (program !== 'node' && args.some((arg) => DEPLOYMENT_PROGRAM.test(arg)))
     return refuse('deployment', 'Deployment tools are not supported.');

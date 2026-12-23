@@ -142,10 +142,14 @@ function savedOutput(text: string): string {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The scripts that a package manager would run for this command. */
-export function scriptsOf(command: string[], packageJson: unknown): Record<string, string> {
+/** The scripts that a package manager would run for this command, or nothing if one is not found. */
+export function scriptsOf(
+  command: string[],
+  packageJson: unknown
+): Record<string, string> | undefined {
   const [program, action, ...rest] = command;
   if (program !== 'npm' && program !== 'pnpm') return {};
+  if (action === 'exec' || action === 'x') return {};
   const name = action?.startsWith('run')
     ? rest.find((arg) => !arg.startsWith('-'))
     : action === 'start'
@@ -154,7 +158,8 @@ export function scriptsOf(command: string[], packageJson: unknown): Record<strin
         ? 'test'
         : undefined;
   const scripts = (packageJson as { scripts?: Record<string, unknown> } | null)?.scripts;
-  if (!name || !scripts || typeof scripts !== 'object') return {};
+  if (!name || !scripts || typeof scripts !== 'object') return undefined;
+  if (!Object.hasOwn(scripts, name) || typeof scripts[name] !== 'string') return undefined;
   return Object.fromEntries(
     [`pre${name}`, name, `post${name}`]
       .filter((key) => Object.hasOwn(scripts, key) && typeof scripts[key] === 'string')
@@ -219,6 +224,10 @@ export class OperationGate {
       .readFile(path.join(snapshot.folder, 'package.json'), 'utf8')
       .then((text) => JSON.parse(text) as unknown)
       .catch(() => null);
+    // The package manager may read the file differently, and then run what nobody was shown.
+    const scripts = scriptsOf(command, packageJson);
+    if (!scripts && classifyCommand(command).policy === 'approval')
+      throw new OperationNotRun('The package.json in the main folder has no such script.');
     const changed = this.options.changedFiles();
     const proposal = OperationProposalSchema.safeParse({
       id,
@@ -239,7 +248,7 @@ export class OperationGate {
       },
       codeFingerprint: snapshot.fingerprint,
       preview: {
-        scripts: scriptsOf(command, packageJson),
+        scripts: scripts ?? {},
         changedFiles: changed.slice(0, 200),
         moreChangedFiles: Math.max(0, changed.length - 200),
       },

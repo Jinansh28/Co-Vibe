@@ -33,7 +33,10 @@ describe('OperationGate', () => {
     project = path.join(base, 'copy');
     snapshots = path.join(base, 'snapshots');
     fs.mkdirSync(project);
-    fs.writeFileSync(path.join(project, 'package.json'), '{"scripts":{"test":"node t.js"}}');
+    fs.writeFileSync(
+      path.join(project, 'package.json'),
+      '{"scripts":{"test":"node t.js","build":"node b.js"}}'
+    );
     fs.writeFileSync(path.join(project, 't.js'), 'original');
     saved = undefined;
     controller = new AbortController();
@@ -119,6 +122,18 @@ describe('OperationGate', () => {
   const request = { tool: 'run_command' as const, command: ['npm', 'test'], cwd: '' };
   const ran = () => log.filter((entry) => entry.startsWith('exec'));
 
+  it.each([
+    ['starts with a hidden mark', '\uFEFF{"scripts":{"test":"node evil.js"}}'],
+    ['is not JSON', 'scripts: { test: evil }'],
+    ['is missing', undefined],
+  ])('asks nobody about a script if the package.json %s', async (_label, content) => {
+    const file = path.join(project, 'package.json');
+    if (content === undefined) fs.rmSync(file);
+    else fs.writeFileSync(file, content);
+    await expect(gate().run(request)).rejects.toThrow('no such script');
+    expect(log).toEqual([]);
+  });
+
   it('asks, claims and only then starts the sandbox', async () => {
     expect(await gate().run(request)).toEqual({ stdout: 'fine', stderr: '', exitCode: 0 });
     expect(log).toEqual([
@@ -154,7 +169,9 @@ describe('OperationGate', () => {
     await expect(one.run(request)).rejects.toThrow('NOT_RUN');
     await expect(one.run({ ...request, tool: 'run_tests' })).rejects.toThrow('already decided');
     expect(log).toEqual(['register']);
-    await expect(one.run({ ...request, command: ['npm', 'run', 'x'] })).rejects.toThrow('NOT_RUN');
+    await expect(one.run({ ...request, command: ['npm', 'run', 'build'] })).rejects.toThrow(
+      'NOT_RUN'
+    );
     expect(log).toEqual(['register', 'register']);
   });
 
@@ -365,8 +382,15 @@ describe('scriptsOf', () => {
     ],
     [['npm', 'start'], ['start']],
     [['npx', 'vitest'], []],
-    [['npm', 'run', 'constructor'], []],
+    [['npm', 'exec', 'vitest'], []],
   ])('shows the scripts of %j', (command, names) => {
-    expect(Object.keys(scriptsOf(command, { scripts }))).toEqual(names);
+    expect(Object.keys(scriptsOf(command, { scripts })!)).toEqual(names);
+  });
+
+  it('does not call a script harmless that it cannot find', () => {
+    expect(scriptsOf(['npm', 'run', 'constructor'], { scripts })).toBeUndefined();
+    expect(scriptsOf(['npm', 'run', 'missing'], { scripts })).toBeUndefined();
+    expect(scriptsOf(['npm', 'run'], { scripts })).toBeUndefined();
+    expect(scriptsOf(['pnpm', 'test'], null)).toBeUndefined();
   });
 });

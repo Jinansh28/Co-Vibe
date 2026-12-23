@@ -2998,18 +2998,19 @@ A change that stays uncertain needs a person: once its files are restored or com
 
 ### Classification
 
-| What the agent asks for                                            | Policy       | Reason                                                                                                                                         |
-| ------------------------------------------------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_file`, `list_dir`                                            | Automatic    | They read only the run's copy, and refuse protected files                                                                                      |
-| `write_file`                                                       | Automatic    | It changes only the run's copy. The project changes after the [review of the change](#adr-017--durable-runs-cancellation-and-review-decisions) |
-| Deleting or overwriting project files                              | No such tool | A change set can contain it, so a person reviews it. A command can do it only in its disposable copy                                           |
-| `run_command`, `run_tests`, and the automatic tests after a change | Approval     | They run code that the project or the model can choose                                                                                         |
-| Git commands on local files                                        | Approval     | They run in the disposable copy, which has no `.git`                                                                                           |
-| Git that reaches another repository or changes settings            | Refused      | `push`, `fetch`, `clone`, `config`, `remote` and every option before the command                                                               |
-| Installing or publishing packages, and network addresses           | Refused      | The sandbox has no network                                                                                                                     |
-| Files that may contain secrets, and `--env-file`                   | Refused      | Nobody should approve them by mistake                                                                                                          |
-| Deployment and infrastructure tools, and scripts named for them    | Refused      | They are never part of an agent run                                                                                                            |
-| Every other program and every unknown tool                         | Refused      | The list names what is allowed                                                                                                                 |
+| What the agent asks for                                                      | Policy       | Reason                                                                                                                                         |
+| ---------------------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_file`, `list_dir`                                                      | Automatic    | They read only the run's copy, and refuse protected files                                                                                      |
+| `write_file`                                                                 | Automatic    | It changes only the run's copy. The project changes after the [review of the change](#adr-017--durable-runs-cancellation-and-review-decisions) |
+| Deleting or overwriting project files                                        | No such tool | A change set can contain it, so a person reviews it. A command can do it only in its disposable copy                                           |
+| `run_command`, `run_tests`, and the automatic tests after a change           | Approval     | They run code that the project or the model can choose                                                                                         |
+| Git commands on local files                                                  | Approval     | They run in the disposable copy, which has no `.git`                                                                                           |
+| Git that reaches another repository or changes settings                      | Refused      | `push`, `fetch`, `clone`, `config`, `remote` and every option before the command                                                               |
+| Installing or publishing packages, and network addresses                     | Refused      | The sandbox has no network                                                                                                                     |
+| Files that may contain secrets, and `--env-file`                             | Refused      | Nobody should approve them by mistake                                                                                                          |
+| Deployment and infrastructure tools, and scripts named for them              | Refused      | They are never part of an agent run                                                                                                            |
+| `--prefix`, `--filter` and similar options of npm and pnpm, and `node --run` | Refused      | They would run another script than the one that the person sees                                                                                |
+| Every other program and every unknown tool                                   | Refused      | The list names what is allowed                                                                                                                 |
 
 **The classification is not the protection.** A script named `test` can run anything, so a refusal by name only avoids pointless questions. What limits an approved command is the sandbox. There is no "always allow".
 
@@ -3026,6 +3027,7 @@ A change that stays uncertain needs a person: once its files are restored or com
 | `succeeded`, `failed`, `stopped`   | It ended, or for `stopped` certainly did not start. Final       | None                                           |
 
 - **The digest** is a SHA-256 over the workspace, task, run, computer, tool, every argument, folder, image ID, limits, policy version, the fingerprint of all files and what the person was shown. The decision and the start both name it. Any other value is refused.
+- **The preview** shows the scripts of `package.json` that npm or pnpm would start. If the named script cannot be found there, nobody is asked and nothing runs.
 - **The snapshot** is a copy of the run's files, without `.git`. It is made before the question, and its fingerprint is checked again before the start. Later changes of the project or the run do not reach it.
 - **The Worker** saves every step with a conditional write, and the triggers of migration 012 enforce the same rules for every writer. Both time limits are checked there, not on the computer.
 - **The audit log** gets one row for each step, in the same transaction.
