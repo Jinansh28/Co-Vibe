@@ -2978,7 +2978,7 @@ The signed runtime credential includes the pairing account, runtime identity and
 
 The Worker closes a runtime WebSocket with 1008 when access is revoked, which the daemon treats as final, and with 1013 when authorization is unavailable, which the daemon retries. It also closes with 1008 when another connection replaces the runtime or the pairing expires, and with 1013 when the runtime was silent for 50 seconds.
 
-A Git or changeset request that gets no result from the runtime answers with one of these codes. `error` and `message` stay as they were, and `code` is new:
+A Git or changeset request that gets no result from the runtime answers with one of these codes. `code` is new since TASK-061:
 
 | Status | Code                      | Meaning                                                                             |
 | ------ | ------------------------- | ----------------------------------------------------------------------------------- |
@@ -2986,6 +2986,14 @@ A Git or changeset request that gets no result from the runtime answers with one
 | 503    | `RUNTIME_DISCONNECTED`    | The connection was lost while reading Git status or a diff. It is safe to repeat    |
 | 504    | `RUNTIME_OUTCOME_UNKNOWN` | The connection was lost during a change. It may have run, so check before repeating |
 | 504    | `RUNTIME_TIMEOUT`         | No answer within 15 seconds, or 30 for a clone. A change may still finish           |
+
+The `message` for each case:
+
+- **Offline, unchanged:** Git requests return `Runtime daemon offline for workspace <workspace ID>`. Accepting a change returns `Workspace runtime is offline`.
+- **Timeout, new wording:** `The runtime did not answer within 15 seconds.`, or 30 for a clone. It replaces `Runtime RPC '<method>' timed out after <n>ms`.
+- **Connection lost, new:** `The connection to the runtime was lost before it answered.` Until TASK-061, Git requests and accepting a change returned the offline message with 503 in this case, and a rejection was saved.
+
+For every request except Git status and diff, the timeout and connection-lost messages continue with `It may still have finished. Check the result before you repeat it.`
 
 Workspace UUIDs are lowercased before they are used as a room, grant or runtime key. A room reports failed document saves to its clients with message type 64 (`ROOM_SAVE_STATUS_MESSAGE`).
 
