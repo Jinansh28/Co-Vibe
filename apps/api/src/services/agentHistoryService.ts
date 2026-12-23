@@ -194,6 +194,10 @@ export interface TaskState {
 export const isCancelling = (run: RunState | undefined) =>
   Boolean(run?.cancelRequestedAt && !run.completedAt);
 
+/** Runs from before migration 011 name nobody, so every editor may still complete them. */
+export const startedByAnother = (run: RunState, userId: string | undefined) =>
+  Boolean(run.startedBy && run.startedBy !== userId);
+
 /**
  * An approval saves itself first and then looks for a cancellation. This looks the other way
  * round, so at least one of the two always sees the other.
@@ -813,8 +817,11 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
     if (task !== 'use-memory') {
       const older = task.runs.slice(task.runs.findIndex((entry) => entry.id === runId) + 1);
       // Its result was never saved, so this says that it is over and not how it went. A run that
-      // is being cancelled may still be active, so it keeps waiting for the runtime.
-      const open = older.filter((entry) => !entry.completedAt && !isCancelling(entry));
+      // is being cancelled may still be active, so it keeps waiting for the runtime. The run of
+      // another person is theirs to end.
+      const open = older.filter(
+        (entry) => !entry.completedAt && !isCancelling(entry) && !startedByAnother(entry, startedBy)
+      );
       if (open.length) await this.endRuns(open, 'ended');
       // A repeated request must not reset the status that this run has reached by now.
       if (run === 'found' && !RUN_RESULT[task.status]) return;
@@ -1189,7 +1196,8 @@ export class InMemoryAgentHistoryService implements IAgentHistoryService {
     if (this.runs.has(runId)) return this.requireRun(taskId, runId);
     const now = getMonotonicIsoString();
     for (const run of this.readTask(taskId).runs)
-      if (!run.completedAt && !isCancelling(run)) this.endRun(run.id, 'ended');
+      if (!run.completedAt && !isCancelling(run) && !startedByAnother(run, startedBy))
+        this.endRun(run.id, 'ended');
     this.addRun(taskId, runId, now, startedBy);
     await this.updateTaskStatus(taskId, 'planning', undefined, runId);
   }

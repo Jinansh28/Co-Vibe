@@ -589,6 +589,8 @@ function AgentWorkspacePanel({
           }).catch(() => null);
           if (response && denied(response))
             throw new HistoryDenied('Workspace agent access was denied.');
+          // Another member's run is unfinished. A run beside it could not be saved.
+          if (response?.status === 409) throw new HistoryDenied(await getResponseMessage(response));
           const result = response ? writeResult(response.status) : 'retry';
           if (result === 'retry') history.add(first);
           else if (result === 'refused') history.refuse();

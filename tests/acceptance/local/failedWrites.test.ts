@@ -79,8 +79,8 @@ describe('SIMULATED: failed database writes (BUG-030)', () => {
       expect(allowed).toContain('POST');
     });
 
-    it.fails('BUG-037 open, required but not true yet: the browser may send it', () =>
-      expect(allowed).toContain('PATCH')
-    );
+    // `taskStatus.test.ts` sends it and checks what is saved.
+    it('is something that the browser may send (BUG-037)', () =>
+      expect(allowed).toContain('PATCH'));
   });
 });

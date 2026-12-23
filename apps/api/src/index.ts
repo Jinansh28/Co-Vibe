@@ -71,7 +71,8 @@ app.use('*', async (c, next) => {
   const allowed = getWorkerAllowedOrigins(c.env);
   const corsMiddleware = cors({
     origin: (origin) => (allowed.includes(origin) ? origin : undefined),
-    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    // `cors.test.ts` compares this with the registered routes.
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization', 'X-Workspace-Id'],
   });
   return corsMiddleware(c, next);

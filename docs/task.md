@@ -2787,6 +2787,14 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Still needed:** a check against a deployed Worker. The release decision is still **NO-GO**.
 - **Integration:** `integration/bug039-bug040` merges this fix with the one for BUG-039. [Combined results](testing.md#combined-verification-of-bug-039-and-bug-040--2026-12-24).
 
+### BUG-037 — Agent task status — 2026-12-24
+
+- **Status:** FIXED LOCALLY, STAGING PENDING. No migration, deployment or hosted test.
+- **Cause, fix and limits:** [BUG-037](bugs.md#bug-037--the-website-cannot-save-the-status-of-an-agent-task).
+- **Files:** `index.ts`, `routes/agentHistory.ts`, `services/agentHistoryService.ts` and `services/agentRecovery.ts` in `apps/api/src/`, and `AgentPanel.tsx`.
+- **Validation:** [results](testing.md#bug-037-verification--2026-12-24).
+- **Deploy** the Worker and the website from the same commit.
+
 ### TASK-068 — Persistence integrity for agent history, decisions and branch names (Priority P0)
 
 - **Status:** READY FOR REVIEW (2026-12-23). Known as "Task 18". Fixes BUG-030 locally. No migration, deployment or hosted test.
@@ -2797,7 +2805,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Validation:** [local results](testing.md#task-068-verification--2026-12-23).
 - **Not proven:** behavior with a real PostgreSQL and on staging. BUG-030 stays open until the hosted failed-writes test passes, and the release decision is still **NO-GO**.
 - **Deployment note:** deploy the Worker before the website, and both from the same commit. An older website with the new Worker shows its notice about unsynchronized history for further messages.
-- **Left for their own tasks:** TASK-061 (since fixed locally), TASK-062 and BUG-037.
+- **Left for their own tasks:** TASK-061 and BUG-037 (both since fixed locally), and TASK-062.
 
 ### Engineering audit follow-up — 2026-12-16
 

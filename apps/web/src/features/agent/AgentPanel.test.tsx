@@ -622,6 +622,25 @@ describe('AgentPanel', () => {
       expect(runRequests).toHaveLength(1);
     });
 
+    it('starts no run while the server knows an unfinished one of another member', async () => {
+      render(panel({ workspaceId: workspace }));
+      await submit('Inspect files');
+      await screen.findByText('All done.');
+      await waitFor(() => expect(writes('/progress')).toHaveLength(3));
+      writeStatuses = { '/conversations': [409] };
+      await submit('Continue');
+      await waitFor(() => expect(writes('/conversations')).toHaveLength(1));
+      expect(await screen.findByText(/Your draft is available to edit and resend/)).toBeTruthy();
+      expect(input().value).toBe('Continue');
+      expect(runRequests).toHaveLength(1);
+      expect(writes('/progress')).toHaveLength(3);
+
+      // Once the other run has ended, the same message can be sent.
+      await submit('Continue');
+      await waitFor(() => expect(runRequests).toHaveLength(2));
+      await waitFor(() => expect(writes('/progress')).toHaveLength(6));
+    });
+
     it('stops after a refusal and says that the run is only stored here', async () => {
       writeStatuses = { '/progress': [409] };
       render(panel({ workspaceId: workspace }));

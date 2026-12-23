@@ -124,3 +124,7 @@ TASK-062 still blocks release for two reasons: approval before sensitive tools i
 ## 15. Addendum — BUG-039, 2026-12-23
 
 Code in the sandbox could run programs on the host through Git. This was a critical defect that no earlier report contained. It was reproduced in real Docker, and the fix was checked there on Windows. It is not released or checked on Linux, so it is also a release blocker. Approval before sensitive tools is still not built. The recommendation remains **NO-GO**.
+
+## 16. Addendum — BUG-026 and BUG-037, 2026-12-24
+
+BUG-037 is fixed locally: the website can save the status of an agent task, and only the person who started a run can report about it. It is not verified on staging. A second audit of BUG-026 found no remaining path with an outdated role, and added tests. BUG-026 stays open until staging shows the p95 below 300 ms and passes the acceptance tests. The recommendation remains **NO-GO**.

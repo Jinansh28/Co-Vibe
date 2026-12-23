@@ -901,13 +901,9 @@ Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted fi
 
 ### Expected failures
 
-**1 of the 182 local acceptance tests is an expected failure. It is not a passed acceptance test.** It checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
+**There are none since 2026-12-24.** A test for a requirement that the product does not meet yet is marked with `it.fails`. Vitest includes such tests in its "passed" count, so that count must never be quoted alone.
 
-| Open item | Unmet requirement                                  | Tests |
-| --------- | -------------------------------------------------- | ----- |
-| BUG-037   | The browser may send a task's status to the Worker | 1     |
-
-The 23 markers for BUG-030 were removed in TASK-068 and the one for TASK-061 with its fix. Those tests now pass.
+The 23 markers for BUG-030 were removed in TASK-068, and those for TASK-061 and BUG-037 with their fixes. Those tests now pass.
 
 When a defect is fixed, its test fails until the marker is removed. The hosted versions have no marker and will simply fail.
 
@@ -1165,3 +1161,19 @@ All results are local, with a fake database. None is staging evidence, and BUG-0
 - **The other three new tests** do not depend on that check. They cover the connection after switching workspaces, invented identities, and the runtime.
 - **The fake sign-in service was too lenient.** It read a session without checking its signature or expiry, so the test for invented sessions failed at first. It now refuses both, as Supabase does. The Worker did not change.
 - **Complete `integration` project afterwards, one worker:** 192 tests in 16 files. 191 met their requirement and 1 is the expected failure for BUG-037.
+
+## BUG-037 verification — 2026-12-24
+
+All results are local, with a fake database. None is staging evidence.
+
+| Tests                                                                    | Kind                                | Result     |
+| ------------------------------------------------------------------------ | ----------------------------------- | ---------- |
+| `taskStatus.test.ts`, new                                                | Real Worker in the local engine     | 23 passed  |
+| `failedWrites`, `durableRuns` and the seven files that use runs or rooms | Real Worker in the local engine     | 180 passed |
+| Complete `api` project                                                   | Unit tests                          | 228 passed |
+| Complete `web` project                                                   | Unit tests, with a simulated server | 338 passed |
+
+- **Covered:** allowed and refused statuses, strangers, viewers, an expired session, another editor, another website, repeated and simultaneous reports, a failing database, a saved report whose answer was lost, a restart of the Worker, and reloading the page.
+- **The tests find both defects.** With the old Worker code, 22 of the 23 new tests fail. With only `PATCH` allowed, 2 still fail, both about reports on another person's run.
+- **The expected failure is gone.** The same check in `failedWrites.test.ts` now passes without its marker.
+- **Not covered:** a real browser. The test applies the browser's rules for `OPTIONS` itself.

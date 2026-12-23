@@ -5,6 +5,8 @@ import type { Env } from '../middleware/auth.js';
 import {
   AGENT_TASK_STATUSES,
   getAgentHistoryService,
+  isCancelling,
+  startedByAnother,
   type AgentTaskDetails,
 } from '../services/agentHistoryService.js';
 import { cancelAgentRun, reconcileTask } from '../services/agentRecovery.js';
@@ -62,6 +64,35 @@ async function authorizeTaskAccess(
   }
   return authorizeWorkspaceAccess(c, workspaceId, requireWrite);
 }
+
+/**
+ * A run uses the computer of the person who started it, so only this person reports about it. The
+ * other editors can read it. Without a run ID this is about the newest run, and the answer names
+ * it, so a run that starts in the meantime is not changed instead.
+ */
+async function authorizeRunReport(
+  c: Context<Env>,
+  taskId: string,
+  runId?: string
+): Promise<{ failure: Response } | { runId?: string }> {
+  const authError = await authorizeTaskAccess(c, taskId, true);
+  if (authError) return { failure: authError };
+  const { runs } = await getAgentHistoryService(c.env).getTaskState(taskId);
+  // The service refuses a run that does not belong to the task.
+  const run = runId ? runs.find(({ id }) => id === runId) : runs[0];
+  if (run && startedByAnother(run, c.get('authUser').sub)) return { failure: notYourRun(c) };
+  return { runId: runId ?? run?.id };
+}
+
+const notYourRun = (c: Context<Env>) =>
+  c.json(
+    {
+      error: 'Forbidden',
+      code: 'NOT_YOUR_RUN',
+      message: 'Only the person who started this run can report about it.',
+    },
+    403
+  );
 
 /** IDs from the caller make a repeated request safe. The database returns them in lowercase. */
 const IdSchema = z.string().uuid().toLowerCase();
@@ -215,9 +246,28 @@ agentHistoryRoutes.post('/agent/tasks/:taskId/conversations', async (c) => {
 
   const { id, runId, role, content, tool_calls } = parsed.data;
   const service = getAgentHistoryService(c.env);
+  const userId = c.get('authUser').sub;
+  const { runs } = await service.getTaskState(taskId);
+  // The result of a run is saved under the ID of the run.
+  if (runs.some((run) => [id, runId].includes(run.id) && startedByAnother(run, userId)))
+    return notYourRun(c);
+  const active = runs.some(
+    (run) => !run.completedAt && !isCancelling(run) && startedByAnother(run, userId)
+  );
+  if (runId && active)
+    return c.json(
+      {
+        error: 'Conflict',
+        code: 'RUN_IN_PROGRESS',
+        message:
+          'Another member has an unfinished run in this conversation. ' +
+          'Wait until it has ended, or start a new conversation.',
+      },
+      409
+    );
   await service.addConversation(taskId, role, content, tool_calls, id);
   if (runId) {
-    await service.startRun(taskId, runId, c.get('authUser').sub).catch((err) => {
+    await service.startRun(taskId, runId, userId).catch((err) => {
       if (!(err instanceof WriteError) || err.outcome === 'conflict') throw err;
       throw new WriteError(
         'partial',
@@ -240,19 +290,21 @@ const eventOf = (body: unknown) => (body as { event?: unknown } | null)?.event ?
 // POST /api/v1/agent/tasks/:taskId/runs/:runId/progress
 agentHistoryRoutes.post('/agent/tasks/:taskId/runs/:runId/progress', async (c) => {
   const taskId = idParam(c, 'taskId');
-  const authError = await authorizeTaskAccess(c, taskId, true);
-  if (authError) return authError;
+  const runId = idParam(c, 'runId');
+  const access = await authorizeRunReport(c, taskId, runId);
+  if ('failure' in access) return access.failure;
 
   const json = await readJson(c);
   if ('failure' in json) return json.failure;
-  return saveEvent(c, taskId, idParam(c, 'runId'), eventOf(json.body));
+  return saveEvent(c, taskId, runId, eventOf(json.body));
 });
 
 // POST /api/v1/agent/tasks/:taskId/runs/:runId/changeset
 agentHistoryRoutes.post('/agent/tasks/:taskId/runs/:runId/changeset', async (c) => {
   const taskId = idParam(c, 'taskId');
-  const authError = await authorizeTaskAccess(c, taskId, true);
-  if (authError) return authError;
+  const runId = idParam(c, 'runId');
+  const access = await authorizeRunReport(c, taskId, runId);
+  if ('failure' in access) return access.failure;
 
   const json = await readJson(c);
   if ('failure' in json) return json.failure;
@@ -262,7 +314,7 @@ agentHistoryRoutes.post('/agent/tasks/:taskId/runs/:runId/changeset', async (c) 
   const { patch, diffData, changedFiles, changeSetId: id } = parsed.data;
   const changeSetId = await getAgentHistoryService(c.env).saveChangeSet(
     taskId,
-    idParam(c, 'runId'),
+    runId,
     patch || (diffData ? JSON.stringify(diffData) : ''),
     changedFiles ?? (diffData?.filePath ? [diffData.filePath] : []),
     id
@@ -280,6 +332,8 @@ agentHistoryRoutes.post('/agent/tasks/:taskId/progress', async (c) => {
   if ('failure' in json) return json.failure;
   const run = TaskProgressSchema.safeParse(json.body);
   if (!run.success) return badRequest(c, 'runId is required');
+  const access = await authorizeRunReport(c, taskId, run.data.runId);
+  if ('failure' in access) return access.failure;
   return saveEvent(c, taskId, run.data.runId, eventOf(json.body));
 });
 
@@ -295,6 +349,8 @@ agentHistoryRoutes.post('/agent/tasks/:taskId/changesets', async (c) => {
   if (!parsed.success) return badRequest(c, problem(parsed.error));
 
   const { runId, patch, changedFiles, changeSetId: id } = parsed.data;
+  const access = await authorizeRunReport(c, taskId, runId);
+  if ('failure' in access) return access.failure;
   const changeSetId = await getAgentHistoryService(c.env).saveChangeSet(
     taskId,
     runId,
@@ -365,7 +421,10 @@ agentHistoryRoutes.patch('/agent/tasks/:taskId/status', async (c) => {
   const parsed = UpdateTaskStatusSchema.safeParse(json.body);
   if (!parsed.success) return badRequest(c, problem(parsed.error));
 
-  const { status, error, runId } = parsed.data;
+  const { status, error } = parsed.data;
+  const access = await authorizeRunReport(c, taskId, parsed.data.runId);
+  if ('failure' in access) return access.failure;
+  const { runId } = access;
   const saved = await getAgentHistoryService(c.env).updateTaskStatus(taskId, status, error, runId);
   if (!saved)
     return c.json(

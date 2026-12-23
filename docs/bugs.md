@@ -341,7 +341,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-034** | Migrations fail or lock the Worker out on a new Supabase project                                                                            | S1       | Database                                   | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-035** | Deployment, migration and hosted-test commands reach production or development by default                                                   | S1       | Scripts / CI                               | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **OPEN**                            | 2026-12-23 | TASK-066                                                              |
-| **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **OPEN**                            | 2026-12-23 | TASK-067                                                              |
+| **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-067                                                              |
 | **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **OPEN**                            | 2026-12-23 | TASK-067                                                              |
 | **BUG-039** | Code in the sandbox can run a program on the host through Git settings, hooks and filters                                                   | S0       | Runtime / Git                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-062, before part 3                                               |
 | **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | Found in the test reliability work                                    |
@@ -1145,7 +1145,7 @@ Local only: see [TASK-068 verification](testing.md#task-068-verification--2026-1
 
 - Fixed locally by TASK-062: a restarted runtime forgot which changes it had applied, and the server did not record a decision that the website sent directly to the runtime.
 - Unsaved history is kept in the open page only. Closing the page loses the unsaved part on the server. The local copy stays.
-- On a hosted site the browser still blocks the final status of an interrupted or reviewed task (BUG-037).
+- Fixed locally by BUG-037: on a hosted site the browser blocked the final status of an interrupted or reviewed task.
 - Creating a workspace and joining a project report a failure correctly, but a repeated request after a lost answer can create a second workspace.
 
 ## BUG-031 — CI fails on `main` because Git fixtures need a global Git identity
@@ -1240,7 +1240,7 @@ The site sends neither `X-Frame-Options` nor a `frame-ancestors` policy. Another
 
 ## BUG-037 — The website cannot save the status of an agent task
 
-**Status:** Open. Found on 2026-12-23 in TASK-067.
+**Status:** Fixed locally on 2026-12-24, staging pending. Not deployed. Found on 2026-12-23 in TASK-067.
 
 **Severity:** S2 (Medium). A finished or failed task keeps its earlier status on the server.
 
@@ -1250,7 +1250,18 @@ The site sends neither `X-Frame-Options` nor a `frame-ancestors` policy. Another
 
 **Evidence.** `tests/acceptance/local/failedWrites.test.ts` sends the browser's question to the real Worker code and checks the answer. It was not tried in a browser or on staging.
 
-**Proposed fix.** Add `PATCH` to the list, with a test that compares it with the routes in use.
+**A second defect behind it.** Allowing the request alone would not have been safe. The Worker checked only that the sender may edit the workspace. Any editor could therefore report progress, a result, a change or a status for a run on another person's computer, and a new message ended the unfinished run of somebody else.
+
+**Fix.**
+
+- `PATCH` is allowed, for the configured websites only. A test compares the list with the methods of all routes.
+- Only the person who started a run can report about it. Others get 403 `NOT_YOUR_RUN`, on every route that writes about a run. Runs from before migration 011 name nobody, so any editor may still complete them.
+- A message with a run is refused with 409 `RUN_IN_PROGRESS` while another member's run is unfinished in the same conversation. The website shows the reason, keeps the text and starts nothing.
+- What was already right did not change: the allowed statuses, the first result wins, a report about an older run changes nothing, and a failed or unconfirmed write is never reported as saved.
+
+**Evidence.** `tests/acceptance/local/taskStatus.test.ts` has 23 tests against the real Worker in the local engine, with a fake database and the browser's rules for requests between websites. The former expected failure in `failedWrites.test.ts` is now a normal passing test. [Results](testing.md#bug-037-verification--2026-12-24).
+
+**Limits.** It was not tried in a browser or on staging. If a member never returns to an unfinished run, the others need a new conversation, because nobody else can say how that run went.
 
 ## BUG-038 — A collaboration room does not answer a client that closes its connection
 

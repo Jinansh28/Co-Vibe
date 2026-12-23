@@ -9,6 +9,7 @@ import {
   isCancelling,
   replayableChange,
   settleReview,
+  startedByAnother,
   UNDECIDED,
   type ChangeSetStatus,
   type IAgentHistoryService,
@@ -153,7 +154,7 @@ export async function cancelAgentRun(
   const run = runs.find(({ id }) => id === runId);
   if (!run) return 'unknown_run';
   if (run.completedAt) return savedAnswer(run.status);
-  if (run.startedBy && run.startedBy !== userId) return 'not_yours';
+  if (startedByAnother(run, userId)) return 'not_yours';
   await history.requestCancel(taskId, runId);
   return deliverCancel(context, run);
 }
@@ -168,9 +169,7 @@ export async function reconcileTask(
 ): Promise<{ code: string; message: string } | undefined> {
   const { env, history, workspaceId, taskId, userId } = context;
   const task = await history.getTaskState(taskId);
-  const openRuns = task.runs.filter(
-    (run) => !run.completedAt && (!run.startedBy || run.startedBy === userId)
-  );
+  const openRuns = task.runs.filter((run) => !run.completedAt && !startedByAnother(run, userId));
   const changes = task.changes.filter(
     ({ status, decidedBy }) =>
       UNDECIDED.includes(status as ChangeSetStatus) ||

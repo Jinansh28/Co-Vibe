@@ -1005,6 +1005,16 @@ Accepting saves the approval, then asks the caller's runtime, then saves the res
 
 Another member's unconfirmed approval, and an approval that lost against a rejection, also return 409.
 
+### Reporting about a run
+
+`PATCH /agent/tasks/:taskId/status` and the routes for progress, changes and messages accept reports only from the person who started the run.
+
+| Answer                   | Meaning                                                                                |
+| ------------------------ | -------------------------------------------------------------------------------------- |
+| 403 `NOT_YOUR_RUN`       | Another member started this run. Without a run ID, the newest run counts               |
+| 409 `RUN_IN_PROGRESS`    | A new run was refused, because another member's run in this conversation is unfinished |
+| 409 `STATUS_NOT_APPLIED` | The run has a result, or a newer run decides about the task                            |
+
 ### Stopping and checking a run
 
 ```text
