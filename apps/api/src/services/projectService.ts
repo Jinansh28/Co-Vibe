@@ -8,8 +8,13 @@ import type {
 } from '@co-vibe/protocol';
 import { canonicalWorkspaceId, isValidUuid, ProjectMemberRoleSchema } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
-import { assertQueryAvailable, ServiceUnavailableError } from './serviceErrors.js';
-import { requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
+import {
+  assertQueryAvailable,
+  assertWritten,
+  ServiceUnavailableError,
+  WriteError,
+} from './serviceErrors.js';
+import { databaseFetch, requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -292,7 +297,9 @@ export class SupabaseProjectService implements IProjectService {
       () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 36)]
     ).join('');
 
+    const projectId = generateUUID();
     const newProject = {
+      id: projectId,
       owner_id: user.id,
       name: input.name,
       description: input.description ?? null,
@@ -301,18 +308,20 @@ export class SupabaseProjectService implements IProjectService {
       updated_at: now,
     };
 
-    const { data: projectRow, error: pErr } = await this.client
-      .from('projects')
-      .insert(newProject)
-      .select('*')
-      .single();
+    const created = await this.client.from('projects').insert(newProject).select('*').single();
+    const projectRow = created.data;
 
-    if (this.tableMissing(pErr)) {
+    if (this.tableMissing(created.error)) {
       return this.fallback.createProject(authUserId, email, input);
     }
 
-    if (pErr || !projectRow) {
-      throw new Error(`Failed to create project: ${pErr?.message}`);
+    try {
+      assertWritten('create project', created);
+    } catch (err) {
+      // Without an answer, the project may exist. Nobody knows its ID, so nobody can use it.
+      if (err instanceof WriteError && err.outcome === 'unknown')
+        await this.discardProject(projectId);
+      throw err;
     }
 
     const newMember = {
@@ -323,25 +332,23 @@ export class SupabaseProjectService implements IProjectService {
       updated_at: now,
     };
 
-    const { data: memberRow, error: mErr } = await this.client
-      .from('project_members')
-      .insert(newMember)
-      .select('*')
-      .single();
+    const owner = await this.client.from('project_members').insert(newMember).select('*').single();
+    const memberRow = owner.data;
 
-    if (this.tableMissing(mErr)) {
+    if (this.tableMissing(owner.error)) {
       return this.fallback.createProject(authUserId, email, input);
     }
 
-    if (mErr || !memberRow) {
-      throw new Error(`Failed to add project owner: ${mErr?.message}`);
+    if (owner.error) {
+      await this.discardProject(projectRow.id);
+      assertWritten('add project owner', owner);
     }
 
     const project = mapProject(projectRow);
 
     if (input.repoUrl) {
       const parsedRepo = parseRepoUrl(input.repoUrl);
-      const { data: repoRow, error: rErr } = await this.client
+      const repository = await this.client
         .from('repositories')
         .insert({
           project_id: projectRow.id,
@@ -355,7 +362,7 @@ export class SupabaseProjectService implements IProjectService {
         .select('*')
         .single();
 
-      if (this.tableMissing(rErr)) {
+      if (this.tableMissing(repository.error)) {
         // Fallback if repositories table is not migrated yet
         project.repository = {
           id: generateUUID(),
@@ -367,10 +374,11 @@ export class SupabaseProjectService implements IProjectService {
           createdAt: now,
           updatedAt: now,
         };
-      } else if (rErr) {
-        throw new Error(`Failed to save repository metadata: ${rErr.message}`);
-      } else if (repoRow) {
-        project.repository = mapRepository(repoRow);
+      } else if (repository.error) {
+        await this.discardProject(projectRow.id);
+        assertWritten('save project repository', repository);
+      } else {
+        project.repository = mapRepository(repository.data);
       }
     }
 
@@ -378,6 +386,17 @@ export class SupabaseProjectService implements IProjectService {
       project,
       member: mapMember(memberRow),
     };
+  }
+
+  /** Removes a project that was only partly created, so that a retry does not add a second one. */
+  private async discardProject(projectId: string): Promise<void> {
+    const { error } = await this.client.from('projects').delete().eq('id', projectId);
+    if (!error) return;
+    console.error('[database] A partly created project was not removed', { code: error.code });
+    throw new WriteError(
+      'partial',
+      'The project could not be created completely, and a part of it may remain.'
+    );
   }
 
   public async getProject(projectId: string, authUserId: string): Promise<GetProjectResult> {
@@ -749,18 +768,19 @@ export class SupabaseProjectService implements IProjectService {
 
   public async updateWorkspaceBranch(requestedId: string, branchName: string): Promise<void> {
     const workspaceId = canonicalWorkspaceId(requestedId);
-    if (!workspaceId) {
-      return;
-    }
+    if (!workspaceId) throw new WriteError('refused');
 
-    const { error } = await this.client
+    const answer = await this.client
       .from('workspaces')
       .update({ active_branch: branchName, updated_at: new Date().toISOString() })
-      .eq('id', workspaceId);
+      .eq('id', workspaceId)
+      .select('id');
 
-    if (this.tableMissing(error)) {
-      await this.fallback.updateWorkspaceBranch(workspaceId, branchName);
+    if (this.tableMissing(answer.error)) {
+      return this.fallback.updateWorkspaceBranch(workspaceId, branchName);
     }
+    assertWritten('save branch name', answer);
+    if (!answer.data?.length) throw new WriteError('conflict', 'The workspace no longer exists.');
   }
 
   public async addMember(
@@ -1163,10 +1183,9 @@ export class InMemoryProjectService implements IProjectService {
 
   public async updateWorkspaceBranch(workspaceId: string, branchName: string): Promise<void> {
     const workspace = this.workspaces.get(workspaceId);
-    if (workspace) {
-      workspace.activeBranch = branchName;
-      workspace.updatedAt = new Date().toISOString();
-    }
+    if (!workspace) throw new WriteError('conflict', 'The workspace no longer exists.');
+    workspace.activeBranch = branchName;
+    workspace.updatedAt = new Date().toISOString();
   }
 
   public async addMember(
@@ -1252,6 +1271,7 @@ export function getProjectService(env?: Env['Bindings']): IProjectService {
           persistSession: false,
           autoRefreshToken: false,
         },
+        global: { fetch: databaseFetch },
       });
       cachedKey = keyPair;
     }

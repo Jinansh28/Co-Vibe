@@ -14,7 +14,7 @@ import { gitRoutes } from './routes/git.js';
 import { changesetRoutes } from './routes/changesets.js';
 import { agentHistoryRoutes } from './routes/agentHistory.js';
 import { checkHealth, configurationProblems } from './services/environmentCheck.js';
-import { ServiceUnavailableError } from './services/serviceErrors.js';
+import { ServiceUnavailableError, WriteError } from './services/serviceErrors.js';
 
 export { WorkspaceRoom } from './durable-objects/WorkspaceRoom.js';
 
@@ -27,6 +27,10 @@ app.onError((err, c) => {
       { error: 'Service Unavailable', message: 'A required service is temporarily unavailable' },
       503
     );
+  }
+  if (err instanceof WriteError) {
+    c.header('Cache-Control', 'no-store');
+    return c.json(err.toJSON(), err.status);
   }
   if (err instanceof HTTPException) {
     const res = err.getResponse();

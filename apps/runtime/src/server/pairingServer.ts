@@ -86,6 +86,21 @@ export const pendingChangeSets = new Map<string, PendingChangeSet>();
 export const applyingWorkspaces = new Set<string>();
 const activeFileWrites = new Map<string, number>();
 
+const REMEMBERED_IDS = 1_000;
+/**
+ * Changes that this process has written to the files. If the Worker could not save the decision,
+ * the person accepts again, and the answer comes from here instead of applying the patch twice.
+ */
+export const appliedChangeSets = new Map<string, { workspaceRoot: string; filePath?: string }>();
+/** Runs that this process has started, by workspace. A repeated request must not start one again. */
+const startedRuns = new Map<string, true>();
+
+/** Keeps the newest entries only, so a long session does not grow without limit. */
+function remember<T>(memory: Map<string, T>, key: string, value: T): void {
+  memory.set(key, value);
+  if (memory.size > REMEMBERED_IDS) memory.delete(memory.keys().next().value!);
+}
+
 export async function applyChangeSetInWorkspace(
   workspaceRoot: string,
   opts: {
@@ -178,6 +193,7 @@ export async function applyChangeSetInWorkspace(
         return { status: 'rejected', filePath };
       }
       removePending();
+      remember(appliedChangeSets, opts.changeSetId, { workspaceRoot, filePath });
       return { status: 'accepted', filePath };
     }
 
@@ -219,6 +235,7 @@ export async function applyChangeSetInWorkspace(
         flag: exists ? 'w' : 'wx',
       });
       removePending();
+      remember(appliedChangeSets, opts.changeSetId, { workspaceRoot, filePath });
       return { status: 'accepted', filePath: opts.pending.filePath };
     }
 
@@ -784,6 +801,16 @@ export function createPairingRequestHandler(
         res.writeHead(400);
         res.end(JSON.stringify({ ok: false, error: 'Missing required field: prompt' }));
         return;
+      }
+
+      if (body.runId) {
+        const run = `${workspaceId}/${body.runId}`;
+        if (startedRuns.has(run)) {
+          res.writeHead(409);
+          res.end(JSON.stringify({ ok: false, error: 'This agent run was already started' }));
+          return;
+        }
+        remember(startedRuns, run, true);
       }
 
       const rawImage = body.image || (body.images && body.images[0]);

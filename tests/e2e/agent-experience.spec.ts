@@ -254,7 +254,11 @@ test('agent panel consumes real runtime progress, stages changes, preserves stat
         return route.fulfill({
           json:
             request.method() === 'POST'
-              ? await history.createTask(workspace, request.postDataJSON().prompt)
+              ? await history.createTask(
+                  workspace,
+                  request.postDataJSON().prompt,
+                  request.postDataJSON()
+                )
               : { tasks: await history.listWorkspaceTasks(workspace) },
         });
       }
@@ -268,10 +272,11 @@ test('agent panel consumes real runtime progress, stages changes, preserves stat
         if (!subpath) return route.fulfill({ json: { task: await history.getTaskDetails(id) } });
         if (subpath === 'conversations') {
           const body = request.postDataJSON();
-          await history.addConversation(id, body.role, body.content);
+          await history.addConversation(id, body.role, body.content, undefined, body.id);
+          if (body.runId) await history.startRun(id, body.runId);
         } else if (subpath === 'status') {
           const body = request.postDataJSON();
-          await history.updateTaskStatus(id, body.status, body.error);
+          await history.updateTaskStatus(id, body.status, body.error, body.runId);
         } else {
           const progress = /^runs\/([^/]+)\/progress$/.exec(subpath);
           if (!progress) return route.fulfill({ status: 404, body: '' });
@@ -352,9 +357,11 @@ test('agent panel consumes real runtime progress, stages changes, preserves stat
     expect(verifiedStage).toBe(true);
     expect(modelCalls).toBe(3);
     expect(await readFile(join(root, file), 'utf8')).toBe(original);
+    // The panel shows the result first and saves it right after.
+    await expect
+      .poll(async () => (await history.listWorkspaceTasks(workspace)).map(({ status }) => status))
+      .toEqual(['awaiting_review']);
     const summaries = await history.listWorkspaceTasks(workspace);
-    expect(summaries).toHaveLength(1);
-    expect(summaries[0].status).toBe('awaiting_review');
     await shot('review');
     await agent.getByTestId('review-diff-button').click();
     await expect(page.getByTestId('diff-review-modal')).toBeVisible();

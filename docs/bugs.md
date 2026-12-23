@@ -334,7 +334,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED** | 2026-12-23 | TASK-063                                                              |
 | **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED** | 2026-12-23 | TASK-063                                                              |
 | **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **OPEN**  | 2026-12-23 | TASK-063                                                              |
-| **BUG-030** | The Worker reports success for database writes that failed                                                                                  | S1       | API Worker / Agent history / Workspaces    | **OPEN**  | 2026-12-23 | TASK-067                                                              |
+| **BUG-030** | The Worker reports success for database writes that failed                                                                                  | S1       | API Worker / Agent history / Workspaces    | **OPEN**  | 2026-12-23 | TASK-068. Staging check due                                           |
 | **BUG-031** | CI fails on `main` because Git fixtures need a global Git identity                                                                          | S2       | CI / packages/git tests                    | **FIXED** | 2026-12-23 | TASK-065                                                              |
 | **BUG-032** | Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests                       | S1       | API Worker / Runtime                       | **FIXED** | 2026-12-23 | TASK-065                                                              |
 | **BUG-033** | A Worker without a working database serves from memory and reports healthy                                                                  | S1       | API Worker                                 | **FIXED** | 2026-12-23 | TASK-065                                                              |
@@ -1082,27 +1082,66 @@ The room stores the complete document as one value under `docState`. Cloudflare 
 
 ## BUG-030 — The Worker reports success for database writes that failed
 
-**Status:** Open. Reproduced locally in TASK-067. The fix needs approval.
+**Status:** Open. Fixed and tested locally in TASK-068. The staging check is still due.
 
 **Severity:** S1 (High). Work is lost while the person is told that it was saved.
 
-**Component:** `apps/api/src/services/agentHistoryService.ts`, `updateWorkspaceBranch` and project creation in `apps/api/src/services/projectService.ts`.
+**Component:** `apps/api/src/services/agentHistoryService.ts`, `projectService.ts`, the routes that use them, and the agent panel.
 
-Several methods do not look at the error that the database returns. The request then answers with success, although nothing was stored:
+### Root-cause map
 
-| Failed write                                 | Answer  | What remains                             |
-| -------------------------------------------- | ------- | ---------------------------------------- |
-| New agent run                                | Success | A task without a run                     |
-| First message of a task                      | Success | A task without its first message         |
-| Agent message, tool call, proposed change    | Success | Nothing                                  |
-| Status of a task, a run or a rejected change | Success | The old status                           |
-| Branch name                                  | Success | Git has switched, the saved name has not |
+The database client returns an error, it does not throw one. Most writes below ignored that error, or ignored that no row matched. Agent tools run in the local runtime, and the browser relays their events to the Worker.
 
-Creating a project, workspace or task, and joining a project, do report the failure. If the owner's membership cannot be saved, the new project stays behind without an owner, and a retry creates a second one.
+| Write                     | Website request                              | Service method          | Defect before the fix                                                                                              | What the person saw                              |
+| ------------------------- | -------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| Start a task              | `POST /workspaces/:id/agent/tasks`           | `createTask`            | Errors for the run and the first message ignored                                                                   | Started. A task without a run or message remains |
+| Agent message             | `POST /agent/tasks/:id/conversations`        | `addConversation`       | Error ignored. A new ID per request, so a retry duplicates it                                                      | Saved                                            |
+| Tool call                 | `POST …/runs/:runId/progress`                | `recordProgressEvent`   | Error ignored. Start and result are separate rows, so an unfinished call looks the same as a finished one          | Saved                                            |
+| Proposed change           | Same, with `diffData`, or `POST …/changeset` | `saveChangeSet`         | Error ignored and an ID returned. The task then became `awaiting_review`                                           | A saved change waiting for approval              |
+| Completion                | Same, with `SUCCESS` or `FAILED`             | `recordProgressEvent`   | Task marked `completed` **before** its final message was saved                                                     | Completed                                        |
+| Task and run status       | `PATCH /agent/tasks/:id/status`              | `updateTaskStatus`      | Errors and unmatched rows ignored. Any late request overwrote a newer status                                       | Saved                                            |
+| Review decision           | `POST /changesets/:id/accept` or `reject`    | `updateChangeSetStatus` | Error ignored after the files had changed. A repeated accept was sent to the runtime again and saved as a conflict | Accepted, still pending in the database          |
+| Branch name               | `POST /workspaces/:id/branch` or `clone`     | `updateWorkspaceBranch` | Error, unmatched row and invalid ID ignored after Git had switched                                                 | Success                                          |
+| Project and its owner     | `POST /projects`                             | `createProject`         | Failure reported, but a project without an owner remained                                                          | Error, then a second project on retry            |
+| Any write after the first | The panel's save queue                       | `AgentPanel.tsx`        | One failure dropped every later write, with no retry                                                               | A general notice                                 |
+| Follow-up messages        | Progress for a new run ID                    | None                    | The run was never registered, so the database refused every tool call and proposed change of that run              | Saved                                            |
 
-**Evidence.** `tests/acceptance/local/failedWrites.test.ts` and `runtimeBridge.test.ts` make one table fail and compare the answer with what was stored. Each open requirement is an expected failure (`it.fails`), so fixing it makes that test fail until the marker is removed. The database is a local fake. `hosted-failed-writes.spec.ts` checks the cases that a real database can be made to refuse, and will fail on staging until this is fixed.
+A related gap: the Worker did not check that a run belonged to the task in the address, so a member could attach records to a run of another task.
 
-**Proposed fix.** Check the error of every write and answer 5xx, as the other methods do. Create the project and its owner in one database transaction.
+### Fix, in TASK-068
+
+**What an answer means.** `assertWritten` in `serviceErrors.ts` is the one place that classifies a failed write. Database wording stays in the server log.
+
+| Outcome                      | HTTP | Code              | Meaning for the caller                                |
+| ---------------------------- | ---- | ----------------- | ----------------------------------------------------- |
+| Value not accepted           | 400  | `WRITE_REFUSED`   | Repeating it cannot help                              |
+| Contradicts what is saved    | 409  | `WRITE_CONFLICT`  | The saved record stays                                |
+| Database unavailable         | 503  | `WRITE_NOT_SAVED` | Nothing was saved. Repeat it                          |
+| No answer, or 5 s time limit | 504  | `WRITE_UNKNOWN`   | It may have been saved. Repeating it is safe with IDs |
+| Only a part was saved        | 500  | `WRITE_PARTIAL`   | The message says which part                           |
+| No permission                | 403  | None              | Unchanged. It is decided before anything is written   |
+
+- **Repeating a request.** The website chooses the ID of each task, run, message and tool call before the first request. The Worker uses it as the primary key, so a repeated request finds its own row. The same ID with different content is refused. These request fields are optional, and older requests still work.
+- **Tool calls.** One row per call. It is saved when the tool starts and completed when the tool returns. A row without a result means that the result is unknown. The website never starts the agent again because of a failed save, and the runtime refuses to start the same run twice.
+- **Completion.** The final message is saved first, then the result of the run, then the status of the task. If one step fails, the task is not completed, and repeating the request continues.
+- **Status order.** Only the newest run sets the status of a task, and only until it has ended. The update applies only if the task did not change since it was read. Otherwise it is decided again.
+- **Proposed changes.** A task waits for review only if a pending change is saved. An accepted change is never overwritten by another decision.
+- **Decisions.** If the files changed but the decision was not saved, the answer is a failure with `applied: true`. Accepting again saves the decision. The runtime remembers what it applied and does not apply it twice.
+- **Branch names.** Git keeps the branch it switched to. The answer is `BRANCH_NOT_SAVED` and names the branch.
+- **Partly created tasks and projects** are removed by their exact ID. If that also fails, the answer says so.
+- **Website.** Writes are sent in order and repeated after 1 s and 3 s. Nothing is sent after a missing record. The notice says so, and the next message in that conversation tries to save the rest.
+
+### Evidence
+
+Local only: see [TASK-068 verification](testing.md#task-068-verification--2026-12-23). The database was a fake, so constraints, triggers and joined queries still need the staging check in `hosted-failed-writes.spec.ts`.
+
+### Remaining limits
+
+- A restarted runtime forgets which changes it applied. Accepting such a change again is then checked against the files. It normally ends as a conflict, and the saved decision stays. A durable record belongs to TASK-062.
+- A decision that the website sends directly to the runtime is not recorded on the server. That also belongs to TASK-062.
+- Unsaved history is kept in the open page only. Closing the page loses the unsaved part on the server. The local copy stays.
+- On a hosted site the browser still blocks the final status of an interrupted or reviewed task (BUG-037).
+- Creating a workspace and joining a project report a failure correctly, but a repeated request after a lost answer can create a second workspace.
 
 ## BUG-031 — CI fails on `main` because Git fixtures need a global Git identity
 

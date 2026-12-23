@@ -22,8 +22,6 @@ export interface WriteOperation {
   method: 'POST' | 'PATCH';
   /** The database can be made to refuse it with input alone, so staging can test it too. */
   refusable?: boolean;
-  /** Known defects of BUG-030. A test that expects one starts to fail once it is fixed. */
-  open?: Array<'reports success' | 'leaves a partial record'>;
   prepare(fixture: Fixture, context: WriteContext): Promise<PreparedWrite>;
 }
 
@@ -81,7 +79,6 @@ const finishTask = (part: Partial<WriteOperation>): WriteOperation => ({
   name: 'save the task status',
   table: 'agent_tasks',
   method: 'PATCH',
-  open: ['reports success'],
   ...part,
   async prepare(fixture, context) {
     const { taskId } = await createTask(fixture, context);
@@ -108,7 +105,6 @@ export const writeOperations: WriteOperation[] = [
   createProject({
     name: 'create a project: its owner membership',
     table: 'project_members',
-    open: ['leaves a partial record'],
   }),
   {
     name: 'create a workspace',
@@ -142,19 +138,16 @@ export const writeOperations: WriteOperation[] = [
   startTask({
     name: 'start an agent task: its run',
     table: 'agent_runs',
-    open: ['reports success', 'leaves a partial record'],
   }),
   startTask({
     name: 'start an agent task: its first message',
     table: 'ai_conversations',
-    open: ['reports success', 'leaves a partial record'],
   }),
   {
     name: 'save an agent message',
     table: 'ai_conversations',
     method: 'POST',
     refusable: true,
-    open: ['reports success'],
     async prepare(fixture, context) {
       const { taskId } = await createTask(fixture, context);
       return {
@@ -173,7 +166,6 @@ export const writeOperations: WriteOperation[] = [
     table: 'tool_calls',
     method: 'POST',
     refusable: true,
-    open: ['reports success'],
     async prepare(fixture, context) {
       const { taskId, runId } = await createTask(fixture, context);
       return {
@@ -193,7 +185,6 @@ export const writeOperations: WriteOperation[] = [
     table: 'change_sets',
     method: 'POST',
     refusable: true,
-    open: ['reports success'],
     async prepare(fixture, context) {
       const { taskId, runId } = await createTask(fixture, context);
       return {
@@ -213,7 +204,6 @@ export const writeOperations: WriteOperation[] = [
     name: 'save a rejected change',
     table: 'change_sets',
     method: 'PATCH',
-    open: ['reports success'],
     async prepare(fixture, context) {
       const { taskId, runId } = await createTask(fixture, context);
       const response = await fixture.post(

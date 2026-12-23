@@ -15,6 +15,7 @@ import { TestRunner } from '../process/TestRunner.js';
 import {
   applyChangeSetInWorkspace,
   applyingWorkspaces,
+  appliedChangeSets,
   pendingChangeSets,
   validateWorkspaceId,
   resolveWorkspaceRoot,
@@ -184,6 +185,10 @@ export function registerRuntimeRpcHandlers(
       );
     }
 
+    const applied = appliedChangeSets.get(changeSetId);
+    if (applied?.workspaceRoot === wsRoot)
+      return { status: 'accepted', filePath: applied.filePath };
+
     const localProposal = pendingChangeSets.get(changeSetId);
     const pending = localProposal?.workspaceRoot === wsRoot ? localProposal : undefined;
     const remoteCs =
@@ -229,6 +234,12 @@ export function registerRuntimeRpcHandlers(
     const wsRoot = getSafeWsRoot(req.workspaceId);
     if (applyingWorkspaces.has(wsRoot))
       throw new RpcHandlerError('CHANGESET_BUSY', 'A changeset is currently being applied.', 409);
+    if (appliedChangeSets.get(changeSetId)?.workspaceRoot === wsRoot)
+      throw new RpcHandlerError(
+        'CHANGESET_ALREADY_APPLIED',
+        'This change was already applied to the files, so it cannot be rejected.',
+        409
+      );
     if (pendingChangeSets.get(changeSetId)?.workspaceRoot === wsRoot) {
       pendingChangeSets.delete(changeSetId);
     }

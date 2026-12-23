@@ -3,7 +3,11 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 type Row = Record<string, any>;
-type Failure = 'http-500' | 'network';
+/**
+ * `http-500` and `network` fail before the write. `answer-lost` stores it and then drops the
+ * connection. `hang` never answers and stores nothing.
+ */
+export type Failure = 'http-500' | 'network' | 'answer-lost' | 'hang';
 
 export const FAKE_SECRET_KEY = 'sb_secret_local_fixture_0123456789';
 export const FAKE_PUBLISHABLE_KEY = 'sb_publishable_local_fixture_0123456789';
@@ -41,6 +45,14 @@ const ALLOWED: Record<string, Record<string, string[]>> = {
   change_sets: { status: ['pending', 'accepted', 'rejected', 'stale', 'conflicted'] },
 };
 
+/** Times as PostgreSQL returns them. A filter with a time matches in either notation. */
+const asStoredTime = (value: unknown) =>
+  typeof value === 'string' && /^\d{4}-\d\d-\d\dT[\d:]+\.\d{3}Z$/.test(value)
+    ? value.replace('Z', '000+00:00')
+    : value;
+const storedRow = (row: Row): Row =>
+  Object.fromEntries(Object.entries(row).map(([column, value]) => [column, asStoredTime(value)]));
+
 /**
  * A small stand-in for the parts of Supabase that the Worker and the fixture use, over real
  * HTTP. It keeps rows, foreign keys and the constraints above. It is not PostgreSQL: results
@@ -53,6 +65,14 @@ export async function startFakeSupabase() {
   /** Requests that the current or last fault made fail. */
   let hits = 0;
   let membershipDelayMs = 0;
+  let interruption:
+    { table: string; method: string; action: () => Promise<unknown> | void } | undefined;
+  let lastUpdate = 0;
+  /** Like the `set_updated_at` trigger: every update gives the row a new, later time. */
+  const nextUpdate = () => {
+    lastUpdate = Math.max(Date.now(), lastUpdate + 1);
+    return asStoredTime(new Date(lastUpdate).toISOString());
+  };
   /** Method and path of every request, without its query. */
   const requests: string[] = [];
 
@@ -115,7 +135,8 @@ export async function startFakeSupabase() {
 
   const matches = (value: unknown, filter: string) => {
     const [, operator, operand] = filter.match(/^(eq|in|is)\.(.*)$/s) ?? [];
-    if (operator === 'eq') return String(value ?? '').toLowerCase() === operand.toLowerCase();
+    if (operator === 'eq')
+      return String(value ?? '').toLowerCase() === String(asStoredTime(operand)).toLowerCase();
     if (operator === 'is') return value == null;
     if (operator === 'in')
       return operand
@@ -153,7 +174,9 @@ export async function startFakeSupabase() {
     const url = new URL(req.url!, 'http://fake');
     const method = req.method!;
     requests.push(`${method} ${url.pathname}`);
+    let answerLost = false;
     const reply = (status: number, body?: unknown) => {
+      if (answerLost) return void req.socket.destroy();
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(body === undefined ? undefined : JSON.stringify(body));
     };
@@ -216,7 +239,15 @@ export async function startFakeSupabase() {
     if (fault && [table, '*'].includes(fault.table) && fault.methods.includes(method)) {
       hits++;
       if (fault.kind === 'network') return void req.socket.destroy();
-      return reply(500, { code: 'XX000', message: 'simulated database failure' });
+      if (fault.kind === 'hang') return;
+      if (fault.kind === 'http-500')
+        return reply(500, { code: 'XX000', message: 'simulated database failure' });
+      answerLost = true;
+    }
+    if (interruption?.table === table && interruption.method === method) {
+      const { action } = interruption;
+      interruption = undefined;
+      await action();
     }
     const filters = [...url.searchParams]
       .filter(([name]) => !['select', 'order', 'limit', 'on_conflict', 'columns'].includes(name))
@@ -253,10 +284,12 @@ export async function startFakeSupabase() {
       for (const input of [body].flat()) {
         const problem = violation(table, input);
         if (problem) return reply(problem.code === '23503' ? 409 : 400, problem);
+        if (!unique && tables[table].some((row) => row.id === input.id))
+          return reply(409, { code: '23505', message: 'violates unique constraint' });
         const existing =
           unique && tables[table].find((row) => unique.every((key) => row[key] === input[key]));
-        const row = existing ?? { id: randomUUID(), created_at: now, updated_at: now };
-        Object.assign(row, input);
+        const row = existing ?? storedRow({ id: randomUUID(), created_at: now, updated_at: now });
+        Object.assign(row, storedRow(input));
         if (!existing) tables[table].push(row);
         added.push(row);
       }
@@ -268,7 +301,7 @@ export async function startFakeSupabase() {
     if (method === 'PATCH') {
       const problem = violation(table, body);
       if (problem) return reply(400, problem);
-      for (const row of affected) Object.assign(row, body);
+      for (const row of affected) Object.assign(row, storedRow(body), { updated_at: nextUpdate() });
     } else {
       for (const row of affected) remove(table, row.id);
     }
@@ -290,6 +323,10 @@ export async function startFakeSupabase() {
     },
     recover() {
       fault = undefined;
+    },
+    /** Runs the action once, right before the next such request takes effect. */
+    interrupt(table: string, method: string, action: () => Promise<unknown> | void) {
+      interruption = { table, method, action };
     },
     delayMembership(ms: number) {
       membershipDelayMs = ms;

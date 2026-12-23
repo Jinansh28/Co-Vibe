@@ -21,7 +21,7 @@
 
 ```text
 Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-067 (Hosted acceptance preparation, "Task 17") — built and checked locally, waiting for review. No hosted test has run
+Current Task:       TASK-068 (BUG-030 persistence integrity, "Task 18") — built and checked locally, waiting for review. No hosted test has run
 Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verification)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -2742,7 +2742,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 ### TASK-067 — Hosted acceptance preparation and load-test design (Priority P0)
 
-- **Status:** READY FOR REVIEW (2026-12-23). Known as "Task 17". Depends on TASK-066. Local work only.
+- **Status:** COMMITTED LOCALLY (2026-12-23). Known as "Task 17". Depends on TASK-066. Local work only.
 - **Test resources:** every hosted test records exact IDs in a local journal. `staging:test:leftovers` lists, and `staging:test:cleanup` deletes named IDs after a typed confirmation. See the [migration runbook](staging/migration-runbook.md#test-identities-and-cleanup).
 - **Acceptance scenarios:** member removal, large documents, failed writes and two runtimes, in `tests/acceptance/scenarios/`. The same scenarios run in two places: `tests/acceptance/local/` against local fakes, labelled `SIMULATED`, and `tests/e2e/hosted-*.spec.ts` against staging, labelled `HOSTED`.
 - **Load test:** [design proposal](staging/load-test-design.md) only. No collaboration code changed.
@@ -2751,6 +2751,18 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Expected to fail on staging:** failed writes (BUG-030), Git and approvals through the Worker, and the existing runtime pairing test (both TASK-061).
 - **Not proven:** anything on staging. BUG-026 stays open and the release decision is still **NO-GO**.
 - **Next, each with its own approval:** the load-test design, the BUG-030 fix, a redeployment from the commit under test, and the hosted tests.
+
+### TASK-068 — Persistence integrity for agent history, decisions and branch names (Priority P0)
+
+- **Status:** READY FOR REVIEW (2026-12-23). Known as "Task 18". Fixes BUG-030 locally. No migration, deployment or hosted test.
+- **Root causes and design:** [BUG-030](bugs.md#bug-030--the-worker-reports-success-for-database-writes-that-failed).
+- **Worker:** `serviceErrors.ts`, `database.ts`, `agentHistoryService.ts`, `projectService.ts`, and the routes `agentHistory.ts`, `changesets.ts` and `git.ts`.
+- **Runtime:** `pairingServer.ts` and `runtimeRpcHandlers.ts` remember applied changes and started runs, in memory.
+- **Website:** `historyWriter.ts` is new and `AgentPanel.tsx` uses it. The layout did not change.
+- **Validation:** [local results](testing.md#task-068-verification--2026-12-23).
+- **Not proven:** behavior with a real PostgreSQL and on staging. BUG-030 stays open until the hosted failed-writes test passes, and the release decision is still **NO-GO**.
+- **Deployment note:** deploy the Worker before the website, and both from the same commit. An older website with the new Worker shows its notice about unsynchronized history for further messages.
+- **Left for their own tasks:** TASK-061, TASK-062 and BUG-037.
 
 ### Engineering audit follow-up — 2026-12-16
 

@@ -20,6 +20,7 @@ import {
   type ReviewOutcome,
 } from './agentHistory.js';
 import { makeRunRequest, readAgentProgress } from './agentRun.js';
+import { HistoryWriter, writeResult, type HistoryWrite } from './historyWriter.js';
 import './agent.css';
 import type { ReviewContext } from '../changeset/reviewModel.js';
 
@@ -197,6 +198,25 @@ function AgentWorkspacePanel({
     [token]
   );
 
+  // A long run can outlive the access token it started with.
+  const historyFetchRef = useRef(historyFetch);
+  historyFetchRef.current = historyFetch;
+  /** Unsaved history by conversation. A further message in it first saves what is missing. */
+  const writers = useRef(new Map<string, HistoryWriter>());
+  const sendWrite = async ({ path, body, method = 'POST' }: HistoryWrite) => {
+    if (permissions.current.readOnly || !permissions.current.historyAllowed) return 'refused';
+    try {
+      const response = await historyFetchRef.current(path, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return writeResult(response.status);
+    } catch {
+      return 'retry';
+    }
+  };
+
   const publish = (record: AgentTaskRecord | null) => {
     taskRef.current = record;
     if (mounted.current) setTask(record);
@@ -344,6 +364,18 @@ function AgentWorkspacePanel({
     followsTail.current = true;
   };
 
+  /** The first save was late, so the conversation started as a local one. */
+  const confirmServerTask = (id: string) => {
+    const saved = recordsRef.current.find((record) => record.id === id);
+    if (!saved || saved.serverTask) return;
+    if (taskRef.current?.id === id) publish({ ...taskRef.current, serverTask: true });
+    recordsRef.current = recordsRef.current.map((record) =>
+      record.id === id ? { ...record, serverTask: true } : record
+    );
+    writeHistory(cacheKey, recordsRef.current);
+    if (mounted.current) setRecords(recordsRef.current);
+  };
+
   const executeTask = async (
     textToSend: string,
     code: CodeSnippetAttachment | null,
@@ -371,33 +403,35 @@ function AgentWorkspacePanel({
     let taskId = previous?.id || crypto.randomUUID();
     let runId = crypto.randomUUID();
     let serverTask = previous?.serverTask === true;
-    let syncFailed = false;
+    let writer = writers.current.get(taskId);
+    // A conversation that exists only in this browser has nothing to synchronize with.
+    const saving = Boolean(workspaceId && (!previous || serverTask || (writer && !writer.refused)));
+    if (!writer || writer.refused) writer = new HistoryWriter(sendWrite);
+    const history = writer;
+    history.startRun();
+    let openToolCall: string | undefined;
     let record: AgentTaskRecord | null = null;
-    let writes = Promise.resolve();
     let lastState: ActivityEvent['state'] | undefined;
     let lastMessage = '';
     let lastTerminal: ActivityEvent | undefined;
     const startedAt = new Date().toISOString();
-    const sync = (path: string, body: unknown, method = 'POST') => {
-      if (!serverTask) return;
-      writes = writes.then(async () => {
-        if (syncFailed || permissions.current.readOnly || !permissions.current.historyAllowed)
-          return;
-        try {
-          const response = await historyFetch(path, {
-            method,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          });
-          if (!response.ok) syncFailed = true;
-        } catch {
-          syncFailed = true;
-        }
-      });
+    const sync = (path: string, body: unknown, method?: 'PATCH') => {
+      if (saving) history.add({ path, body, method });
     };
     const taskPath = () => '/api/v1/agent/tasks/' + encodeURIComponent(taskId);
-    const writeProgress = (event: ActivityEvent) =>
-      sync(taskPath() + '/runs/' + encodeURIComponent(runId) + '/progress', event);
+    const writeProgress = (event: ActivityEvent) => {
+      // The runtime runs one tool at a time, so a result belongs to the call that is open.
+      let toolCallId: string | undefined;
+      if (event.stepName === 'Execute Tool') toolCallId = openToolCall = crypto.randomUUID();
+      else if (event.stepName === 'Tool Result') {
+        toolCallId = openToolCall;
+        openToolCall = undefined;
+      }
+      sync(taskPath() + '/runs/' + encodeURIComponent(runId) + '/progress', {
+        ...event,
+        toolCallId,
+      });
+    };
     const update = (event: ActivityEvent) => {
       if (!record) return;
       const latest = taskRef.current?.id === record.id ? taskRef.current : record;
@@ -413,30 +447,39 @@ function AgentWorkspacePanel({
     let outcome = 'interrupted';
     let requestRejected = false;
     try {
-      if (workspaceId && (!previous || serverTask)) {
-        try {
-          const path = previous
-            ? '/api/v1/agent/tasks/' + encodeURIComponent(taskId) + '/conversations'
-            : '/api/v1/workspaces/' + encodeURIComponent(workspaceId) + '/agent/tasks';
-          const response = await historyFetch(path, {
+      if (saving && workspaceId) {
+        const first: HistoryWrite = previous
+          ? {
+              path: taskPath() + '/conversations',
+              body: { id: crypto.randomUUID(), runId, role: 'user', content: text },
+            }
+          : {
+              path: '/api/v1/workspaces/' + encodeURIComponent(workspaceId) + '/agent/tasks',
+              body: { prompt: text, taskId, runId },
+            };
+        // What an earlier message still misses has to be saved before this one.
+        if (!(await history.finish([]))) history.add(first);
+        else {
+          const response = await historyFetch(first.path, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(previous ? { role: 'user', content: text } : { prompt: text }),
-          });
-          if (denied(response)) throw new HistoryDenied('Workspace agent access was denied.');
-          if (!response.ok) throw new Error('History service unavailable.');
-          if (!previous) {
-            const created = await response.json();
-            if (typeof created.taskId !== 'string' || typeof created.runId !== 'string')
-              throw new Error('The task service did not return a task and run ID.');
-            taskId = created.taskId;
-            runId = created.runId;
-            serverTask = true;
+            body: JSON.stringify(first.body),
+          }).catch(() => null);
+          if (response && denied(response))
+            throw new HistoryDenied('Workspace agent access was denied.');
+          const result = response ? writeResult(response.status) : 'retry';
+          if (result === 'retry') history.add(first);
+          else if (result === 'refused') history.refuse();
+          else if (!previous) {
+            const created = await response!.json().catch(() => null);
+            if (typeof created?.taskId === 'string' && typeof created.runId === 'string') {
+              taskId = created.taskId;
+              runId = created.runId;
+              serverTask = true;
+            } else history.refuse();
           }
-        } catch (reason) {
-          if (reason instanceof HistoryDenied) throw reason;
-          syncFailed = true;
         }
+        writers.current.set(taskId, history);
       }
       if (permissions.current.readOnly || !permissions.current.historyAllowed)
         throw new HistoryDenied('Workspace edit access is required.');
@@ -515,6 +558,7 @@ function AgentWorkspacePanel({
           // response using the existing conversation endpoint while review stays pending.
           if (lastTerminal.message)
             sync(taskPath() + '/conversations', {
+              id: runId,
               role: 'assistant',
               content: lastTerminal.message,
             });
@@ -535,7 +579,6 @@ function AgentWorkspacePanel({
           source: 'client',
         });
     } finally {
-      await writes;
       if (record) {
         const latest = taskRef.current?.id === record.id ? taskRef.current : record;
         const result: AgentTaskRecord = {
@@ -555,30 +598,16 @@ function AgentWorkspacePanel({
           changesForTask(result).some((change) => change.status === 'pending')
         )
           result.status = 'awaiting_review';
-        if (
-          serverTask &&
-          !syncFailed &&
-          permissions.current.historyAllowed &&
-          !permissions.current.readOnly &&
-          ['awaiting_review', 'interrupted', 'failed'].includes(result.status)
-        ) {
-          try {
-            const response = await historyFetch(
-              '/api/v1/agent/tasks/' + encodeURIComponent(taskId) + '/status',
-              {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  status: result.status === 'interrupted' ? 'failed' : result.status,
-                  ...(failure ? { error: failure } : {}),
-                }),
-              }
-            );
-            if (!response.ok) syncFailed = true;
-          } catch {
-            syncFailed = true;
-          }
-        }
+        if (['awaiting_review', 'interrupted', 'failed'].includes(result.status))
+          sync(
+            taskPath() + '/status',
+            {
+              status: result.status === 'interrupted' ? 'failed' : result.status,
+              runId,
+              ...(failure ? { error: failure } : {}),
+            },
+            'PATCH'
+          );
         const runSummary = {
           id: runId,
           status: outcome,
@@ -615,9 +644,17 @@ function AgentWorkspacePanel({
             if (code) current.onClearSnippet?.();
           }
         }
-        if (syncFailed)
+      }
+      // The answer is on screen by now. Saving may take longer and must not block the next message.
+      const saved = !saving || !record || (await history.finish());
+      if (saved && record && saving && !serverTask) confirmServerTask(record.id);
+      if (mounted.current) {
+        if (!saved)
           setSyncWarning(
-            'History could not be fully synchronized. This run is available in the local workspace history.'
+            'History could not be fully synchronized. This run is available in the local workspace history.' +
+              (history.refused
+                ? ''
+                : ' Your next message in this conversation will try to save the rest.')
           );
         if (!permissions.current.historyDenied) void fetchHistory();
       }

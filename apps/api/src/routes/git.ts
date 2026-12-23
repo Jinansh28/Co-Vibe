@@ -14,6 +14,7 @@ import {
   RuntimeTimeoutError,
   sendRuntimeRpc,
 } from '../services/runtimeBridge.js';
+import { WriteError } from '../services/serviceErrors.js';
 
 export const gitRoutes = new Hono<Env>();
 
@@ -77,6 +78,36 @@ function handleGitRpcError(c: Context<Env>, err: unknown): Response {
   );
 }
 
+/**
+ * Saves the branch that Git already uses. A failure is reported as exactly that. Git is not
+ * switched back, because its state is the correct one.
+ */
+async function saveBranch(
+  c: Context<Env>,
+  workspaceId: string,
+  branch: string,
+  alreadyDone: string
+): Promise<Response | null> {
+  try {
+    await getProjectService(c.env).updateWorkspaceBranch(workspaceId, branch);
+    return null;
+  } catch (err) {
+    if (!(err instanceof WriteError)) throw err;
+    return c.json(
+      {
+        success: false,
+        error: err.toJSON().error,
+        code: 'BRANCH_NOT_SAVED',
+        branch,
+        message:
+          `${alreadyDone}, but Co-Vibe could not confirm that the branch name was saved. ` +
+          `Switch to "${branch}" again to save it.`,
+      },
+      err.status
+    );
+  }
+}
+
 gitRoutes.get('/:workspaceId/status', async (c) => {
   const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, false);
@@ -133,19 +164,15 @@ gitRoutes.post('/:workspaceId/branch', async (c) => {
     );
   }
 
+  const branch = parsed.data.branchName;
   try {
-    await sendRuntimeRpc(workspaceId, c.get('authUser').sub, 'git.branch', {
-      branchName: parsed.data.branchName,
-    });
-    await getProjectService(c.env).updateWorkspaceBranch(workspaceId, parsed.data.branchName);
-
-    return c.json({
-      success: true,
-      branch: parsed.data.branchName,
-    });
+    await sendRuntimeRpc(workspaceId, c.get('authUser').sub, 'git.branch', { branchName: branch });
   } catch (err) {
     return handleGitRpcError(c, err);
   }
+
+  const failure = await saveBranch(c, workspaceId, branch, `Git switched to "${branch}"`);
+  return failure ?? c.json({ success: true, branch });
 });
 
 gitRoutes.post('/:workspaceId/commit', async (c) => {
@@ -225,8 +252,9 @@ gitRoutes.post('/:workspaceId/clone', async (c) => {
     authToken = null;
   }
 
+  let result: { branch?: string } | undefined;
   try {
-    const result = await sendRuntimeRpc<{ branch?: string }>(
+    result = await sendRuntimeRpc<{ branch?: string }>(
       workspaceId,
       c.get('authUser').sub,
       'git.clone',
@@ -237,17 +265,18 @@ gitRoutes.post('/:workspaceId/clone', async (c) => {
       },
       30000
     );
-
-    if (result?.branch) {
-      await getProjectService(c.env).updateWorkspaceBranch(workspaceId, result.branch);
-    }
-
-    return c.json({
-      success: true,
-      repoUrl: parsed.data.repoUrl,
-      ...(result?.branch ? { branch: result.branch } : {}),
-    });
   } catch (err) {
     return handleGitRpcError(c, err);
   }
+
+  const failure =
+    result?.branch &&
+    (await saveBranch(c, workspaceId, result.branch, 'The repository was cloned'));
+  if (failure) return failure;
+
+  return c.json({
+    success: true,
+    repoUrl: parsed.data.repoUrl,
+    ...(result?.branch ? { branch: result.branch } : {}),
+  });
 });

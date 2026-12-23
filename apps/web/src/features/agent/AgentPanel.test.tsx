@@ -93,6 +93,8 @@ describe('AgentPanel', () => {
   let historyStatus: number;
   let createStatus: number;
   let detailStatus: number;
+  /** Answers to history writes, by the end of their address. Used up in order, then HTTP 200. */
+  let writeStatuses: Record<string, number[]>;
   let serverTasks: AgentTaskRecord[];
   let runHandler: (request: RunPayload) => Promise<Response>;
 
@@ -101,6 +103,7 @@ describe('AgentPanel', () => {
     runRequests = [];
     calls = [];
     historyStatus = createStatus = detailStatus = 200;
+    writeStatuses = {};
     serverTasks = [past];
     runHandler = async (payload) =>
       new Response(
@@ -119,6 +122,12 @@ describe('AgentPanel', () => {
         const method = init?.method || 'GET';
         const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
         calls.push({ url, method, body });
+        const failure =
+          method !== 'GET' &&
+          Object.entries(writeStatuses)
+            .find(([end]) => url.endsWith(end))?.[1]
+            .shift();
+        if (failure) return response({ error: 'Not saved' }, failure);
         if (url.includes('/api/v1/agent/info'))
           return response({ ok: true, provider: 'Ollama', model: 'fixture-model' });
         if (url.includes('/api/v1/agent/run')) {
@@ -517,6 +526,104 @@ describe('AgentPanel', () => {
     expect(runRequests).toHaveLength(1);
     await act(async () => view.rerender(panel({ ...props, autoRequestId: 2 })));
     await waitFor(() => expect(runRequests).toHaveLength(2));
+  });
+
+  describe('when the history service fails', () => {
+    const writes = (end: string) =>
+      calls.filter(({ url, method }) => method !== 'GET' && url.endsWith(end));
+    const tools = [
+      { state: 'EXECUTING', stepName: 'Execute Tool', message: 'Executing tool read_file' },
+      { state: 'EXECUTING', stepName: 'Tool Result', message: 'Tool read_file finished' },
+    ];
+    const done = { state: 'SUCCESS', stepName: 'Task Complete', message: 'All done.' };
+    const warning = () => screen.queryByText(/could not be fully synchronized/);
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 200 });
+      runHandler = async (payload) => new Response(events(payload, [...tools, done]));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('repeats a failed write with the same IDs, keeps the order, and runs the agent once', async () => {
+      writeStatuses = { '/progress': [200, 503, 504] };
+      render(panel({ workspaceId: workspace }));
+      await submit('Inspect files');
+      await screen.findByText('All done.');
+      await waitFor(() => expect(writes('/progress')).toHaveLength(5), { timeout: 8000 });
+      const sent = writes('/progress').map(({ body }) => body as Record<string, string>);
+      expect(sent.map(({ stepName }) => stepName)).toEqual([
+        'Execute Tool',
+        'Tool Result',
+        'Tool Result',
+        'Tool Result',
+        'Task Complete',
+      ]);
+      const ids = new Set(sent.slice(0, 4).map(({ toolCallId }) => toolCallId));
+      expect(ids.size).toBe(1);
+      expect([...ids][0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(sent[4].toolCallId).toBeUndefined();
+      expect(runRequests).toHaveLength(1);
+      expect(warning()).toBeNull();
+    });
+
+    it('never sends the completion over a missing record, says so, and saves it later', async () => {
+      writeStatuses = { '/progress': Array(6).fill(503) };
+      render(panel({ workspaceId: workspace }));
+      await submit('Inspect files');
+      await screen.findByText('All done.');
+      await waitFor(() => expect(warning()).not.toBeNull(), { timeout: 20000 });
+      expect(
+        writes('/progress').map(({ body }) => (body as { stepName: string }).stepName)
+      ).not.toContain('Task Complete');
+      expect(runRequests).toHaveLength(1);
+
+      writeStatuses = {};
+      calls = [];
+      await submit('Continue');
+      await waitFor(() => expect(writes('/progress').length).toBeGreaterThanOrEqual(6), {
+        timeout: 8000,
+      });
+      const order = calls
+        .filter(({ method }) => method !== 'GET')
+        .map(({ url, body }) =>
+          url.endsWith('/conversations') ? 'message' : (body as { stepName?: string }).stepName
+        );
+      // What the first message still missed, then the second message with its own run.
+      expect(order.slice(0, 4)).toEqual([
+        'Execute Tool',
+        'Tool Result',
+        'Task Complete',
+        'message',
+      ]);
+      const [message] = writes('/conversations');
+      expect(message.body).toMatchObject({ runId: runRequests[1].runId, content: 'Continue' });
+      expect(runRequests).toHaveLength(2);
+    }, 40000);
+
+    it('repeats a failed start with the IDs that the agent already runs with', async () => {
+      writeStatuses = { '/agent/tasks': [503] };
+      render(panel({ workspaceId: workspace }));
+      await submit('Inspect files');
+      await screen.findByText('All done.');
+      await waitFor(() => expect(writes('/progress')).toHaveLength(3), { timeout: 8000 });
+      const [first, second] = writes('/agent/tasks').map(({ body }) => body);
+      expect(second).toEqual(first);
+      expect(first).toEqual({
+        prompt: 'Inspect files',
+        taskId: runRequests[0].taskId,
+        runId: runRequests[0].runId,
+      });
+      expect(runRequests).toHaveLength(1);
+    });
+
+    it('stops after a refusal and says that the run is only stored here', async () => {
+      writeStatuses = { '/progress': [409] };
+      render(panel({ workspaceId: workspace }));
+      await submit('Inspect files');
+      await screen.findByText('All done.');
+      await waitFor(() => expect(warning()).not.toBeNull());
+      expect(warning()?.textContent).not.toContain('try to save the rest');
+      expect(writes('/progress')).toHaveLength(1);
+    });
   });
 
   it('uses the configured API origin for history requests', async () => {

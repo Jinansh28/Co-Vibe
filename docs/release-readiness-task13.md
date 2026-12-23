@@ -106,3 +106,7 @@ Hosted tests no longer read `TASK13_*` names. They start only with `pnpm staging
 Hosted tests now exist for member removal, large documents, failed writes and two runtimes. They have only been rehearsed locally. A measurement design for the 300 ms target is ready for review.
 
 BUG-030 is recorded with evidence and blocks release: the Worker can report that agent history or a branch name was saved when it was not. BUG-037 stops the website from saving an agent task's status. Three of the nine hosted tests are expected to fail until BUG-030 and TASK-061 are fixed. The recommendation remains **NO-GO**.
+
+## 12. Addendum — TASK-068, 2026-12-23
+
+BUG-030 is fixed and tested locally: a failed write is no longer reported as saved, and repeating a request does not save or apply anything twice. It still blocks release until the hosted failed-writes test passes on a deployed Worker. Two hosted tests are still expected to fail because of TASK-061. The recommendation remains **NO-GO**.

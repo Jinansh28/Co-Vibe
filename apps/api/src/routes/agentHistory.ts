@@ -2,8 +2,9 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { normalizeWorkspaceId } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
-import { getAgentHistoryService } from '../services/agentHistoryService.js';
+import { AGENT_TASK_STATUSES, getAgentHistoryService } from '../services/agentHistoryService.js';
 import { getProjectService } from '../services/projectService.js';
+import { WriteError } from '../services/serviceErrors.js';
 
 export const agentHistoryRoutes = new Hono<Env>();
 
@@ -57,20 +58,79 @@ async function authorizeTaskAccess(
   return authorizeWorkspaceAccess(c, workspaceId, requireWrite);
 }
 
-const CreateAgentTaskSchema = z.object({
-  prompt: z.string().trim().min(1, 'Prompt cannot be empty'),
+/** IDs from the caller make a repeated request safe. The database returns them in lowercase. */
+const IdSchema = z.string().uuid().toLowerCase();
+
+const CreateAgentTaskSchema = z
+  .object({
+    prompt: z.string().trim().min(1, 'Prompt cannot be empty'),
+    taskId: IdSchema.optional(),
+    runId: IdSchema.optional(),
+  })
+  .refine((body) => Boolean(body.taskId) === Boolean(body.runId), {
+    message: 'taskId and runId must be sent together',
+  });
+
+const AddConversationSchema = z
+  .object({
+    id: IdSchema.optional(),
+    /** Starts this run of the task, for a further message in a conversation. */
+    runId: IdSchema.optional(),
+    role: z.enum(['system', 'user', 'assistant', 'tool']),
+    content: z.string().min(1, 'Content cannot be empty'),
+    tool_calls: z.any().optional(),
+  })
+  .refine((body) => body.id || !body.runId, { message: 'runId needs a message id' });
+
+const DiffDataSchema = z
+  .object({ changeSetId: z.string().min(1).optional(), filePath: z.string().optional() })
+  .passthrough();
+
+const ProgressEventSchema = z.object({
+  state: z.string().optional(),
+  stepName: z.string().optional(),
+  message: z.string().optional(),
+  diffData: DiffDataSchema.optional(),
+  toolCallId: IdSchema.optional(),
+});
+
+const TaskProgressSchema = z.object({ runId: z.string().min(1).toLowerCase() });
+
+const RunChangeSetSchema = z.object({
+  patch: z.string().optional(),
+  diffData: DiffDataSchema.optional(),
+  changedFiles: z.array(z.string()).optional(),
+  changeSetId: z.string().min(1).optional(),
 });
 
 const SaveChangeSetSchema = z.object({
-  runId: z.string().min(1),
+  changeSetId: IdSchema.optional(),
+  runId: z.string().min(1).toLowerCase(),
   patch: z.string(),
   changedFiles: z.array(z.string()).default([]),
 });
 
 const UpdateTaskStatusSchema = z.object({
-  status: z.string().min(1),
+  status: z.enum(AGENT_TASK_STATUSES),
   error: z.string().optional(),
+  runId: IdSchema.optional(),
 });
+
+/** The task or run in the address. */
+const idParam = (c: Context<Env>, name: string) => (c.req.param(name) ?? '').toLowerCase();
+
+const badRequest = (c: Context<Env>, message: string) =>
+  c.json({ error: 'Bad Request', message }, 400);
+
+async function readJson(c: Context<Env>): Promise<{ body: unknown } | { failure: Response }> {
+  try {
+    return { body: await c.req.json() };
+  } catch {
+    return { failure: badRequest(c, 'Invalid JSON payload') };
+  }
+}
+
+const problem = (error: z.ZodError) => error.errors[0]?.message || 'Validation failed';
 
 // GET /api/v1/workspaces/:wsId/agent/tasks
 agentHistoryRoutes.get('/workspaces/:wsId/agent/tasks', async (c) => {
@@ -89,32 +149,19 @@ agentHistoryRoutes.post('/workspaces/:wsId/agent/tasks', async (c) => {
   const authError = await authorizeWorkspaceAccess(c, wsId, true);
   if (authError) return authError;
 
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Bad Request', message: 'Invalid JSON payload' }, 400);
-  }
+  const json = await readJson(c);
+  if ('failure' in json) return json.failure;
+  const parsed = CreateAgentTaskSchema.safeParse(json.body);
+  if (!parsed.success) return badRequest(c, problem(parsed.error));
 
-  const parsed = CreateAgentTaskSchema.safeParse(body);
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: 'Bad Request',
-        message: parsed.error.errors[0]?.message || 'Validation failed',
-      },
-      400
-    );
-  }
-
-  const service = getAgentHistoryService(c.env);
-  const result = await service.createTask(wsId, parsed.data.prompt);
+  const { prompt, taskId, runId } = parsed.data;
+  const result = await getAgentHistoryService(c.env).createTask(wsId, prompt, { taskId, runId });
   return c.json(result, 201);
 });
 
 // GET /api/v1/agent/tasks/:taskId
 agentHistoryRoutes.get('/agent/tasks/:taskId', async (c) => {
-  const taskId = c.req.param('taskId');
+  const taskId = idParam(c, 'taskId');
   const authError = await authorizeTaskAccess(c, taskId, false);
   if (authError) return authError;
 
@@ -128,173 +175,133 @@ agentHistoryRoutes.get('/agent/tasks/:taskId', async (c) => {
   return c.json({ task });
 });
 
-const AddConversationSchema = z.object({
-  role: z.enum(['system', 'user', 'assistant', 'tool']),
-  content: z.string().min(1, 'Content cannot be empty'),
-  tool_calls: z.any().optional(),
-});
-
 // POST /api/v1/agent/tasks/:taskId/conversations
 agentHistoryRoutes.post('/agent/tasks/:taskId/conversations', async (c) => {
-  const taskId = c.req.param('taskId');
+  const taskId = idParam(c, 'taskId');
   const authError = await authorizeTaskAccess(c, taskId, true);
   if (authError) return authError;
 
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Bad Request', message: 'Invalid JSON payload' }, 400);
-  }
+  const json = await readJson(c);
+  if ('failure' in json) return json.failure;
+  const parsed = AddConversationSchema.safeParse(json.body);
+  if (!parsed.success) return badRequest(c, problem(parsed.error));
 
-  const parsed = AddConversationSchema.safeParse(body);
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: 'Bad Request',
-        message: parsed.error.errors[0]?.message || 'Validation failed',
-      },
-      400
-    );
-  }
-
+  const { id, runId, role, content, tool_calls } = parsed.data;
   const service = getAgentHistoryService(c.env);
-  await service.addConversation(
-    taskId,
-    parsed.data.role,
-    parsed.data.content,
-    parsed.data.tool_calls
-  );
+  await service.addConversation(taskId, role, content, tool_calls, id);
+  if (runId) {
+    await service.startRun(taskId, runId).catch((err) => {
+      if (!(err instanceof WriteError) || err.outcome === 'conflict') throw err;
+      throw new WriteError(
+        'partial',
+        'The message was saved, but the start of its run was not confirmed. You can try again.'
+      );
+    });
+  }
   return c.json({ ok: true }, 201);
 });
 
+async function saveEvent(c: Context<Env>, taskId: string, runId: string, event: unknown) {
+  const parsed = ProgressEventSchema.safeParse(event);
+  if (!parsed.success) return badRequest(c, problem(parsed.error));
+  await getAgentHistoryService(c.env).recordProgressEvent(taskId, runId, parsed.data);
+  return c.json({ ok: true });
+}
+
+const eventOf = (body: unknown) => (body as { event?: unknown } | null)?.event ?? body;
+
 // POST /api/v1/agent/tasks/:taskId/runs/:runId/progress
 agentHistoryRoutes.post('/agent/tasks/:taskId/runs/:runId/progress', async (c) => {
-  const taskId = c.req.param('taskId');
+  const taskId = idParam(c, 'taskId');
   const authError = await authorizeTaskAccess(c, taskId, true);
   if (authError) return authError;
 
-  const runId = c.req.param('runId');
-  let body: any;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Bad Request', message: 'Invalid JSON payload' }, 400);
-  }
-
-  const event = body?.event || body;
-  const service = getAgentHistoryService(c.env);
-  await service.recordProgressEvent(taskId, runId, event);
-  return c.json({ ok: true });
+  const json = await readJson(c);
+  if ('failure' in json) return json.failure;
+  return saveEvent(c, taskId, idParam(c, 'runId'), eventOf(json.body));
 });
 
 // POST /api/v1/agent/tasks/:taskId/runs/:runId/changeset
 agentHistoryRoutes.post('/agent/tasks/:taskId/runs/:runId/changeset', async (c) => {
-  const taskId = c.req.param('taskId');
+  const taskId = idParam(c, 'taskId');
   const authError = await authorizeTaskAccess(c, taskId, true);
   if (authError) return authError;
 
-  const runId = c.req.param('runId');
-  let body: any;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Bad Request', message: 'Invalid JSON payload' }, 400);
-  }
+  const json = await readJson(c);
+  if ('failure' in json) return json.failure;
+  const parsed = RunChangeSetSchema.safeParse(json.body);
+  if (!parsed.success) return badRequest(c, problem(parsed.error));
 
-  const patch = body?.patch || (body?.diffData ? JSON.stringify(body.diffData) : '');
-  const changedFiles =
-    body?.changedFiles || (body?.diffData?.filePath ? [body.diffData.filePath] : []);
-  const service = getAgentHistoryService(c.env);
-  const changeSetId = await service.saveChangeSet(
+  const { patch, diffData, changedFiles, changeSetId: id } = parsed.data;
+  const changeSetId = await getAgentHistoryService(c.env).saveChangeSet(
     taskId,
-    runId,
-    patch,
-    changedFiles,
-    body?.changeSetId
+    idParam(c, 'runId'),
+    patch || (diffData ? JSON.stringify(diffData) : ''),
+    changedFiles ?? (diffData?.filePath ? [diffData.filePath] : []),
+    id
   );
   return c.json({ changeSetId }, 201);
 });
 
 // POST /api/v1/agent/tasks/:taskId/progress
 agentHistoryRoutes.post('/agent/tasks/:taskId/progress', async (c) => {
-  const taskId = c.req.param('taskId');
+  const taskId = idParam(c, 'taskId');
   const authError = await authorizeTaskAccess(c, taskId, true);
   if (authError) return authError;
 
-  let body: any;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Bad Request', message: 'Invalid JSON payload' }, 400);
-  }
-
-  const runId = body?.runId || 'run-default';
-  const event = body?.event || body;
-  const service = getAgentHistoryService(c.env);
-  await service.recordProgressEvent(taskId, runId, event);
-  return c.json({ ok: true });
+  const json = await readJson(c);
+  if ('failure' in json) return json.failure;
+  const run = TaskProgressSchema.safeParse(json.body);
+  if (!run.success) return badRequest(c, 'runId is required');
+  return saveEvent(c, taskId, run.data.runId, eventOf(json.body));
 });
 
 // POST /api/v1/agent/tasks/:taskId/changesets
 agentHistoryRoutes.post('/agent/tasks/:taskId/changesets', async (c) => {
-  const taskId = c.req.param('taskId');
+  const taskId = idParam(c, 'taskId');
   const authError = await authorizeTaskAccess(c, taskId, true);
   if (authError) return authError;
 
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Bad Request', message: 'Invalid JSON payload' }, 400);
-  }
+  const json = await readJson(c);
+  if ('failure' in json) return json.failure;
+  const parsed = SaveChangeSetSchema.safeParse(json.body);
+  if (!parsed.success) return badRequest(c, problem(parsed.error));
 
-  const parsed = SaveChangeSetSchema.safeParse(body);
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: 'Bad Request',
-        message: parsed.error.errors[0]?.message || 'Validation failed',
-      },
-      400
-    );
-  }
-
-  const service = getAgentHistoryService(c.env);
-  const changeSetId = await service.saveChangeSet(
+  const { runId, patch, changedFiles, changeSetId: id } = parsed.data;
+  const changeSetId = await getAgentHistoryService(c.env).saveChangeSet(
     taskId,
-    parsed.data.runId,
-    parsed.data.patch,
-    parsed.data.changedFiles
+    runId,
+    patch,
+    changedFiles,
+    id
   );
   return c.json({ changeSetId }, 201);
 });
 
 // PATCH /api/v1/agent/tasks/:taskId/status
 agentHistoryRoutes.patch('/agent/tasks/:taskId/status', async (c) => {
-  const taskId = c.req.param('taskId');
+  const taskId = idParam(c, 'taskId');
   const authError = await authorizeTaskAccess(c, taskId, true);
   if (authError) return authError;
 
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Bad Request', message: 'Invalid JSON payload' }, 400);
-  }
+  const json = await readJson(c);
+  if ('failure' in json) return json.failure;
+  const parsed = UpdateTaskStatusSchema.safeParse(json.body);
+  if (!parsed.success) return badRequest(c, problem(parsed.error));
 
-  const parsed = UpdateTaskStatusSchema.safeParse(body);
-  if (!parsed.success) {
+  const { status, error, runId } = parsed.data;
+  const saved = await getAgentHistoryService(c.env).updateTaskStatus(taskId, status, error, runId);
+  if (!saved)
     return c.json(
       {
-        error: 'Bad Request',
-        message: parsed.error.errors[0]?.message || 'Validation failed',
+        error: 'Conflict',
+        code: 'STATUS_NOT_APPLIED',
+        message:
+          status === 'awaiting_review'
+            ? 'No saved change is waiting for review, or a newer status is already saved.'
+            : 'A newer status of this task is already saved. It was not changed.',
       },
-      400
+      409
     );
-  }
-
-  const service = getAgentHistoryService(c.env);
-  await service.updateTaskStatus(taskId, parsed.data.status, parsed.data.error);
   return c.json({ ok: true });
 });

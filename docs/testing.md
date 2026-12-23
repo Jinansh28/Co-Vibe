@@ -882,13 +882,13 @@ All results are local. **No hosted test ran, and none of this is staging evidenc
 
 ### Where each scenario runs
 
-| Scenario                | Local rehearsal, `SIMULATED`                           | Staging, `HOSTED`                             |
-| ----------------------- | ------------------------------------------------------ | --------------------------------------------- |
-| BUG-026 member removal  | `memberRemoval.test.ts`                                | `hosted-member-removal.spec.ts`               |
-| BUG-026 database outage | `memberRemoval.test.ts`                                | None. Staging cannot stop its own database    |
-| BUG-029 large documents | `largeDocuments.test.ts`                               | `hosted-large-documents.spec.ts`, SQLite only |
-| BUG-030 failed writes   | `failedWrites.test.ts`, `runtimeBridge.test.ts`        | `hosted-failed-writes.spec.ts`                |
-| Two runtimes            | `independentRuntimes.test.ts`, `runtimeBridge.test.ts` | `hosted-runtimes.spec.ts`                     |
+| Scenario                | Local rehearsal, `SIMULATED`                            | Staging, `HOSTED`                             |
+| ----------------------- | ------------------------------------------------------- | --------------------------------------------- |
+| BUG-026 member removal  | `memberRemoval.test.ts`                                 | `hosted-member-removal.spec.ts`               |
+| BUG-026 database outage | `memberRemoval.test.ts`                                 | None. Staging cannot stop its own database    |
+| BUG-029 large documents | `largeDocuments.test.ts`                                | `hosted-large-documents.spec.ts`, SQLite only |
+| BUG-030 failed writes   | `failedWrites`, `persistence` and `runtimeBridge` tests | `hosted-failed-writes.spec.ts`                |
+| Two runtimes            | `independentRuntimes.test.ts`, `runtimeBridge.test.ts`  | `hosted-runtimes.spec.ts`                     |
 
 Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted files are in `tests/e2e/` and run only through `pnpm staging:test`. Both call the same code in `tests/acceptance/scenarios/`, so a passing rehearsal shows that the test works, not that staging does.
 
@@ -901,15 +901,14 @@ Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted fi
 
 ### Expected failures
 
-**25 of the 94 local acceptance tests are expected failures. They are not passed acceptance tests.** Each one checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
+**2 of the 120 local acceptance tests are expected failures. They are not passed acceptance tests.** Each one checks a requirement that the product does not meet yet, and is marked with `it.fails`. Vitest includes them in its "passed" count, so that count must never be quoted alone.
 
-| Open item | Unmet requirement                                                                          | Tests |
-| --------- | ------------------------------------------------------------------------------------------ | ----- |
-| BUG-030   | The answer says that the write failed: eight writes, each with two kinds of database fault | 16    |
-| BUG-030   | A failed request leaves no partial record: three writes, each with two kinds of fault      | 6     |
-| BUG-030   | The answer says that the branch name was not saved                                         | 1     |
-| BUG-037   | The browser may send a task's status to the Worker                                         | 1     |
-| TASK-061  | A Git request reaches the runtime on the real local Workers engine                         | 1     |
+| Open item | Unmet requirement                                                  | Tests |
+| --------- | ------------------------------------------------------------------ | ----- |
+| BUG-037   | The browser may send a task's status to the Worker                 | 1     |
+| TASK-061  | A Git request reaches the runtime on the real local Workers engine | 1     |
+
+The 23 markers for BUG-030 were removed in TASK-068, and those tests now pass.
 
 When a defect is fixed, its test fails until the marker is removed. The hosted versions have no marker and will simply fail.
 
@@ -917,10 +916,36 @@ When a defect is fixed, its test fails until the marker is removed. The hosted v
 
 `scripts/testResources.test.ts` covers the journal, the listing command and exact-ID deletion against the fake. See the [migration runbook](staging/migration-runbook.md#test-identities-and-cleanup).
 
-### Results
+### Results of TASK-067
 
 - **Full suite with coverage, two workers:** 103 files and 915 tests: 887 met their requirement, 25 were the expected failures above, and 3 live Docker tests were skipped. Lines 87.95%, branches 83.08%, functions 86.83%.
 - **After two later corrections to the journal code,** the 143 script tests passed again. Of the 94 acceptance rehearsals, 69 passed and 25 failed as expected. The full suite was not repeated.
 - **Hosted tests refuse to start:** without the staging command all nine are skipped, and with only the opt-in flag all nine stop before any request.
 - Typechecks, lint and formatting passed. `tests/acceptance` is now covered by the browser-test typecheck. No package source changed, so the build was not repeated.
 - `pnpm lint` on the owner's computer also reports 19 errors in old scripts in the ignored `staging-results/` folder. CI never sees them.
+
+## TASK-068 verification — 2026-12-23
+
+All results are local. **No hosted test ran, and none of this is staging evidence.**
+
+| Required case                             | Test                                                                                               |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Successful write                          | `persistence`: a whole run is saved exactly once                                                   |
+| Failed insert, failed update, unavailable | `failedWrites`: 13 writes, each with a database error and a lost connection                        |
+| Timeout                                   | `persistence`: a database that never answers                                                       |
+| Unknown outcome, repeated request         | `persistence`: the write is stored and its answer is lost, then the request is sent twice more     |
+| Tool ran, result not saved                | `persistence`: one record, first without and then with its result                                  |
+| Side effects are not repeated             | `runtimeBridge`: a change is not applied twice and a run is not started twice, with a real runtime |
+| Completion, proposed change, branch name  | `persistence` and `runtimeBridge`                                                                  |
+| Delayed status                            | `persistence`: an older run, a finished run, and a change between reading and writing              |
+| Worker restart                            | `persistence`: the local Workers engine restarts between the failure and the repeated request      |
+| Classification of database errors         | `apps/api/tests/writeErrors.test.ts`                                                               |
+| Order and repetition on the website       | `historyWriter.test.ts` and `AgentPanel.test.tsx`                                                  |
+
+- **Real:** the Worker's code in the local Workers engine, HTTP, runtime processes, files and Git.
+- **Fake:** the database and the AI model. The fake has foreign keys, unique IDs, status checks and the update time of the real tables. It is not PostgreSQL.
+- **Not run:** a real PostgreSQL. Docker was stopped, and the computer had about 0.9 GB of free memory.
+- **All suites:** 1019 tests in 107 files. 1014 met their requirement, 2 were the expected failures above, and 3 live Docker tests were skipped.
+- **The tests notice a missing safeguard:** without the version check in the status update, and without the runtime's memory of applied changes, the matching tests failed.
+- **Browser:** `agent-experience.spec.ts` passed in Chromium with the real local runtime, a scripted model and the in-memory history service.
+- Every typecheck, lint on all tracked and new files, formatting and the production build passed.

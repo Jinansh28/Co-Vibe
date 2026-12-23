@@ -28,7 +28,7 @@ describe('SIMULATED: failed database writes (BUG-030)', () => {
   });
 
   describe.each(['http-500', 'network'] as const)('%s', (kind) => {
-    describe.each(writeOperations)('$name', ({ table, method, open = [], prepare }) => {
+    describe.each(writeOperations)('$name', ({ table, method, prepare }) => {
       let outcome: WriteOutcome;
       let attempts: number;
       beforeAll(async () => {
@@ -44,12 +44,6 @@ describe('SIMULATED: failed database writes (BUG-030)', () => {
         attempts = worker.supabase.hits;
       });
 
-      /** `it.fails` marks a known defect. It turns red as soon as the defect is fixed. */
-      const required = (defect: (typeof open)[number], rule: string) =>
-        open.includes(defect)
-          ? { run: it.fails, title: `BUG-030 open, required but not true yet: ${rule}` }
-          : { run: it, title: rule };
-
       it('tries the refused write once, hides database details, and saves it on a retry', () => {
         expect(attempts).toBe(1);
         expect(outcome.leaked).toBe(false);
@@ -57,22 +51,16 @@ describe('SIMULATED: failed database writes (BUG-030)', () => {
         expect(outcome.savedByRetry).toBe(1);
       });
 
-      const reported = required('reports success', 'the answer says that the write failed');
-      reported.run(reported.title, () => expect(outcome.status).toBeGreaterThanOrEqual(500));
+      it('says that the write failed', () => expect(outcome.status).toBeGreaterThanOrEqual(500));
 
-      const clean = required('leaves a partial record', 'the failed request leaves nothing behind');
-      clean.run(clean.title, () => expect(outcome.leftBehind).toBe(0));
+      it('leaves nothing behind', () => expect(outcome.leftBehind).toBe(0));
     });
   });
 
-  it('rehearses the staging scenario and finds only the known defects', async () => {
+  it('rehearses the staging scenario and finds no defects', async () => {
     const staging = await createFixture(worker.target);
     try {
-      expect(await refusedWritesScenario(staging)).toEqual(
-        writeOperations
-          .filter(({ refusable, open }) => refusable && open?.includes('reports success'))
-          .map(({ name }) => `${name}: reports success`)
-      );
+      expect(await refusedWritesScenario(staging)).toEqual([]);
     } finally {
       await staging.cleanup();
     }
