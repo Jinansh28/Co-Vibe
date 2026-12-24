@@ -64,10 +64,19 @@ export interface OperationOutcome {
   exitCode: number;
 }
 
+/**
+ * All of Docker that the agent can cause to be used. The sandbox of a person's terminal, which can
+ * change the project, is left out on purpose.
+ */
+export type AgentDocker = Pick<
+  DockerManager,
+  'sandboxImageId' | 'createSnapshotSandbox' | 'removeContainer'
+>;
+
 export interface OperationGateOptions {
   /** Missing if this computer was not paired by a person. Then no command can be approved. */
   client: OperationsClient | undefined;
-  docker: DockerManager;
+  docker: AgentDocker;
   processes: ProcessManager;
   workspaceRoot: string;
   workspaceId: string;

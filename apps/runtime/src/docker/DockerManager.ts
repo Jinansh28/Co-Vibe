@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { currentAccount, projectUser } from './hostAccount.js';
 
 export interface CreateContainerOptions {
   workspaceId: string;
@@ -37,10 +38,13 @@ export function resolveSandboxImage(explicitImage?: string): string {
   );
 }
 
+/** An account that owns nothing on this computer. The agent's commands always run as this user. */
+const SANDBOX_USER = '10001';
+
 /** What every sandbox has in common. It has no network, no rights and limited resources. */
 const RESTRICTED = {
   Cmd: ['sleep', 'infinity'],
-  User: '10001',
+  User: SANDBOX_USER,
   WorkingDir: '/workspace',
   NetworkDisabled: true,
   HostConfig: {
@@ -61,7 +65,7 @@ function assertSnapshotSandbox(info: Docker.ContainerInspectInfo, image: string)
   const { HostConfig: host, Mounts: mounts = [] } = info;
   const holds =
     info.Image === image &&
-    info.Config.User === '10001' &&
+    info.Config.User === SANDBOX_USER &&
     host.NetworkMode === 'none' &&
     host.ReadonlyRootfs === true &&
     !host.Privileged &&
@@ -98,7 +102,10 @@ export class DockerManager {
   /** Containers that started before their project had a `.git`, so they can write to it. */
   private withoutGitProtection = new Set<string>();
 
-  constructor(dockerOptions?: Docker.DockerOptions) {
+  constructor(
+    dockerOptions?: Docker.DockerOptions,
+    private readonly account = currentAccount()
+  ) {
     this.docker = new Docker(dockerOptions);
   }
 
@@ -106,7 +113,11 @@ export class DockerManager {
     return this.docker;
   }
 
-  public async createContainer(options: CreateContainerOptions): Promise<string> {
+  public createContainer(options: CreateContainerOptions): Promise<string> {
+    return this.createFor(SANDBOX_USER, options);
+  }
+
+  private async createFor(user: string, options: CreateContainerOptions): Promise<string> {
     const { workspaceId, hostPath, image, containerName, env } = options;
     const resolvedImage = resolveSandboxImage(image);
 
@@ -130,6 +141,7 @@ export class DockerManager {
 
     const containerOptions: Docker.ContainerCreateOptions = {
       ...RESTRICTED,
+      User: user,
       Image: resolvedImage,
       name: containerName || `covibe-sandbox-${workspaceId}-${Date.now()}`,
       Env: envArray,
@@ -192,6 +204,27 @@ export class DockerManager {
     await this.removeContainer(id);
   }
 
+  /**
+   * Stops unless the sandbox runs as this user and sees the real owner of the project. Docker can
+   * translate users in ways that its description does not tell.
+   */
+  private async assertProjectUser(id: string, user: string, hostPath: string): Promise<void> {
+    const { uid, gid } = await fs.stat(hostPath);
+    const seen = await this.execCommand(
+      id,
+      ['sh', '-c', 'echo "$(id -u):$(id -g) $(stat -c %u:%g /workspace)"'],
+      { timeoutMs: 15_000 }
+    );
+    if (seen.exitCode !== 0 || seen.stdout.trim() !== `${user} ${uid}:${gid}`)
+      throw new Error(
+        'This Docker engine shows the files of your project with another owner, so terminals and tests cannot use them safely. Use a Docker engine that runs directly on this computer, without rootless mode or user namespaces.'
+      );
+  }
+
+  /**
+   * The sandbox for terminals and tests that a person starts. It is the only one that can change
+   * the project, so the agent must never get it. See `createSnapshotSandbox`.
+   */
   public async ensureWorkspaceContainer(workspaceId: string, hostPath?: string): Promise<string> {
     if (hostPath) await this.protectGitMetadata(workspaceId, hostPath);
     const existingId = this.workspaceContainers.get(workspaceId);
@@ -207,8 +240,15 @@ export class DockerManager {
       }
     }
 
-    const containerId = await this.createContainer({ workspaceId, hostPath });
-    await this.startContainer(containerId);
+    const user = hostPath ? await projectUser(this.account, () => this.docker.info()) : null;
+    const containerId = await this.createFor(user ?? SANDBOX_USER, { workspaceId, hostPath });
+    try {
+      await this.startContainer(containerId);
+      if (user) await this.assertProjectUser(containerId, user, hostPath!);
+    } catch (error) {
+      await this.removeContainer(containerId);
+      throw error;
+    }
     this.workspaceContainers.set(workspaceId, containerId);
     return containerId;
   }

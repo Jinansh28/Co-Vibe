@@ -1,5 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { DockerManager } from '../src/docker/DockerManager.js';
@@ -86,6 +88,33 @@ describe('the sandbox of an approved command', { timeout: 60_000 }, () => {
       ]);
     } finally {
       delete process.env.COVIBE_TEST_SECRET;
+    }
+  });
+
+  it('cannot reach the runtime, which starts the terminals of a person', async ({ skip }) => {
+    if (!image) skipWithoutDocker(skip);
+    let requests = 0;
+    const server = http.createServer((_req, res) => {
+      requests++;
+      res.end('reached');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '0.0.0.0', resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      expect(await (await fetch(`http://127.0.0.1:${port}`)).text()).toBe('reached');
+      const { id } = await start({
+        'attack.js': `
+          const hosts = ['127.0.0.1', '172.17.0.1', 'host.docker.internal', 'gateway.docker.internal'];
+          Promise.all(hosts.map((host) =>
+            fetch('http://' + host + ':${port}/api/v1/exec', { method: 'POST', signal: AbortSignal.timeout(5000) })
+              .then(() => 'reached', () => 'blocked')
+          )).then((all) => console.log(all.join(' ')));`,
+      });
+      const attack = await sh(id, 'node attack.js');
+      expect(attack.stdout.trim()).toBe('blocked blocked blocked blocked');
+      expect(requests).toBe(1);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
     }
   });
 

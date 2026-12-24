@@ -88,7 +88,7 @@ describe('DockerManager Unit & Integration Tests', () => {
     });
 
     it('RT-02 & RT-03: enforces --network=none, CapDrop ALL, no-new-privileges, Init, UID 10001, and no docker.sock bind on container creation', async () => {
-      const manager = new DockerManager();
+      const manager = new DockerManager(undefined, { platform: 'win32', root: false });
       const dockerInstance = manager.getDockerInstance() as unknown as {
         createContainer: (opts: any) => Promise<{ id: string }>;
         getContainer: (id: string) => {
@@ -148,7 +148,7 @@ describe('DockerManager Unit & Integration Tests', () => {
       const setup = () => {
         root = fs.mkdtempSync(path.join(os.tmpdir(), 'covibe-docker-'));
         removed = [];
-        const manager = new DockerManager();
+        const manager = new DockerManager(undefined, { platform: 'win32', root: false });
         const binds: string[][] = [];
         const instance = manager.getDockerInstance() as unknown as {
           createContainer: (opts: any) => Promise<{ id: string }>;

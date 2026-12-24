@@ -10,7 +10,8 @@ import { ProcessManager } from '../src/process/ProcessManager.js';
 import { createPairingServer } from '../src/server/pairingServer.js';
 
 function createMockDockerDeps() {
-  const dockerManager = new DockerManager();
+  // The Docker here is not real. `hostAccount.test.ts` covers the account that Linux needs.
+  const dockerManager = new DockerManager(undefined, { platform: 'win32', root: false });
   const dockerInst = dockerManager.getDockerInstance() as unknown as {
     createContainer: (opts: any) => Promise<{ id: string }>;
     getContainer: (id: string) => any;
@@ -585,6 +586,7 @@ describe('Pairing Server HTTP Endpoints', () => {
           await git('git', args, { cwd: root });
       }
       const before = sandboxMocks.spawnedExecCmds.length;
+      const terminal = vi.spyOn(sandboxMocks.dockerManager, 'ensureWorkspaceContainer');
       const generate = vi
         .spyOn(MockAIProvider.prototype, 'generate')
         .mockResolvedValueOnce({
@@ -631,7 +633,10 @@ describe('Pairing Server HTTP Endpoints', () => {
         expect(returned).toContain('PROTECTED_WORKSPACE_FILE');
         expect(returned).toContain(isGit ? 'AGENT_PROTECTED_CONTEXT' : 'AGENT_ISOLATION_REQUIRED');
         expect(sandboxMocks.spawnedExecCmds).toHaveLength(before);
+        // The agent does not get the sandbox of a person's terminal instead.
+        expect(terminal).not.toHaveBeenCalled();
       } finally {
+        terminal.mockRestore();
         generate.mockRestore();
         await fs.rm(root, { recursive: true, force: true });
       }

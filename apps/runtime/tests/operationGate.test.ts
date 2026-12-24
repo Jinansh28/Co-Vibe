@@ -92,6 +92,11 @@ describe('OperationGate', () => {
       return 'container-1';
     },
     removeContainer: async () => void log.push('removed'),
+    // Not part of what the gate may use. Every test here fails if it is used.
+    ensureWorkspaceContainer: async () => {
+      log.push('terminal sandbox');
+      throw new Error('The agent must never get the sandbox of a terminal');
+    },
   };
   const processes = {
     execCommand: async (_container: string, command: string[]) => {
