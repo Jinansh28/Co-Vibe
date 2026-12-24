@@ -1308,6 +1308,8 @@ Both runs are the complete CI job on Ubuntu, with the real Docker of the runner 
 
 **The next run failed.** Run 51538581845 at `ccc70f2`, which changed only documents, had 1,499 passed, 1 failed and 1 skipped. `TEST-RUN-002` met a real defect of the product that depends on timing, [BUG-044](bugs.md). So the green run at `996cf43` did not show that stopping a command always reports the right result.
 
+**BUG-044 and gate 0.** Run 51540551006 at `bcd70b1`: 1,505 passed, 0 failed, 1 skipped. Run 51546446424 at `31c2316`, after the second part of BUG-044: 1,518 passed, 0 failed, 1 skipped. The [gate 0 report](staging/gate-0-report.md) has the local results.
+
 The skipped test is in `untrustedRepository.test.ts` and applies to Windows only. The second run has 19 more tests, 18 in `hostAccount.test.ts` and 1 in `operationSandbox.test.ts`.
 
 The suites that the fix could affect, at `996cf43`:

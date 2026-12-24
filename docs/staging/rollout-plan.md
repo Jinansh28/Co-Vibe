@@ -1,8 +1,8 @@
 # Staging rollout and acceptance plan
 
-**Status:** Proposal, 2026-12-24. **Nothing here has been approved or run.** Each gate needs the owner's approval when it is reached. Approval of one gate is not approval of the next. Production stays NO-GO, also if every gate passes.
+**Status:** Proposal, 2026-12-24. **Gate 0 was approved and run on 2026-12-24, see [its report](gate-0-report.md). No other gate has been approved or run.** Each gate needs the owner's approval when it is reached. Approval of one gate is not approval of the next. Production stays NO-GO, also if every gate passes.
 
-**Candidate:** the head of `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). Fix one commit before gate 1 and use only that one. The scripts refuse uncommitted changes, and the hosted tests refuse a Worker or site from another commit.
+**Candidate:** `31c2316cd97c3c60f5562cbb209fd88178d5b4c2` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). Use only this commit, from its clean folder. A code change needs a new candidate and a new gate 0. The scripts refuse uncommitted changes, and the hosted tests refuse a Worker or site from another commit.
 
 **Staging now:** the Worker and the site run `78d75a7`, and the database has migrations 001 to 010. The staging runtime and the hosted tests have never run.
 
@@ -36,12 +36,13 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 
 ### Gate 0: preparation
 
-- [ ] Linux CI is green on the candidate commit. It includes a migration rehearsal and all Docker tests.
-- [ ] The candidate is checked out in a clean folder, and `pnpm build` passed there.
+- [x] Linux CI is green on the candidate commit. It includes a migration rehearsal and all Docker tests.
+- [x] The candidate is checked out in a clean folder, and `pnpm build` passed there.
 - [ ] A staging-only key for the AI provider exists, with a spending limit. `staging:test` stops without it.
-- [ ] A new, empty workspace folder and the staging runtime file exist outside the repository.
-- [ ] Docker runs on the test computer and has `node:22-bookworm-slim`. **The download needs approval.**
-- [ ] The Supabase project is not paused, and the Cloudflare token has not expired.
+- [x] A new, empty workspace folder and the staging runtime file exist outside the repository. The file still needs the AI key.
+- [x] Docker runs on the test computer and has `node:22-bookworm-slim`. The report records its digest.
+- [x] The Supabase project is not paused.
+- [ ] The Cloudflare token has not expired. The owner checks this.
 - [ ] `staging:test:leftovers` shows nothing.
 - [ ] A second person with their own computer is available for gate 7. A Linux computer is needed for BUG-043.
 
