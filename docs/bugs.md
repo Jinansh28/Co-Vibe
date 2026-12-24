@@ -350,7 +350,8 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the first Docker tests in CI                                 |
 | **BUG-044** | A stopped or timed-out command can be reported as if it ended by itself                                                                     | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by an unstable Docker test in CI                                |
 | **BUG-045** | The hosted tests cannot reach the local runtime                                                                                             | S2       | Tests / Staging                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in gate 5. The product is not affected. Blocks gate 6           |
-| **BUG-046** | A computer with a slightly slow clock cannot pair                                                                                           | S2       | Runtime / Pairing                          | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the hosted tests. Blocks gate 6                              |
+| **BUG-046** | A computer with a slightly slow clock cannot pair                                                                                           | S2       | Runtime / Pairing                          | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the hosted tests. Pairing works on staging since `000f2e7`   |
+| **BUG-047** | A hosted test expects the former answer to a repeated approval                                                                              | S3       | Tests / Staging                            | **OPEN**                            | 2026-12-24 | Found by the hosted tests. The product is not affected. Blocks gate 6 |
 
 **Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix. In [gate 6](staging/gate-6-report.md), 5 of 9 hosted tests passed. Among them are the hosted tests for BUG-029 and BUG-030, and two of the checks for BUG-026. **No status in this table changed**, because gate 6 did not pass: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
 
@@ -1536,7 +1537,7 @@ The digest is not in the staging manifest, because the published site records th
 
 ## BUG-046 — A computer with a slightly slow clock cannot pair
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-24. The fix is in `000f2e7`. Staging runs that commit since 2026-12-24, see the [report](staging/gate-6d-report.md), but no hosted test has run with it.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-24. The fix is in `000f2e7`, and staging runs that commit since 2026-12-24. **On staging, every pairing of the [second hosted run](staging/gate-6e-report.md) succeeded, on a computer that was 0.8 to 0.9 seconds behind.** The status changes when the acceptance below is met.
 
 **Problem.** After the Worker accepts a pairing code, it sends a grant with the time of issue. The runtime checked `iat <= now` with **its own clock**. If that clock was behind, the grant seemed to come from the future. The runtime refused it, although the Worker answered 200 and the code was used up. The person read only "Pairing declined, invalid or expired". With a difference of about one second it depended on the moment. With a larger one, pairing never worked.
 
@@ -1558,3 +1559,17 @@ It failed closed: nobody got access through it.
 **Limits.** The Worker compares the time of a new grant with its own clock without tolerance. If two Cloudflare machines differ, a check right after the pairing could fail. This was not seen.
 
 **Acceptance.** All 9 hosted tests pass on staging, with a runtime and a Worker from the same new commit.
+
+## BUG-047 — A hosted test expects the former answer to a repeated approval
+
+**Status:** OPEN, 2026-12-24. Only a test is affected.
+
+**Problem.** `hosted identities, real Worker room and local runtime pairing` approves a change as person A and again as person B, and expects 404 for the second approval. The runtime answers 200. The line is from before `0455582`, which decided that a repeated approval gets the known result and is never applied twice ([ADR-017](architecture.md)). `apps/runtime/tests/pairing.test.ts` already expects 200. The hosted test had never got this far before.
+
+**Is it a security problem?** No sign of it. With the code of `000f2e7`, a repeated approval never changed the file again, also not after somebody edited it or put it back. Two approvals at the same time applied the change once. A rejection afterwards got 409, and a person without access 403. The [report](staging/gate-6e-report.md#why-one-test-failed) has the table.
+
+**Plan.** Replace the line by a stricter check: the second approval gets 200 with `accepted`, a later edit of the file stays, and a rejection gets 409. Add the case with the later edit to the local tests, because they do not cover it for the local address of the runtime.
+
+**Also outdated.** The table of the endpoints in [testing.md](testing.md) named `409 STALE` for a second approval. It now names the decided answer.
+
+**Acceptance.** The corrected test passes on staging, together with the other 8.

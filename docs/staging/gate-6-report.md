@@ -45,4 +45,4 @@ The answer of the staging Worker was not recorded during the run, so this is pro
 ## Next
 
 1. BUG-046 is corrected in `000f2e7`, and staging runs that commit since 2026-12-24, see [step 6d](gate-6d-report.md).
-2. Run all 9 hosted tests again. This needs the owner's approval.
+2. All 9 hosted tests were started again on the same day, see [step 6e](gate-6e-report.md). The pairing worked, but gate 6 did not pass.
