@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -13,16 +14,19 @@ import {
   selectEnvironment,
 } from './lib/guard';
 import { loadManifest, manifestChecksum, parseManifest } from './lib/manifest';
-import { hostedTarget, resolveBaseURL } from '../tests/e2e/hostedTarget';
+import { hostedRequested, hostedTarget, resolveBaseURL } from '../tests/e2e/hostedTarget';
 import { commands } from './staging';
 import { resolveStagingDatabase } from './staging/database';
 import { testEmail } from './staging/testResources';
 import { checkRuntimeSettings, refuseNearbyEnvFiles } from './staging/runtime';
 import {
   checkDeployedWeb,
+  checkPrerequisites,
+  checkSandboxImage,
   checkWorkerHealth,
   hostedSettings,
   HOSTED_TESTS,
+  SANDBOX_IMAGE,
   summarize,
 } from './staging/tests';
 import { checkBuildRecord, filesChecksum, scanBuild, webSettings } from './staging/web';
@@ -410,6 +414,66 @@ describe('hosted tests', () => {
     }
   });
 
+  it('uses exactly the approved sandbox image', () => {
+    // The tag is the one that CI tests and the runtime uses. The digest is from gate 0.
+    const manager = path.join(rootDir, 'apps/runtime/src/docker/DockerManager.ts');
+    const [, image] = fs.readFileSync(manager, 'utf8').match(/DEFAULT_SANDBOX_IMAGE = '([^']+)'/)!;
+    const report = fs.readFileSync(path.join(rootDir, 'docs/staging/gate-0-report.md'), 'utf8');
+    const [name, digest] = SANDBOX_IMAGE.split('@');
+    expect(name).toBe(image);
+    expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(report).toContain(digest);
+
+    expect(hostedSettings(manifest, env).SANDBOX_DOCKER_IMAGE).toBe(SANDBOX_IMAGE);
+    for (const other of ['co-vibe-sandbox:latest', image]) {
+      expect(
+        exitCode(() => hostedSettings(manifest, { ...env, SANDBOX_DOCKER_IMAGE: other })),
+        other
+      ).toBe(EXIT.mismatch);
+    }
+  });
+
+  it('refuses a missing Docker, a missing image and another digest', () => {
+    const digest = SANDBOX_IMAGE.split('@')[1];
+    const code = (status: number | null, stdout: string) => {
+      const inspect = vi.fn(() => ({ status, stdout }));
+      const result = exitCode(() => checkSandboxImage(inspect));
+      expect(inspect).toHaveBeenCalledWith(SANDBOX_IMAGE);
+      return result;
+    };
+    expect(code(0, `["node@${digest}"]\n`)).toBeUndefined();
+    expect(code(null, '')).toBe(EXIT.missing);
+    expect(code(1, '')).toBe(EXIT.missing);
+    for (const bad of ['', 'null', '[]', 'not json', `["node@sha256:${'0'.repeat(64)}"]`]) {
+      expect(code(0, bad), bad).toBe(EXIT.mismatch);
+    }
+    expect(code(0, `["other@${digest}"]`)).toBe(EXIT.mismatch);
+  });
+
+  it('stops before the tests if anything on this computer is missing', async () => {
+    const image = () => ({
+      status: 0,
+      stdout: JSON.stringify([`node@${SANDBOX_IMAGE.split('@')[1]}`]),
+    });
+    const browser = vi.fn(async () => {});
+    const holder = net.createServer();
+    await new Promise<void>((resolve) => holder.listen(0, '127.0.0.1', resolve));
+    const { port } = holder.address() as net.AddressInfo;
+    const target = { ...manifest, runtime: { endpoint: `http://127.0.0.1:${port}` } };
+    const code = (change = {}) =>
+      exitCodeOf(checkPrerequisites(target, { image, browser, ...change }));
+
+    // A runtime that still runs would answer instead of the runtime of the tests.
+    expect(await code()).toBe(EXIT.missing);
+    await new Promise((resolve) => holder.close(resolve));
+    expect(await code()).toBeUndefined();
+    expect(browser).toHaveBeenCalled();
+    expect(await code({ image: () => ({ status: 1, stdout: '' }) })).toBe(EXIT.missing);
+    expect(await code({ browser: () => Promise.reject(new Error('no browser')) })).toBe(
+      EXIT.missing
+    );
+  });
+
   it('refuses a Worker that does not identify itself as healthy staging', async () => {
     const good = { status: 'ok', environment: 'staging', commit: 'c1' };
     const code = (body: unknown) => exitCodeOf(checkWorkerHealth(manifest, 'c1', answer(body)));
@@ -492,12 +556,39 @@ describe('browser tests', () => {
     );
   });
 
+  it('skips hosted tests only if nobody asked for them', () => {
+    expect(hostedRequested({})).toBe(false);
+    expect(hostedRequested({ COVIBE_HOSTED_RELEASE: '1' })).toBe(true);
+    for (const partly of [
+      { COVIBE_HOSTED_RELEASE: 'true' },
+      { COVIBE_HOSTED_RELEASE: '0' },
+      { COVIBE_HOSTED_TARGET: 'staging' },
+    ]) {
+      expect(
+        exitCode(() => hostedRequested(partly)),
+        JSON.stringify(partly)
+      ).toBe(EXIT.missing);
+    }
+    // No hosted test has its own rule for this.
+    const folder = path.join(rootDir, 'tests/e2e');
+    const hosted = fs.readdirSync(folder).filter((name) => /^hosted.*\.ts$/.test(name));
+    for (const name of hosted.filter((item) => item !== 'hostedTarget.ts')) {
+      const text = fs.readFileSync(path.join(folder, name), 'utf8');
+      expect(text, name).not.toContain('COVIBE_HOSTED_RELEASE');
+      expect(text, name).not.toContain('co-vibe-sandbox');
+    }
+  });
+
   it('refuses an unidentified project before it can create an account', () => {
     expect(hostedTarget(settings, load)).toMatchObject({
       supabase: `https://${REF}.supabase.co`,
       api: manifest.cloudflare.workerUrl,
     });
-    expect(hostedTarget(settings, load).identities).toEqual(manifest.testIdentities);
+    expect(hostedTarget(settings, load)).toMatchObject({
+      web: manifest.web.origin,
+      sandboxImage: SANDBOX_IMAGE,
+      identities: manifest.testIdentities,
+    });
     expect(testEmail(manifest.testIdentities, '1', 'A')).toBe('covibe-staging-1-a@example.invalid');
     // An address in the environment is ignored. Only the manifest names the project.
     expect(
@@ -542,6 +633,13 @@ describe('GitHub workflows', () => {
     expect(ci).toContain(`run: docker pull ${image}\n`);
     expect(ci).toContain("COVIBE_REQUIRE_DOCKER: '1'");
     expect(ci.indexOf('docker pull')).toBeLessThan(ci.indexOf('test:coverage'));
+  });
+
+  it('gives the hosted tests the approved sandbox image', () => {
+    const staging = read('staging.yml');
+    expect(staging).toContain(`run: docker pull ${SANDBOX_IMAGE}\n`);
+    expect(staging).not.toContain('docker:build-sandbox');
+    expect(staging.indexOf('docker pull')).toBeLessThan(staging.indexOf('run staging:test'));
   });
 
   it('starts staging by hand, in the protected environment, with pinned actions', () => {

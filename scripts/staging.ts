@@ -25,6 +25,7 @@ import {
 } from './staging/testResources.ts';
 import {
   checkDeployedWeb,
+  checkPrerequisites,
   checkWorkerHealth,
   hostedSettings,
   runHostedTests,
@@ -193,7 +194,8 @@ export const commands: Record<
 
   async test(manifest) {
     const commit = requireCleanTree();
-    hostedSettings(manifest, process.env);
+    const settings = hostedSettings(manifest, process.env);
+    await checkPrerequisites(manifest);
     await checkWorkerHealth(manifest, commit);
     await checkDeployedWeb(manifest, commit);
     showTarget('Hosted staging tests (these create and delete test accounts)', {
@@ -201,6 +203,7 @@ export const commands: Record<
       database: manifest.supabase.projectRef,
       worker: manifest.cloudflare.workerUrl,
       web: manifest.web.origin,
+      sandbox: settings.SANDBOX_DOCKER_IMAGE,
       commit,
     });
     await confirmTarget(manifest.environment);

@@ -1,6 +1,6 @@
 # Gate 6 plan: hosted tests
 
-**Status:** Prepared on 2026-12-24. **Not approved and not run. It cannot pass on the candidate `31c2316`,** because the tests themselves have a defect, [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime). The product is not affected.
+**Status:** 2026-12-24. Step 6a was approved and is done: the defect of the tests, [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime), is corrected. **Steps 6b and 6c are not approved and not run.** The new candidate is the commit that corrects BUG-045. The draft pull request names it.
 
 ## Order
 
@@ -10,13 +10,21 @@
 | 6b   | Publish the Worker and the site from the new candidate, with the steps of gates 3 and 4         | **Yes**                                    | Needed   |
 | 6c   | `staging:test:leftovers`, then `staging:test`, then `staging:test:leftovers`                    | **Yes**, test data                         | Needed   |
 
-6b is needed although the product code stays the same: the tests refuse a Worker or site from another commit than their own. That rule is not weakened.
+## Is 6b really needed?
+
+**The product does not need it. The proof of the tested commit does.**
+
+- **The product is the same.** Compared with the deployed `31c2316`, Git has identical content for `apps`, `packages`, `config`, `infrastructure`, the dependencies, and the scripts that build and publish the Worker and the site. Only documents, tests, the code of `staging:test` and the hosted-test job of `staging.yml` differ.
+- **The check refuses it anyway.** `staging:test` demands that the Worker and the site report exactly the commit of the tests. Tried read-only against staging: `31c2316` is accepted, a newer commit is refused with exit code 3 for both.
+- **There is no way around it without a weaker rule.** The corrected tests are not in `31c2316`. The check would have to accept a different commit if the "relevant" files are the same. Somebody would have to maintain that list, and a missing entry would go unnoticed.
+
+**Recommendation:** keep the exact check and publish the same product once more under the new commit. The database does not change, and there is no new storage migration. Going back works as in gates 3 and 4.
 
 ## What 6c does
 
 - 9 tests in 5 files, one after the other. They create their own accounts, projects and workspaces, write each one to a journal before creating it, and delete them by exact ID.
 - **It makes real AI requests.** One test asks `gemini-3.5-flash-lite` for three small file changes and allows three attempts for each, so 3 to 9 short agent runs. Each run needs several requests. Google decides what they cost, so use a key with a low spending limit. The free local model does not replace it: the test asks for Gemini by name.
-- It needs port 7891, so the runtime of gate 5 must be stopped.
+- It needs port 7891, so the runtime of gate 5 must be stopped. The command checks this first, together with Docker, the digest of the image and the test browser. If one is missing, it stops before it creates an account.
 
 ## Needed from the owner
 
@@ -30,11 +38,11 @@
 
 ## Risks
 
-| Risk                                            | What limits it                                                                   |
-| ----------------------------------------------- | -------------------------------------------------------------------------------- |
-| The AI model does not follow the instruction    | Three attempts. After that the test fails, and it is reported as failed          |
-| Test data stays behind after a crash            | The journal names it. Cleanup deletes exact IDs only, after a typed confirmation |
-| The computer gets too hot or runs out of memory | One test at a time, nothing else running. Stop above 90 °C                       |
-| A key appears in a report                       | The report keeps only names, results and times                                   |
+| Risk                                            | What limits it                                                                                                                      |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| The AI model does not follow the instruction    | Three attempts. After that the test fails, and it is reported as failed                                                             |
+| Test data stays behind after a crash            | The journal names it. Cleanup deletes exact IDs only, after a typed confirmation                                                    |
+| The computer gets too hot or runs out of memory | One test at a time, nothing else running. Stop above 90 °C. On 2026-12-24, small checks already reached 96 °C, so start below 65 °C |
+| A key appears in a report                       | The report keeps only names, results and times                                                                                      |
 
 A failed test is not repeated until it passes. Find the cause first.

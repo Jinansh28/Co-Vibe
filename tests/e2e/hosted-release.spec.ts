@@ -14,7 +14,8 @@ import { registerRuntimeRpcHandlers } from '../../apps/runtime/src/server/runtim
 import { DockerManager } from '../../apps/runtime/src/docker/DockerManager.js';
 import { ProcessManager } from '../../apps/runtime/src/process/ProcessManager.js';
 import { createFixture, type Identity } from '../acceptance/fixture.js';
-import { hostedTarget } from './hostedTarget.js';
+import { hostedRequested, hostedTarget } from './hostedTarget.js';
+import { allowLocalRuntime } from './localRuntimePermission.js';
 
 async function login(page: Page, actor: Identity, label: string) {
   await page.getByLabel('Email Address').fill(actor.email);
@@ -37,7 +38,7 @@ test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 test('hosted Supabase same-browser BUG-024 acceptance with dedicated accounts', async ({
   page,
 }) => {
-  test.skip(process.env.COVIBE_HOSTED_RELEASE !== '1', 'Dedicated hosted verification is opt-in.');
+  test.skip(!hostedRequested(), 'Dedicated hosted verification is opt-in.');
   test.setTimeout(180000);
   const fixture = await createFixture(hostedTarget());
   try {
@@ -152,7 +153,7 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
   browser,
   baseURL,
 }) => {
-  test.skip(process.env.COVIBE_HOSTED_RELEASE !== '1', 'Dedicated hosted verification is opt-in.');
+  test.skip(!hostedRequested(), 'Dedicated hosted verification is opt-in.');
   test.setTimeout(420000);
   const fixture = await createFixture(hostedTarget());
   const tempRoot = await mkdtemp(join(tmpdir(), 'covibe-staging-test-'));
@@ -163,7 +164,7 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
   };
   process.env.BASE_WORKSPACE_ROOT = tempRoot;
   process.env.RUNTIME_ALLOWED_ORIGINS = new URL(baseURL!).origin;
-  process.env.SANDBOX_DOCKER_IMAGE ||= 'co-vibe-sandbox:latest';
+  process.env.SANDBOX_DOCKER_IMAGE = fixture.target.sandboxImage;
   const tokens = new TokenManager();
   const docker = new DockerManager();
   const processManager = new ProcessManager(docker);
@@ -239,6 +240,8 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
       server.once('error', rej);
       server.listen(Number(fixture.target.runtime.port), '127.0.0.1', res);
     });
+    for (const context of [page.context(), second])
+      await allowLocalRuntime(context, fixture.target.web);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await login(page, a, 'A');
@@ -271,6 +274,11 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
     );
     expect((await runtime('', '/api/v1/files')).status).toBe(401);
     containerId = await docker.ensureWorkspaceContainer(workspace, root);
+    const engine = docker.getDockerInstance();
+    const container = await engine.getContainer(containerId).inspect();
+    const image = await engine.getImage(container.Image).inspect();
+    const digest = fixture.target.sandboxImage.split('@')[1];
+    expect(image.RepoDigests).toContain('node@' + digest);
     const execution = await runtime(aGrant, '/api/v1/exec', 'POST', {
       cmd: 'node',
       args: ['--version'],
@@ -442,6 +450,8 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
     expect(denied.status).toBe(403);
     const viewer = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
+      // Without this, a blocked browser alone could disable the buttons below.
+      await allowLocalRuntime(viewer, fixture.target.web);
       const view = await viewer.newPage();
       await view.goto('/');
       await login(view, b, 'B');
@@ -495,7 +505,7 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
 });
 
 test('hosted membership downgrade revokes an existing issued runtime grant', async () => {
-  test.skip(process.env.COVIBE_HOSTED_RELEASE !== '1', 'Dedicated hosted verification is opt-in.');
+  test.skip(!hostedRequested(), 'Dedicated hosted verification is opt-in.');
   test.setTimeout(180000);
   const fixture = await createFixture(hostedTarget());
   const tempRoot = await mkdtemp(join(tmpdir(), 'covibe-staging-test-'));
@@ -600,7 +610,7 @@ test('hosted membership downgrade revokes an existing issued runtime grant', asy
 });
 
 test('hosted room denies document writes from a connection opened before role downgrade', async () => {
-  test.skip(process.env.COVIBE_HOSTED_RELEASE !== '1', 'Dedicated hosted verification is opt-in.');
+  test.skip(!hostedRequested(), 'Dedicated hosted verification is opt-in.');
   test.setTimeout(180000);
   const webRequire = createRequire(join(process.cwd(), 'apps/web/package.json'));
   const Y = webRequire('yjs');

@@ -61,16 +61,16 @@ Vite loads `apps/web/.env.local` in every mode, including `staging`. The staging
 
 ### Local runtime
 
-| Name                                                             | Type | Development         | Staging source                                   | If missing in staging                             |
-| ---------------------------------------------------------------- | ---- | ------------------- | ------------------------------------------------ | ------------------------------------------------- |
-| `RUNTIME_SERVER_URL`                                             | C    | `apps/runtime/.env` | Manifest Worker URL                              | Refuse. Today it falls back to `localhost:8787`   |
-| `WORKER_WS_URL`                                                  | C    | Fallback name       | Must be empty                                    | Refuse if set                                     |
-| `RUNTIME_PORT`                                                   | C    | 7890                | Manifest, 7891                                   | Refuse                                            |
-| `RUNTIME_ALLOWED_ORIGINS`                                        | C    | `localhost:5173`    | Manifest web origin                              | Refuse                                            |
-| `BASE_WORKSPACE_ROOT`                                            | C    | Current folder      | New folder used only for staging                 | Refuse. Today it falls back to the current folder |
-| `SANDBOX_DOCKER_IMAGE`                                           | C    | `co-vibe-sandbox`   | `node:22-bookworm-slim`, the image that CI tests | Refuse                                            |
-| `GEMINI_API_KEY`                                                 | S    | `apps/runtime/.env` | Tester's staging-only key, in the staging file   | Allowed only with a local Ollama model            |
-| `GEMINI_MODEL`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `AI_PROVIDER` | C    | `apps/runtime/.env` | Staging runtime file                             | Refuse if no provider is chosen                   |
+| Name                                                             | Type | Development         | Staging source                                                                                            | If missing in staging                             |
+| ---------------------------------------------------------------- | ---- | ------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `RUNTIME_SERVER_URL`                                             | C    | `apps/runtime/.env` | Manifest Worker URL                                                                                       | Refuse. Today it falls back to `localhost:8787`   |
+| `WORKER_WS_URL`                                                  | C    | Fallback name       | Must be empty                                                                                             | Refuse if set                                     |
+| `RUNTIME_PORT`                                                   | C    | 7890                | Manifest, 7891                                                                                            | Refuse                                            |
+| `RUNTIME_ALLOWED_ORIGINS`                                        | C    | `localhost:5173`    | Manifest web origin                                                                                       | Refuse                                            |
+| `BASE_WORKSPACE_ROOT`                                            | C    | Current folder      | New folder used only for staging                                                                          | Refuse. Today it falls back to the current folder |
+| `SANDBOX_DOCKER_IMAGE`                                           | C    | `co-vibe-sandbox`   | `node:22-bookworm-slim`, the image that CI tests. `staging:test` sets it itself, with the approved digest | Refuse                                            |
+| `GEMINI_API_KEY`                                                 | S    | `apps/runtime/.env` | Tester's staging-only key, in the staging file                                                            | Allowed only with a local Ollama model            |
+| `GEMINI_MODEL`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `AI_PROVIDER` | C    | `apps/runtime/.env` | Staging runtime file                                                                                      | Refuse if no provider is chosen                   |
 
 The runtime reads `.env` files again whenever agent information is requested, and fills any name that is still empty. `RUNTIME_ID` and `RUNTIME_AUTH_SECRET` appear in the local files, but the source no longer reads them.
 

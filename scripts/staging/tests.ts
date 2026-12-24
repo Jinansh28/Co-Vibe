@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -8,6 +9,7 @@ import {
   mismatch,
   missing,
   redact,
+  refuseOverride,
   requireVar,
   rootDir,
 } from '../lib/guard.ts';
@@ -17,6 +19,13 @@ import { checkBuildRecord, checkPublishableKey, RECORD } from './web.ts';
 
 type Vars = Record<string, string | undefined>;
 type Fetch = typeof fetch;
+
+/**
+ * The approved sandbox image. Docker finds it by the digest, so a tag that moved cannot replace it.
+ * It is not in the manifest, because the published web build records the checksum of the manifest.
+ */
+export const SANDBOX_IMAGE =
+  'node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e';
 
 export const SUMMARY = path.join(rootDir, 'staging-results/summary.json');
 /** Hosted tests, by file in tests/e2e. Fewer results than their total is a failure. */
@@ -69,16 +78,79 @@ export async function checkDeployedWeb(
 
 export function hostedSettings(manifest: StagingManifest, env: Vars) {
   const secret = requireSecretKey(env);
+  refuseOverride(env, 'SANDBOX_DOCKER_IMAGE', SANDBOX_IMAGE);
   return {
     COVIBE_HOSTED_RELEASE: '1',
     COVIBE_HOSTED_TARGET: manifest.environment,
     E2E_BASE_URL: manifest.web.origin,
+    SANDBOX_DOCKER_IMAGE: SANDBOX_IMAGE,
     STAGING_SUPABASE_SECRET_KEY: secret,
     STAGING_SUPABASE_PUBLISHABLE_KEY: checkPublishableKey(
       requireVar(env, 'STAGING_SUPABASE_PUBLISHABLE_KEY')
     ),
     STAGING_GEMINI_API_KEY: requireVar(env, 'STAGING_GEMINI_API_KEY'),
   };
+}
+
+type Inspect = (image: string) => { status: number | null; stdout: string };
+
+const inspectImage: Inspect = (image) =>
+  spawnSync('docker', ['image', 'inspect', '--format', '{{json .RepoDigests}}', image], {
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+
+export function checkSandboxImage(inspect: Inspect = inspectImage): void {
+  const { status, stdout } = inspect(SANDBOX_IMAGE);
+  if (status !== 0) {
+    throw missing(
+      `Docker does not run, or the approved image is missing. Get it: docker pull ${SANDBOX_IMAGE}`
+    );
+  }
+  const [name, digest] = SANDBOX_IMAGE.split('@');
+  let digests: unknown;
+  try {
+    digests = JSON.parse(stdout);
+  } catch {
+    digests = null;
+  }
+  if (!Array.isArray(digests) || !digests.includes(`${name.split(':')[0]}@${digest}`)) {
+    throw mismatch('Docker reports another digest for the sandbox image');
+  }
+}
+
+/** The hosted tests use this browser without a window, so that is what has to start. */
+async function startBrowser(): Promise<void> {
+  const { chromium } = await import('@playwright/test');
+  await (await chromium.launch()).close();
+}
+
+async function requireFreePort(endpoint: string): Promise<void> {
+  const { hostname, port } = new URL(endpoint);
+  const server = net.createServer();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(Number(port), hostname, resolve);
+    });
+  } catch {
+    throw missing(`Port ${port} is not free. Stop the staging runtime on this computer first`);
+  }
+  await new Promise((resolve) => server.close(resolve));
+}
+
+/** What this computer needs. It is checked before the tests create the first account. */
+export async function checkPrerequisites(
+  manifest: StagingManifest,
+  { image = inspectImage, browser = startBrowser } = {}
+): Promise<void> {
+  checkSandboxImage(image);
+  await requireFreePort(manifest.runtime.endpoint);
+  try {
+    await browser();
+  } catch {
+    throw missing('The test browser does not start: pnpm exec playwright install chromium');
+  }
 }
 
 export interface TestSummary {

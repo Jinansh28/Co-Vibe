@@ -1,6 +1,6 @@
 import { test } from '@playwright/test';
 import { createFixture } from '../acceptance/fixture.js';
-import { hostedTarget } from './hostedTarget.js';
+import { hostedRequested, hostedTarget } from './hostedTarget.js';
 
 type HostedFixture = Awaited<ReturnType<typeof createFixture<ReturnType<typeof hostedTarget>>>>;
 
@@ -11,10 +11,7 @@ export function hostedTest(
   run: (fixture: HostedFixture) => Promise<unknown>
 ): void {
   test(title, async () => {
-    test.skip(
-      process.env.COVIBE_HOSTED_RELEASE !== '1',
-      'Dedicated hosted verification is opt-in.'
-    );
+    test.skip(!hostedRequested(), 'Dedicated hosted verification is opt-in.');
     test.setTimeout(timeoutMs);
     const fixture = await createFixture(hostedTarget());
     let passed = false;

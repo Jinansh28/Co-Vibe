@@ -1330,3 +1330,18 @@ The suites that the fix could affect, at `996cf43`:
 **The agent and a terminal's sandbox.** `operationSandbox` starts a server on the computer and lets an approved sandbox call it at four addresses. None is reached. In `operationGate` and `pairing`, a test fails if the agent asks for a terminal's sandbox.
 
 **Not run:** rootless Docker, user namespaces, a runtime started with `sudo`, other Linux distributions, macOS, the browser tests and everything on staging.
+
+## BUG-045: hosted test setup, 2026-12-24
+
+Run on Windows, one group after the other, with one worker. **No hosted test ran.**
+
+| Group                                                                     | Passed | Skipped       | Realism                                                                                 |
+| ------------------------------------------------------------------------- | ------ | ------------- | --------------------------------------------------------------------------------------- |
+| Staging scripts, 4 files                                                  | 149    | 0             | Simulated Docker answers and synthetic keys                                             |
+| `local-runtime-permission`, both failed before the fix                    | 2      | 0             | Real Chromium 153, a stand-in page instead of staging                                   |
+| `dockerManager`, `workspaceSandbox`, `operationSandbox`, `processManager` | 49     | 2, Linux only | Real Docker for the sandboxes, with the pinned image. Some cases use a simulated Docker |
+| `independentRuntimes`, `memberRemoval`, `failedWrites`, `largeDocuments`  | 92     | 0             | Real local Worker, fake database                                                        |
+
+- **Skipping:** without hosted settings, all 9 hosted tests are skipped. With only `COVIBE_HOSTED_TARGET`, all 9 fail with "only partly set up".
+- **Prerequisites on this computer:** with everything present, the check passes. A used port 7891, an unreachable Docker and a missing browser each stop it with exit code 2.
+- **Not repeated locally:** the complete unit and integration suites, because the computer reached 96 °C. CI runs them on Linux. CI does not run the browser tests.

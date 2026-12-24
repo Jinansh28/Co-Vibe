@@ -349,7 +349,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-042** | The approval card can hide the script that a command really starts                                                                          | S1       | Runtime / API Worker / Agent approval      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the review of the Zod upgrade                                |
 | **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the first Docker tests in CI                                 |
 | **BUG-044** | A stopped or timed-out command can be reported as if it ended by itself                                                                     | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by an unstable Docker test in CI                                |
-| **BUG-045** | The hosted tests cannot reach the local runtime                                                                                             | S2       | Tests / Staging                            | **OPEN**                            | 2026-12-24 | Found in gate 5. The product is not affected. Blocks gate 6           |
+| **BUG-045** | The hosted tests cannot reach the local runtime                                                                                             | S2       | Tests / Staging                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in gate 5. The product is not affected. Blocks gate 6           |
 
 **Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix, so **no status in this table changed**: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
 
@@ -1509,13 +1509,24 @@ Everything else ends with `STOP_UNCONFIRMED` and the text "It may still be runni
 
 ## BUG-045 — The hosted tests cannot reach the local runtime
 
-**Status:** OPEN, 2026-12-24. A defect of the tests, not of the product. It blocks [gate 6](staging/gate-6-plan.md).
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-24. A defect of the tests, not of the product. No hosted test has run.
 
-**Problem.** Two things would make `hosted identities, real Worker room and local runtime pairing` fail in `tests/e2e/hosted-release.spec.ts`:
+**Problem.** Two things would have made `hosted identities, real Worker room and local runtime pairing` fail in `tests/e2e/hosted-release.spec.ts`:
 
-1. **Browser permission.** The test never allows the staging site to contact this computer. Chromium 153 then blocks every request to `127.0.0.1:7891` with "Permission was denied for this request to access the `loopback` address space". Tried on the published site: without the permission all three requests fail, with `local-network-access` they get 200, 200 and 401. Local tests cannot show this, because their site is on this computer too.
-2. **Sandbox image.** The test uses `co-vibe-sandbox:latest` when `SANDBOX_DOCKER_IMAGE` is missing. `staging:test` passes on only system variables and its own settings, so the variable is always missing there. That image is not on the test computer, and staging uses `node:22-bookworm-slim`. Read in the code, not run.
+1. **Browser permission.** The test never allowed the staging site to contact this computer. Chromium 153 then blocks every request to `127.0.0.1:7891`. Seen on the published site in gate 5, and reproduced locally. Local tests did not show this, because their site is on this computer too.
+2. **Sandbox image.** The test used `co-vibe-sandbox:latest`, because `staging:test` did not pass on an image. That image is not on the test computer and was never approved for staging. `staging.yml` built the same wrong image.
 
-**Proposed fix.** Give the permission only to the staging site in the browser contexts of the hosted tests, and let `staging:test` pass the staging image. No change of the product, and no weaker check.
+**Fix.** Only tests, the staging command and `staging.yml` changed.
 
-**Acceptance.** All 9 hosted tests pass on staging. A test in `scripts/staging.test.ts` covers the image setting.
+- `allowLocalRuntime` gives one browser context the permission for the staging site in the manifest. It refuses every other address, also an empty one, which would mean all sites. No browser protection is turned off.
+- `staging:test` uses `node:22-bookworm-slim` with the digest of [gate 0](staging/gate-0-report.md). Docker finds the image by this digest, so a moved tag cannot replace it. Another image in the settings is refused. The test also reads the digest back from the container that ran.
+- `staging:test` stops before it creates an account if Docker, the image or the test browser is missing, or if port 7891 is in use.
+- Hosted tests are skipped only if nobody asked for them. A partly set up run is an error. As before, a skipped test counts as a failure of the hosted run.
+
+The digest is not in the staging manifest, because the published site records the checksum of the manifest.
+
+**Tests.** `local-runtime-permission.spec.ts` uses a real Chromium, and a stand-in page instead of staging: before the permission the request is blocked, after it only the staging address gets through. Two other addresses and a second context stay blocked. Both tests failed before the fix. `scripts/staging.test.ts` covers the image, the digest, each missing prerequisite and the partly set up run. No assertion was removed or changed.
+
+**Limits.** The browser tests do not run in CI. Whether the hosted test now passes is known only after gate 6.
+
+**Acceptance.** All 9 hosted tests pass on staging.
