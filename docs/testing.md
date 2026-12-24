@@ -1267,3 +1267,24 @@ So the fix needs the new version and a maximum. `validation.test.ts` checks that
 **Audit:** `pnpm audit --prod` against the live registry on 2026-12-24 found 0 critical, 0 high, 7 moderate and 2 low.
 
 **Not run:** the browser tests with this version. The package came from the local cache of this computer, and its checksum matches the lockfile of another local project. CI downloads it and compares it with the checksum in `pnpm-lock.yaml`.
+
+## BUG-029, BUG-036, BUG-038 and BUG-042 — 2026-12-24
+
+Local results at `c6fd544`, on Windows, with one test worker and one suite at a time. They are separate runs, so do not add them up.
+
+| Tests                                                            | Result                 |
+| ---------------------------------------------------------------- | ---------------------- |
+| Unit: `web`, `scripts`, `git`                                    | 544 passed             |
+| Unit: `protocol`, `agent`, `api`                                 | 449 passed             |
+| Unit: `runtime`, `shared`, `context`, `security`                 | 209 passed, 13 skipped |
+| Complete `integration` project, real local Worker, fake database | 258 passed, in 2 parts |
+| Browser: Chromium, simulated sign-in and database                | 14 passed              |
+| Build, lint, formatting, type checks, secret scan                | Passed, see below      |
+
+**One failure, corrected afterwards:** the type check of the browser and acceptance tests found a wrong type in the new `roomClose.test.ts`. Only that test changed, and it and the type check then passed.
+
+**Skipped:** 11 tests need Docker, which was not running, and 2 need the Windows right to create links.
+
+**Not run:** real Docker, real PostgreSQL and the repeated runs. Their last results are from before these changes. Hosted tests, Linux and macOS were not run either.
+
+**Hono advisories:** `routeProtection.test.ts` calls all 41 protected routes in 28 spellings without a sign-in, among them the encoded line ends of GHSA-h7mg-cq63-vhpq. Each answers 401. The other Hono advisories of the audit concern features that Co-Vibe does not use.
