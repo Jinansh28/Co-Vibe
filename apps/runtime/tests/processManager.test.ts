@@ -287,6 +287,67 @@ describe('ProcessManager Unit Tests (Mocked Docker)', () => {
     expect(manager.getActiveProcesses().length).toBe(0);
   });
 
+  describe('a command that was stopped (BUG-044)', () => {
+    /** The signal ends the output of the command before Docker confirms that it was sent. */
+    const setup = (event: 'end' | 'error', confirm: 'late' | 'never') => {
+      const output = Object.assign(new EventEmitter(), { destroy: vi.fn() });
+      const inspect = vi.fn(async () => ({ ExitCode: 137 }));
+      let calls = 0;
+      const manager = new ProcessManager({
+        getContainer: () => ({
+          exec: async () => {
+            if (calls++ === 0) return { start: async () => output, inspect };
+            return {
+              start: async () => {
+                output.emit(event, new Error('the connection was closed'));
+                await new Promise((resolve) => {
+                  if (confirm === 'late') setTimeout(resolve, 50);
+                });
+                return null;
+              },
+            };
+          },
+        }),
+        modem: { demuxStream: () => {} },
+      } as any);
+      return { manager };
+    };
+
+    it.each(['end', 'error'] as const)('timed out, also if its output has an %s', async (event) => {
+      const { manager } = setup(event, 'late');
+      const proc = await manager.spawnProcess('c', ['npm', 'test'], { timeoutMs: 20 });
+      await expect(proc.wait()).rejects.toMatchObject({ code: 'TIMEOUT' });
+      expect(proc.status).toBe('timed_out');
+      expect(manager.getActiveProcesses()).toEqual([]);
+    });
+
+    it.each(['end', 'error'] as const)(
+      'was killed, also if its output has an %s',
+      async (event) => {
+        const { manager } = setup(event, 'late');
+        const proc = await manager.spawnProcess('c', ['npm', 'test'], { timeoutMs: 10_000 });
+        const ended = expect(proc.wait()).rejects.toMatchObject({ code: 'KILLED' });
+        await proc.kill();
+        await ended;
+        expect(proc.status).toBe('killed');
+        expect(manager.getActiveProcesses()).toEqual([]);
+      }
+    );
+
+    it('is reported after 5 seconds if Docker never answers', async () => {
+      vi.useFakeTimers();
+      try {
+        const { manager } = setup('end', 'never');
+        const proc = await manager.spawnProcess('c', ['npm', 'test'], { timeoutMs: 20 });
+        const ended = expect(proc.wait()).rejects.toMatchObject({ code: 'TIMEOUT' });
+        await vi.advanceTimersByTimeAsync(5_100);
+        await ended;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it('streamLogs attaches and unsubscribes stream listeners', async () => {
     const mockStream = new EventEmitter() as any;
     const mockExec = {

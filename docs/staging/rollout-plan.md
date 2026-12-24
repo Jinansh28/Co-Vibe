@@ -62,6 +62,7 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 | BUG-041  | None                                                                | Stop a command that started child processes, and look for them in the sandbox                                              |
 | BUG-042  | None                                                                | Ask for `npm run __proto__`. No approval may be offered, and nothing may run                                               |
 | BUG-043  | None                                                                | On Linux: create, edit and delete a file in the terminal, and compare its owner. Start the runtime with `sudo`: it refuses |
+| BUG-044  | None                                                                | Let an approved command pass its time limit. It must be saved as `stopped`, not as `failed`                                |
 | TASK-061 | `hosted-runtimes`, 2 tests                                          | One person reloads the site several times during a Git request                                                             |
 | TASK-062 | The review decisions in `hosted-release`, without command approvals | The approval checks below. Consider a hosted test for them later                                                           |
 

@@ -2975,3 +2975,8 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Status:** Fixed, and verified with real Docker on Linux in CI (`996cf43`). Staging pending. Details and limits are in [bugs.md](bugs.md), the decision is [ADR-019](architecture.md#adr-019--the-account-of-a-terminals-sandbox-on-linux).
 - On Linux, the sandbox of a person's terminal runs as the account that started the runtime. Root, rootless Docker and user namespaces are refused. The agent's sandbox is unchanged.
 - **Next:** the owner decides about the [staging rollout and acceptance plan](staging/rollout-plan.md). Nothing in it has been approved or run.
+
+### BUG-044: a stopped command is reported as stopped — 2026-12-24
+
+- **Status:** Fixed locally, staging pending. Details and tests are in [bugs.md](bugs.md).
+- Found because the CI run after BUG-043 failed once in `TEST-RUN-002`.

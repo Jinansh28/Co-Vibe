@@ -348,6 +348,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-041** | A stopped or timed-out command leaves its child processes running in the sandbox                                                            | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the live tests of TASK-062                                   |
 | **BUG-042** | The approval card can hide the script that a command really starts                                                                          | S1       | Runtime / API Worker / Agent approval      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the review of the Zod upgrade                                |
 | **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the first Docker tests in CI                                 |
+| **BUG-044** | A stopped or timed-out command can be reported as if it ended by itself                                                                     | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by an unstable Docker test in CI                                |
 
 ---
 
@@ -1462,3 +1463,21 @@ The sandbox always runs as user 10001. The project belongs to the account of the
 - The test computer was the Ubuntu runner of CI. Other distributions, SELinux and Docker Desktop on Linux were not tried.
 - Files that the old version created still belong to user 10001. The runtime does not change them. The person can correct their owner once, with their own tools.
 - A sandbox of an earlier runtime process is never used again, but it may still run. Remove the `covibe-sandbox-…` containers when you update.
+
+## BUG-044 — A stopped or timed-out command can be reported as if it ended by itself
+
+**Status:** Fixed locally, staging pending. Not deployed. Found on 2026-12-24.
+
+**Severity:** S2 (Medium). The command was stopped, but its result was wrong. For an approved command of the agent, the saved result and the audit log could say `failed` with exit code 137 instead of `stopped`. In a terminal, the message about the time limit could be missing. Approval and the limits of the sandbox were not affected.
+
+**Component:** `spawnProcess` and `killProcessTree` in `apps/runtime/src/process/ProcessManager.ts`.
+
+**Evidence.** CI run 51538581845 at `ccc70f2`: `TEST-RUN-002` failed, because a command that passed its time limit gave a result instead of `TIMEOUT`. 1,499 other tests passed. That commit changed only documents, and the same code had passed in the run before.
+
+**Root cause.** The runtime sends the signal and waits until Docker confirms it. The signal also ends the output of the command. If that arrives first, the normal end of a command was reported. The fix of BUG-041 made this more likely, because it waits for the confirmation. `main` waits for less, but has the same order.
+
+**Fix.** Once a stop has begun, the end of the output no longer decides the result. The complete wait for Docker, not only its last part, now ends after 5 seconds, so a Docker that never answers cannot keep the caller waiting.
+
+**Regression tests.** 5 tests in `processManager.test.ts` give the two events in the harmful order. All 5 failed before the fix and passed 5 of 5 times after it. Docker is simulated there. `TEST-RUN-002` checks the same with real Docker, but meets the harmful order only by chance.
+
+**Limits.** If Docker does not answer within 5 seconds, a command is reported as stopped although nobody confirmed it. This was already so. The gate for commands of the agent then still removes the sandbox, and reports `unknown` if it cannot.

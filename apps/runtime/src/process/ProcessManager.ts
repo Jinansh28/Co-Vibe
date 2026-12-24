@@ -308,8 +308,12 @@ export class ProcessManager implements IProcessManager {
       }, timeoutMs);
     }
 
+    // Stopping a command also ends its output, often before Docker confirms the signal. Only the
+    // stop may then say how the command ended.
+    const wasStopped = () => ['killed', 'timed_out'].includes(internalRecord.status);
+
     stream.on('end', async () => {
-      if (isCompleted) return;
+      if (isCompleted || wasStopped()) return;
       internalRecord.status = 'completed';
 
       // Best effort removal of pidfile
@@ -339,7 +343,7 @@ export class ProcessManager implements IProcessManager {
     });
 
     stream.on('error', (err: Error) => {
-      if (isCompleted) return;
+      if (isCompleted || wasStopped()) return;
       internalRecord.status = 'failed';
       internalRecord.finish(err);
     });
@@ -428,8 +432,7 @@ export class ProcessManager implements IProcessManager {
       fi
     `;
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
+    const send = async () => {
       const container = this.docker.getContainer(containerId);
       const killExec = await container.exec({
         Cmd: ['/bin/sh', '-c', script],
@@ -440,10 +443,14 @@ export class ProcessManager implements IProcessManager {
       // The caller says that the command has stopped, so this waits until the signals were sent.
       await new Promise<void>((resolve) => {
         if (!stream) return resolve();
-        timer = setTimeout(resolve, KILL_WAIT_MS);
         for (const event of ['end', 'close', 'error']) stream.once(event, () => resolve());
         stream.resume();
       });
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const limit = new Promise<void>((resolve) => (timer = setTimeout(resolve, KILL_WAIT_MS)));
+      await Promise.race([send(), limit]);
     } catch (_e) {
       // Best-effort cleanup inside container
     } finally {

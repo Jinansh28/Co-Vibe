@@ -1306,6 +1306,8 @@ Both runs are the complete CI job on Ubuntu, with the real Docker of the runner 
 | `a0923ca`, before the fix | 51536154123 | 1,474  | 7      | 1       |
 | `996cf43`, with the fix   | 51537176687 | 1,500  | 0      | 1       |
 
+**The next run failed.** Run 51538581845 at `ccc70f2`, which changed only documents, had 1,499 passed, 1 failed and 1 skipped. `TEST-RUN-002` met a real defect of the product that depends on timing, [BUG-044](bugs.md). So the green run at `996cf43` did not show that stopping a command always reports the right result.
+
 The skipped test is in `untrustedRepository.test.ts` and applies to Windows only. The second run has 19 more tests, 18 in `hostAccount.test.ts` and 1 in `operationSandbox.test.ts`.
 
 The suites that the fix could affect, at `996cf43`:
