@@ -2959,3 +2959,8 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 - **Status:** Fixed locally, staging pending. Details, limits and tests are in [bugs.md](bugs.md).
 - A room saves a document above 120,000 bytes in parts, in one transaction, up to 7,680,000 bytes.
+
+### BUG-036: no other site can embed the web app — 2026-12-24
+
+- **Status:** Fixed locally, staging pending. Details and tests are in [bugs.md](bugs.md).
+- `apps/web/public/_headers` forbids frames on other sites. It takes effect with the next website deployment.

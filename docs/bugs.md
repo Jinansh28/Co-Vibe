@@ -340,7 +340,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-033** | A Worker without a working database serves from memory and reports healthy                                                                  | S1       | API Worker                                 | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-034** | Migrations fail or lock the Worker out on a new Supabase project                                                                            | S1       | Database                                   | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-035** | Deployment, migration and hosted-test commands reach production or development by default                                                   | S1       | Scripts / CI                               | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
-| **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **OPEN**                            | 2026-12-23 | TASK-066                                                              |
+| **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-066                                                              |
 | **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-067                                                              |
 | **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **OPEN**                            | 2026-12-23 | TASK-067                                                              |
 | **BUG-039** | Code in the sandbox can run a program on the host through Git settings, hooks and filters                                                   | S0       | Runtime / Git                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-062, before part 3                                               |
@@ -1242,17 +1242,26 @@ New projects do not allow tables in the `auth` schema and no longer grant table 
 
 ## BUG-036 — Other sites can embed the web app in a frame
 
-**Status:** Open. Found on 2026-12-23 on the deployed staging site.
+**Status:** Fixed locally, staging pending. Not deployed. Found on 2026-12-23 on the deployed staging site.
 
 **Severity:** S3 (Low). The attack needs a signed-in user to visit a hostile page and click on it, and most current browsers would show it signed out.
 
 **Component:** `apps/web/public`, Cloudflare Pages.
 
-The site sends neither `X-Frame-Options` nor a `frame-ancestors` policy. Another site could place Co-Vibe in an invisible frame and trick someone into clicking its buttons, such as an approval. Current browsers usually separate storage for embedded sites, so the framed page would be signed out. That lowers the risk but is not a control.
+The site sent neither `X-Frame-Options` nor a `frame-ancestors` policy. Another site could place Co-Vibe in an invisible frame and trick someone into clicking its buttons, such as an approval. Current browsers usually separate storage for embedded sites, so the framed page would be signed out. That lowers the risk but is not a control.
 
-**Evidence.** Response headers of the staging site on 2026-12-23. No attack was tried.
+**Evidence.** Response headers of the staging site on 2026-12-23. No attack was tried there.
 
-**Proposed fix.** Add a `_headers` file with `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`. The HTML preview is a frame inside the app, so it should not be affected. Check it after the change.
+**Reproduced locally, 2026-12-24.** The local version of Cloudflare Pages served a small page with the `_redirects` of the app. In Chromium, a page of another origin showed it in a frame, with its button.
+
+**Fix.** `apps/web/public/_headers` sends `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` for every address. The development server sends the same headers.
+
+**Regression tests.**
+
+- `tests/acceptance/local/siteHeaders.test.ts` checks the headers with the local version of Cloudflare Pages. It fails without the file.
+- `tests/e2e/embedding.spec.ts` shows in Chromium that another site cannot frame the app. The HTML preview, which is a frame inside the app, still works in `preview-experience.spec.ts`.
+
+**Limits.** The deployed staging site sends the headers only after its next deployment. Check them there.
 
 ## BUG-037 — The website cannot save the status of an agent task
 
