@@ -2987,5 +2987,6 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Status:** Done. Reports: [gate 0](staging/gate-0-report.md), [gate 1](staging/gate-1-report.md), [gate 2](staging/gate-2-report.md), [gate 3](staging/gate-3-report.md), [gate 4](staging/gate-4-report.md), [gate 5](staging/gate-5-report.md).
 - **Changed on staging:** the database, with migrations 011 and 012, and the Worker and the site, now `84cfa9f`, the same product as `31c2316` ([step 6b](staging/gate-6b-report.md)). One test account, project and workspace exist until gate 10. No fix is verified there yet.
 - **BUG-045:** the hosted tests get the browser permission, the approved sandbox image by digest, and checks that stop before the first account. Files: `scripts/staging/tests.ts`, `tests/e2e/localRuntimePermission.ts`, `tests/e2e/hostedTarget.ts`, `staging.yml`.
-- **Next:** [gate 6](staging/gate-6-plan.md): the hosted tests, step 6c. They wait for the owner's approval.
-- **Open for the owner:** a staging-only AI key, a second tester and a Linux computer.
+- **Gate 6 did not pass:** 5 of 9 hosted tests passed, 4 failed while pairing, see the [report](staging/gate-6-report.md). The cause is very likely [BUG-046](bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair), which is open.
+- **Next:** the owner deletes the leftover test data and decides about the fix for BUG-046. Then a new candidate, new deployments and all 9 tests again.
+- **Open for the owner:** a second tester and a Linux computer.

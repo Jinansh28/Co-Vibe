@@ -150,3 +150,7 @@ Gate 3 passed: the staging Worker runs `31c2316`, reaches the migrated database 
 ## 21. Addendum — first runtime on staging, 2026-12-24
 
 Gate 5 passed: one person signed in on staging and paired one computer. Files, a command in the sandbox and a Git request through the Worker worked, and the connection stayed open for more than three minutes, see the [report](staging/gate-5-report.md). The hosted tests had a defect of their own (BUG-045), which is corrected locally. They have not run. Since then the staging Worker and site run `84cfa9f`, the commit of the corrected tests with the same product, see the [report](staging/gate-6b-report.md). No fix is verified on staging, and BUG-026 stays open. The recommendation remains **NO-GO**.
+
+## 22. Addendum — hosted tests, 2026-12-24
+
+The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a runtime, see the [report](staging/gate-6-report.md). A removed member and a member with a reduced role could no longer write, refused database writes were reported, and a large document was restored. The failures very likely come from [BUG-046](bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair), a new open defect that also affects real users. Gate 6 did not pass, no bug changes its status, and BUG-026 still has no p95. The recommendation remains **NO-GO**.

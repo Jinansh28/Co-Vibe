@@ -1345,3 +1345,7 @@ Run on Windows, one group after the other, with one worker. **No hosted test ran
 - **Skipping:** without hosted settings, all 9 hosted tests are skipped. With only `COVIBE_HOSTED_TARGET`, all 9 fail with "only partly set up".
 - **Prerequisites on this computer:** with everything present, the check passes. A used port 7891, an unreachable Docker and a missing browser each stop it with exit code 2.
 - **Not repeated locally:** the complete unit and integration suites, because the computer reached 96 °C. CI runs them on Linux. CI does not run the browser tests.
+
+## Hosted tests on staging, 2026-12-24
+
+Run from Windows with `staging:test` at `84cfa9f`, one worker and no repeats, against the deployed Worker and site. **5 passed, 4 failed, 0 skipped.** This is the first hosted evidence, and gate 6 did not pass. Single results, the cause and the limits are in the [gate 6 report](staging/gate-6-report.md). No AI request was made.

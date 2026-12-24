@@ -350,8 +350,9 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the first Docker tests in CI                                 |
 | **BUG-044** | A stopped or timed-out command can be reported as if it ended by itself                                                                     | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by an unstable Docker test in CI                                |
 | **BUG-045** | The hosted tests cannot reach the local runtime                                                                                             | S2       | Tests / Staging                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in gate 5. The product is not affected. Blocks gate 6           |
+| **BUG-046** | A computer with a slightly slow clock cannot pair                                                                                           | S2       | Runtime / Pairing                          | **OPEN**                            | 2026-12-24 | Found by the hosted tests. Blocks gate 6                              |
 
-**Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix, so **no status in this table changed**: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
+**Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix. In [gate 6](staging/gate-6-report.md), 5 of 9 hosted tests passed. Among them are the hosted tests for BUG-029 and BUG-030, and two of the checks for BUG-026. **No status in this table changed**, because gate 6 did not pass: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
 
 ---
 
@@ -1530,3 +1531,21 @@ The digest is not in the staging manifest, because the published site records th
 **Limits.** The browser tests do not run in CI. The corrected commit is published on staging ([step 6b](staging/gate-6b-report.md)), but whether the hosted test now passes is known only after gate 6.
 
 **Acceptance.** All 9 hosted tests pass on staging.
+
+---
+
+## BUG-046 — A computer with a slightly slow clock cannot pair
+
+**Status:** OPEN, 2026-12-24. Reproduced locally. No code was changed.
+
+**Problem.** After the Worker accepts a pairing code, it sends a grant with the time of issue. `RuntimeGrantSchema` in `packages/protocol/src/runtime.ts` accepts this only if `iat <= now`, and `RuntimeGrantResponseSchema` makes the runtime check it with **its own clock**. If that clock is behind, the grant seems to come from the future. The runtime refuses it, although the Worker answered 200. The code is used up, and the person reads "Pairing declined, invalid or expired", which hides the cause.
+
+With a difference of about one second it depends on the moment. With a larger one, pairing never works.
+
+**Evidence.** The real `createRuntimePairing` against a local stand-in Worker: clock of the Worker 5 seconds behind or equal, paired. 1, 2 or 30 seconds ahead, refused. In [gate 6](staging/gate-6-report.md) four hosted tests failed at this step, on a computer that was 0.8 to 1.6 seconds behind. The answer of the staging Worker was not recorded, so the link to that run is very likely, not proven.
+
+**Security.** It fails closed. Nobody gets access through it.
+
+**Proposed fix.** Only the runtime, and only for the answer to its own pairing request, tolerates a small difference in the time of issue, for example 60 seconds. The Worker keeps its strict check, and its existing tests stay. The expiry, the maximum lifetime, the signature, the runtime, the workspace and the live check of the membership stay as they are. A larger difference is still refused, with a message that names the clock.
+
+**Acceptance.** Tests for a clock that is equal, slightly behind, too far behind and ahead, and for an expired grant. Then all 9 hosted tests pass on staging.
