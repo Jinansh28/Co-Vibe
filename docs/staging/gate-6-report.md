@@ -36,7 +36,7 @@ The answer of the staging Worker was not recorded during the run, so this is pro
 ## Runs, usage and test data
 
 - **First start:** stopped before the first account, because Docker Desktop had put its engine to sleep and then did not find the image by its digest. The helper outside the repository now keeps it awake.
-- **Second start:** ended during the seventh test, before it wrote a report. Its results are unknown and count for nothing. It left 2 accounts, 2 projects and 1 workspace. They are recorded by exact ID and wait for the owner's cleanup.
+- **Second start:** ended during the seventh test, before it wrote a report. Its results are unknown and count for nothing. It left 2 accounts, 2 projects and 1 workspace. The owner deleted them afterwards by exact ID.
 - **Third start:** the complete run above. It removed everything that it created.
 - **AI:** 0 runs, 0 requests, 0 tokens. The test that uses Gemini failed before its first request.
 - **Temperature:** at most 76 °C.
@@ -44,6 +44,5 @@ The answer of the staging Worker was not recorded during the run, so this is pro
 
 ## Next
 
-1. The owner deletes the leftover test data by exact ID.
-2. Correct BUG-046. This changes the product, so it needs a new candidate and new deployments.
-3. Run all 9 hosted tests again. Each step needs the owner's approval.
+1. Correct BUG-046. This changes the product, so it needs a new candidate and new deployments.
+2. Run all 9 hosted tests again. Each step needs the owner's approval.
