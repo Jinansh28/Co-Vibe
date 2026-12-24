@@ -1,6 +1,6 @@
 # Gate 3 plan: deploy the Worker
 
-**Status:** Prepared on 2026-12-24. **Not approved and not run.** Gate 3 changes only the Worker `co-vibe-api-staging`. The site, the database and production stay as they are.
+**Status:** Approved, run and passed on 2026-12-24, see the [report](gate-3-report.md). The text below is the plan as it was before. Gate 3 changes only the Worker `co-vibe-api-staging`. The site, the database and production stay as they are.
 
 |                | Now                                                     | After                                                                   |
 | -------------- | ------------------------------------------------------- | ----------------------------------------------------------------------- |
