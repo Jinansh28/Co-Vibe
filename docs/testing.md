@@ -1288,3 +1288,9 @@ Local results at `c6fd544`, on Windows, with one test worker and one suite at a 
 **Not run:** real Docker, real PostgreSQL and the repeated runs. Their last results are from before these changes. Hosted tests, Linux and macOS were not run either.
 
 **Hono advisories:** `routeProtection.test.ts` calls all 41 protected routes in 28 spellings without a sign-in, among them the encoded line ends of GHSA-h7mg-cq63-vhpq. Each answers 401. The other Hono advisories of the audit concern features that Co-Vibe does not use.
+
+## Docker sandbox tests in CI — 2026-12-24
+
+The first Linux CI run of the integration branch, at `20c6c1b`, passed with 1,465 tests. It skipped 11 sandbox tests without failing, because nothing downloaded their image.
+
+`ci.yml` now downloads `node:22-bookworm-slim` and sets `COVIBE_REQUIRE_DOCKER=1`. With this setting, a sandbox test fails if Docker or the image is missing. Without it, a computer without Docker still skips these tests. To require them locally, start Docker, make the image available and set the variable.

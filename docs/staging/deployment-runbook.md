@@ -192,4 +192,5 @@ The repository is public, so assume anyone can read logs and download reports.
 - The `staging-e2e` job is gone. It would have run on every push to `main` once `E2E_BASE_URL` was set, without checking the target or asking for approval.
 - It receives no secrets or variables, and its token can only read the repository. A test keeps it that way.
 - It now also typechecks the scripts and rehearses the migrations on a throwaway database.
+- It downloads the public sandbox image of the runtime. The Docker sandbox tests then fail if they cannot run, instead of being skipped.
 - The coverage failure is fixed. CI passed on `main` on 2026-12-23.

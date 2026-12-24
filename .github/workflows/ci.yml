@@ -54,5 +54,12 @@ jobs:
       - name: Rehearse Migrations on a Throwaway Database
         run: pnpm run db:rehearse
 
+      # The default image of the runtime, `DEFAULT_SANDBOX_IMAGE`.
+      - name: Download the Sandbox Image
+        run: docker pull node:22-bookworm-slim
+
+      # The sandbox tests fail instead of being skipped if Docker or the image is missing.
       - name: Run Vitest with Coverage
         run: pnpm run test:coverage
+        env:
+          COVIBE_REQUIRE_DOCKER: '1'

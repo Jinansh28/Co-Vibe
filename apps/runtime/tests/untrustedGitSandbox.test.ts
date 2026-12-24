@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { GitManager, GitWorktreeManager } from '@co-vibe/git';
 import { DockerManager, resolveSandboxImage } from '../src/docker/DockerManager.js';
+import { skipWithoutDocker } from './helpers/docker.js';
 
 /**
  * Uses a real container, and the same classes as the runtime. It needs a running Docker engine and
@@ -62,7 +63,7 @@ describe('a real sandbox and Git on the host', { timeout: 60_000 }, () => {
     `printf '[core]\\n\\tfsmonitor = "%s; false"\\n' "${program}" >> .git/config`;
 
   it('cannot change the .git of an agent copy', async ({ skip }) => {
-    if (!available) skip();
+    if (!available) skipWithoutDocker(skip);
     const project = setup();
     commit(project);
     const copy = path.join(project.base, 'copy');
@@ -85,7 +86,7 @@ describe('a real sandbox and Git on the host', { timeout: 60_000 }, () => {
   });
 
   it('cannot change the settings or hooks of the project', async ({ skip }) => {
-    if (!available) skip();
+    if (!available) skipWithoutDocker(skip);
     const project = setup();
     commit(project);
     const id = await start(`git-project-${Date.now()}`, project.repo);
@@ -107,7 +108,7 @@ describe('a real sandbox and Git on the host', { timeout: 60_000 }, () => {
   });
 
   it('gains nothing from a .git that it makes itself', async ({ skip }) => {
-    if (!available) skip();
+    if (!available) skipWithoutDocker(skip);
     const project = setup();
     const key = `git-new-${Date.now()}`;
     const id = await start(key, project.repo);

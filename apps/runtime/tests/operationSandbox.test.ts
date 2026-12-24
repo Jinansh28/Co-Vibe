@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DockerManager } from '../src/docker/DockerManager.js';
 import { ProcessManager } from '../src/process/ProcessManager.js';
 import { fingerprintOf, takeSnapshot } from '../src/server/snapshots.js';
+import { skipWithoutDocker } from './helpers/docker.js';
 
 /**
  * Real containers, made as the runtime makes them for an approved command. It needs a running
@@ -46,7 +47,7 @@ describe('the sandbox of an approved command', { timeout: 60_000 }, () => {
     docker.execCommand(id, ['sh', '-c', script], { timeoutMs: 20_000 });
 
   it('works on a copy and can change nothing on this computer', async ({ skip }) => {
-    if (!image) skip();
+    if (!image) skipWithoutDocker(skip);
     const { id, project, folder, fingerprint } = await start();
     const work = await sh(id, 'echo changed > a.txt && echo new > b.txt && cat a.txt && ls -A');
     expect(work).toMatchObject({ exitCode: 0 });
@@ -65,7 +66,7 @@ describe('the sandbox of an approved command', { timeout: 60_000 }, () => {
   });
 
   it('has no network, no rights, no Docker and no variables of this computer', async ({ skip }) => {
-    if (!image) skip();
+    if (!image) skipWithoutDocker(skip);
     process.env.COVIBE_TEST_SECRET = 'must-stay-outside';
     try {
       const { id } = await start();
@@ -89,7 +90,7 @@ describe('the sandbox of an approved command', { timeout: 60_000 }, () => {
   });
 
   it('gives each command a new copy', async ({ skip }) => {
-    if (!image) skip();
+    if (!image) skipWithoutDocker(skip);
     const first = await start();
     await sh(first.id, 'echo planted > a.txt; echo planted > /tmp/planted');
     const second = await docker.createSnapshotSandbox({
@@ -103,7 +104,7 @@ describe('the sandbox of an approved command', { timeout: 60_000 }, () => {
   });
 
   it('refuses an image that is not the one that was approved', async ({ skip }) => {
-    if (!image) skip();
+    if (!image) skipWithoutDocker(skip);
     await start();
     await expect(
       docker.createSnapshotSandbox({
@@ -115,7 +116,7 @@ describe('the sandbox of an approved command', { timeout: 60_000 }, () => {
   });
 
   it('never reports success for a command whose sandbox disappeared', async ({ skip }) => {
-    if (!image) skip();
+    if (!image) skipWithoutDocker(skip);
     const { id } = await start();
     const running = processes.execCommand(id, ['sleep', '30'], {
       workspaceId: 'operation-test',

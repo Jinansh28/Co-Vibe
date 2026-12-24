@@ -9,6 +9,7 @@ import {
   resolveSandboxImage,
 } from '../src/docker/DockerManager.js';
 import type { WsEnvelope, TerminalOutputPayload } from '@co-vibe/protocol';
+import { skipWithoutDocker } from './helpers/docker.js';
 
 describe('StreamBuffer Unit Tests', () => {
   it('buffers and separates stdout stream chunks', () => {
@@ -449,7 +450,7 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     skip,
   }) => {
     if (!isDockerAvailable || !containerId) {
-      skip();
+      skipWithoutDocker(skip);
       return;
     }
 
@@ -477,7 +478,7 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     skip,
   }) => {
     if (!isDockerAvailable || !containerId) {
-      skip();
+      skipWithoutDocker(skip);
       return;
     }
 

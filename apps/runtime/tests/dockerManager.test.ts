@@ -7,6 +7,7 @@ import {
   DEFAULT_SANDBOX_IMAGE,
   resolveSandboxImage,
 } from '../src/docker/DockerManager.js';
+import { skipWithoutDocker } from './helpers/docker.js';
 
 describe('DockerManager Unit & Integration Tests', () => {
   let dockerManager: DockerManager;
@@ -220,7 +221,7 @@ describe('DockerManager Unit & Integration Tests', () => {
       skip,
     }) => {
       if (!isDockerAvailable) {
-        skip();
+        skipWithoutDocker(skip);
         return;
       }
 

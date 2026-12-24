@@ -535,6 +535,15 @@ describe('GitHub workflows', () => {
     expect(ci).toMatch(/^permissions:\n {2}contents: read\n/m);
   });
 
+  it('tests the sandbox with the default image of the runtime, and never skips that', () => {
+    const manager = path.join(rootDir, 'apps/runtime/src/docker/DockerManager.ts');
+    const [, image] = fs.readFileSync(manager, 'utf8').match(/DEFAULT_SANDBOX_IMAGE = '([^']+)'/)!;
+    const ci = read('ci.yml');
+    expect(ci).toContain(`run: docker pull ${image}\n`);
+    expect(ci).toContain("COVIBE_REQUIRE_DOCKER: '1'");
+    expect(ci.indexOf('docker pull')).toBeLessThan(ci.indexOf('test:coverage'));
+  });
+
   it('starts staging by hand, in the protected environment, with pinned actions', () => {
     const staging = read('staging.yml');
     const triggers = staging.slice(staging.indexOf('\non:'), staging.indexOf('\npermissions:'));
