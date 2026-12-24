@@ -342,7 +342,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-035** | Deployment, migration and hosted-test commands reach production or development by default                                                   | S1       | Scripts / CI                               | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-066                                                              |
 | **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-067                                                              |
-| **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **OPEN**                            | 2026-12-23 | TASK-067                                                              |
+| **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-067                                                              |
 | **BUG-039** | Code in the sandbox can run a program on the host through Git settings, hooks and filters                                                   | S0       | Runtime / Git                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-062, before part 3                                               |
 | **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | Found in the test reliability work                                    |
 | **BUG-041** | A stopped or timed-out command leaves its child processes running in the sandbox                                                            | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the live tests of TASK-062                                   |
@@ -1290,13 +1290,21 @@ The site sent neither `X-Frame-Options` nor a `frame-ancestors` policy. Another 
 
 ## BUG-038 — A collaboration room does not answer a client that closes its connection
 
-**Status:** Open. Found on 2026-12-23 in TASK-067.
+**Status:** Fixed locally, staging pending. Not deployed. Found on 2026-12-23 in TASK-067.
 
 **Severity:** S3 (Low). No data is affected. The client waits for its own timeout.
 
 **Component:** `webSocketClose` in `apps/api/src/durable-objects/WorkspaceRoom.ts`.
 
-The room answers a close message only while the connection still counts as open, which is no longer true at that moment. On the local engine, Node's client waited 10 seconds for the answer. Newer Cloudflare compatibility dates may answer automatically. Check this on staging before changing anything.
+The room answered a close message only while the connection still counted as open, which is no longer true at that moment.
+
+**Reproduced locally, 2026-12-24.** On the local engine, Node's client waited 10 seconds. It then reported code 1006, as for a lost connection.
+
+**Fix.** The room always answers, with the code of the client. Codes that must not be sent are answered with 1000, as the runtime connection already did. Edits that the client sent just before are still checked, saved and shared.
+
+**Regression tests.** `tests/acceptance/local/roomClose.test.ts` failed before the fix in all three cases. `roomAuthorization.test.ts` covers the codes and an edit that waits for its membership check, with and without write access.
+
+**Limits.** Newer Cloudflare compatibility dates may answer automatically. A second answer is ignored. Check the behavior on staging.
 
 ## BUG-039 — Code in the sandbox can run a program on the host through Git
 

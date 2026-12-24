@@ -2964,3 +2964,8 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 - **Status:** Fixed locally, staging pending. Details and tests are in [bugs.md](bugs.md).
 - `apps/web/public/_headers` forbids frames on other sites. It takes effect with the next website deployment.
+
+### BUG-038: a room answers a client that leaves — 2026-12-24
+
+- **Status:** Fixed locally, staging pending. Details and tests are in [bugs.md](bugs.md).
+- An edit sent just before the connection closes is still checked, saved and shared.

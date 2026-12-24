@@ -536,6 +536,51 @@ describe('Active collaboration authorization (BUG-026)', () => {
     expect(db.roomQueries.flat()).not.toContain('owner');
   });
 
+  describe('a client that closes its connection (BUG-038)', () => {
+    // The engine reports the socket as closing at this moment, no longer as open.
+    const leave = (socket: Socket, code: number, reason = '') => {
+      (socket as unknown as { readyState: number }).readyState = 2;
+      roomOf().room.webSocketClose(socket as unknown as WebSocket, code, reason, true);
+    };
+
+    it.each([
+      [1000, 'done', 1000, 'done'],
+      [1001, '', 1001, ''],
+      [4001, 'moved', 4001, 'moved'],
+      // Reported if the client named no code or was lost. These must not be sent.
+      [1005, '', 1000, ''],
+      [1006, 'lost', 1000, ''],
+      [1015, '', 1000, ''],
+    ])('answers %i %s with %i %s', async (code, reason, answer, text) => {
+      const { socket } = await join('editor');
+      leave(socket, code, reason);
+      expect(socket.closed).toEqual({ code: answer, reason: text });
+    });
+
+    it('still saves and shares an edit that waits for its check', async () => {
+      const [owner, editor] = [await join('owner'), await join('editor')];
+      const release = hold('beforeSnapshot');
+      const written = editor.write('LAST WORDS');
+      leave(editor.socket, 1000);
+      release();
+      await written;
+      expect(owner.received()).toContain('LAST WORDS');
+      expect(saved()).toContain('LAST WORDS');
+    });
+
+    it('does not save such an edit without access', async () => {
+      const [owner, editor] = [await join('owner'), await join('editor')];
+      const release = hold('beforeSnapshot');
+      const written = editor.write('LAST WORDS');
+      leave(editor.socket, 1000);
+      db.roles.editor = 'viewer';
+      release();
+      await written;
+      expect(owner.received()).not.toContain('LAST WORDS');
+      expect(saved()).not.toContain('LAST WORDS');
+    });
+  });
+
   describe('several tabs and people', () => {
     it('ends every tab of a removed member after one check', async () => {
       const [owner, first, second] = [

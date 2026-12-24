@@ -13,6 +13,7 @@ import {
 import type { StoredPairing } from '../routes/runtimePairing.js';
 import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../routes/workspaceWs.js';
 import { getProjectService } from '../services/projectService.js';
+import { closeReply } from './closeReply.js';
 import { RoomDocument } from './roomDocument.js';
 import { canWrite, RoomAuthorizationQueue, type MembershipCheck } from './roomAuthorization.js';
 
@@ -368,11 +369,13 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     }
   }
 
+  /**
+   * The client closed the connection and waits for an answer. The socket is not added to `closed`,
+   * because its last edits may still wait for a membership check and must not be lost.
+   */
   webSocketClose(ws: WebSocket, code: number, reason: string, _wasClean: boolean): void {
     try {
-      if (this.isSocketOpen(ws)) {
-        ws.close(code, reason);
-      }
+      ws.close(...closeReply(code, reason));
     } catch {
       // Ignore already-closed sockets
     }

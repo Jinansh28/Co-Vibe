@@ -199,7 +199,7 @@ export async function openRoom(
     received: (text) => frames.some((frame) => frame.includes(text)),
     reconnect: () => openRoom(fixture, actor, workspaceId, doc),
     close() {
-      // The room does not answer a close frame, so waiting for one takes Node ten seconds.
+      // Does not wait for the answer of the room. `roomClose.test.ts` checks it (BUG-038).
       closed ??= { code: 1000, at: Date.now() };
       doc.off('update', onUpdate);
       socket.close(1000);

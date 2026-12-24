@@ -8,6 +8,7 @@ import {
 } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import { runtimeGrantHasWriteAccess } from '../routes/runtimePairing.js';
+import { closeReply } from './closeReply.js';
 
 /** The grant that the Worker verified. It never contains the token. */
 export const RUNTIME_GRANT_HEADER = 'X-Co-Vibe-Runtime-Grant';
@@ -22,8 +23,6 @@ const WS_READY_STATE_OPEN = 1;
 const FINAL_CLOSE = 1008;
 /** WebSocket "Try Again Later". The runtime keeps its pairing and reconnects. */
 const RETRY_CLOSE = 1013;
-/** Codes that a WebSocket reports but that must not be sent. */
-const RESERVED_CLOSE_CODES = [1005, 1006, 1015];
 
 export interface RuntimeCall {
   workspaceId: string;
@@ -217,7 +216,6 @@ export class RuntimeConnection {
 
   /** The runtime closed the connection, or it was lost. */
   ended(socket: WebSocket, code = 1011, reason = 'WebSocket error'): void {
-    if (RESERVED_CLOSE_CODES.includes(code)) this.drop(socket, 1000, '');
-    else this.drop(socket, code, reason);
+    this.drop(socket, ...closeReply(code, reason));
   }
 }
