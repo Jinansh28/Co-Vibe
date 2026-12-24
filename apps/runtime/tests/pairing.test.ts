@@ -66,7 +66,7 @@ function createMockDockerDeps() {
         if (cmd[0] === 'rm' || (cmd[0] === '/bin/sh' && !cmd.includes('--'))) {
           return {
             start: vi.fn().mockResolvedValue(null),
-            inspect: vi.fn().mockResolvedValue({ ExitCode: 0 }),
+            inspect: vi.fn().mockResolvedValue({ Running: false, ExitCode: 0 }),
           };
         }
 
@@ -92,7 +92,7 @@ function createMockDockerDeps() {
 
         return {
           start: vi.fn().mockResolvedValue(mockStream),
-          inspect: vi.fn().mockResolvedValue({ ExitCode: 0 }),
+          inspect: vi.fn().mockResolvedValue({ Running: false, ExitCode: 0 }),
         };
       }),
     } as any;
@@ -966,6 +966,28 @@ describe('Pairing Server HTTP Endpoints', () => {
     expect(killAgainRes.status).toBe(404);
 
     await fs.rm(wsRoot, { recursive: true, force: true }).catch(() => {});
+  });
+
+  it('does not say that a process was terminated if Docker did not confirm it (BUG-044)', async () => {
+    const { processManager } = sandboxMocks;
+    const known = vi
+      .spyOn(processManager, 'getProcess')
+      .mockReturnValue({ workspaceId: defaultWorkspace } as any);
+    const kill = vi.spyOn(processManager, 'killProcess').mockResolvedValue(false);
+    try {
+      const response = await fetch(`${baseUrl}/api/v1/exec/some-process/kill`, {
+        method: 'POST',
+        headers: authHeaders({ 'X-Workspace-Id': defaultWorkspace }),
+      });
+      expect(response.status).toBe(504);
+      expect(await response.json()).toEqual({
+        ok: false,
+        error: 'Docker did not confirm that the process stopped. It may still be running.',
+      });
+    } finally {
+      known.mockRestore();
+      kill.mockRestore();
+    }
   });
 
   it('aborted POST /api/v1/exec stream terminates the sandboxed process cleanly', async () => {

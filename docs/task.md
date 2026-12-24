@@ -2980,3 +2980,4 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 - **Status:** Fixed locally, staging pending. Details and tests are in [bugs.md](bugs.md).
 - Found because the CI run after BUG-043 failed once in `TEST-RUN-002`.
+- Second part, during gate 0: a stop that Docker did not confirm is reported as "may still be running", never as stopped. The kill route answers 504 in that case.

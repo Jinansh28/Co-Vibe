@@ -400,6 +400,32 @@ describe('OperationGate', () => {
     });
   });
 
+  describe('if Docker does not confirm that a command stopped (BUG-044)', () => {
+    const unconfirmed = {
+      ...processes,
+      execCommand: async () => {
+        log.push('exec');
+        throw Object.assign(new Error('It may still be running.'), { code: 'STOP_UNCONFIRMED' });
+      },
+    };
+
+    it('is reported as stopped only after its sandbox is gone', async () => {
+      const running = gate({ processes: unconfirmed }).run(request);
+      await expect(running).rejects.toMatchObject({ name: 'OperationStopped' });
+      expect(log.slice(-3)).toEqual(['exec', 'removed', 'finish stopped']);
+    });
+
+    it('is never reported as stopped if its sandbox cannot be removed', async () => {
+      const running = gate({
+        processes: unconfirmed,
+        docker: { ...docker, removeContainer: async () => Promise.reject(new Error('busy')) },
+      }).run(request);
+      await expect(running).rejects.toThrow();
+      expect(log).toContain('finish unknown');
+      expect(log).not.toContain('finish stopped');
+    });
+  });
+
   describe('results that nobody can confirm', () => {
     it('never calls a lost sandbox a success, and never runs it again', async () => {
       const lost = {

@@ -1480,4 +1480,24 @@ The sandbox always runs as user 10001. The project belongs to the account of the
 
 **Regression tests.** 5 tests in `processManager.test.ts` give the two events in the harmful order. All 5 failed before the fix and passed 5 of 5 times after it. Docker is simulated there. `TEST-RUN-002` checks the same with real Docker, but meets the harmful order only by chance.
 
-**Limits.** If Docker does not answer within 5 seconds, a command is reported as stopped although nobody confirmed it. This was already so. The gate for commands of the agent then still removes the sandbox, and reports `unknown` if it cannot.
+### Second part: a stop that nobody confirmed
+
+**Problem.** The first fix (`bcd70b1`) still said that a command had stopped if Docker refused the request or gave no answer within 5 seconds. The terminal then showed `[Killed]` or `[Timeout]`, and the kill route answered `Process terminated`, although the command could still be running. The owner asked for this to be closed before staging.
+
+**Rule now.** A stop counts as confirmed only if both are true:
+
+- the script in the sandbox found the command, sent the signal, and saw that none of the processes it had listed is left;
+- Docker says that the command is not running any more.
+
+Everything else ends with `STOP_UNCONFIRMED` and the text "It may still be running": no answer, a refusal, a missing process number, or a process that survives the signal. The kill route then answers 504 instead of 200, and the terminal shows an error, not "Stopped".
+
+**Commands of the agent.** Their result is saved only after Docker has removed the sandbox, and that also ends every process in it. So an unconfirmed stop becomes `stopped` after the removal, and `unknown` if the removal fails.
+
+**Tests.** 9 cases with a simulated Docker, each for the time limit and for a stop by a person. All 9 failed on `bcd70b1`. One test with real Docker stops a normal command, one that ignores the signal, and one in a paused sandbox. The last two must be reported as unconfirmed, and the test then sees that they are still running. Three more tests cover the kill route and the gate of the agent.
+
+**Limits.**
+
+- A program that detaches itself completely before the stop, so that it is no child of the command any more, is not found in a person's terminal. It ends with the sandbox. For the agent, the sandbox is always removed.
+- A command that ends by itself at the moment of the stop can be reported as unconfirmed. That is the safe direction.
+- An unconfirmed command cannot be stopped again from the terminal. Restarting Docker or removing its sandbox ends it.
+- If a person closes the tab of a running command, the runtime still tries to stop it, but nobody sees whether that was confirmed.

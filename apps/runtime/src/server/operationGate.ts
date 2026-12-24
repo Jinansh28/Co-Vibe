@@ -504,7 +504,8 @@ export class OperationGate {
       const { code } = error as { code?: string };
       if (signal.aborted)
         ended = { result: stopped('It was stopped, because the run was cancelled.') };
-      else if (code === 'TIMEOUT')
+      // This is reported only after the sandbox is gone, which also proves an unconfirmed stop.
+      else if (code === 'TIMEOUT' || code === 'STOP_UNCONFIRMED')
         ended = {
           result: stopped(`It was stopped after ${environment.timeoutMs / 1000} seconds.`),
         };

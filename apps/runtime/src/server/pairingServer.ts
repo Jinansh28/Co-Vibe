@@ -884,12 +884,21 @@ export function createPairingRequestHandler(
       const executionId = parts.length === 6 ? parts[4] : '';
       const proc = executionId ? processManager.getProcess(executionId) : undefined;
       if (proc?.workspaceId === workspaceId) {
-        await processManager.killProcess(executionId, 'SIGKILL');
-        res.writeHead(200);
-        res.end(JSON.stringify({ ok: true, message: 'Process terminated' }));
+        if (await processManager.killProcess(executionId, 'SIGKILL')) {
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, message: 'Process terminated' }));
+        } else {
+          res.writeHead(504);
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: 'Docker did not confirm that the process stopped. It may still be running.',
+            })
+          );
+        }
       } else {
         res.writeHead(404);
-        res.end(JSON.stringify({ ok: false, error: 'Process not found or already exited' }));
+        res.end(JSON.stringify({ ok: false, error: 'Process not found' }));
       }
       return;
     }
