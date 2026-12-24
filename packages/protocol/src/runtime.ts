@@ -17,7 +17,7 @@ export const ProcessExecSchema = z.object({
   command: z.string().min(1),
   args: z.array(z.string()).default([]),
   cwd: z.string().min(1).optional(),
-  env: z.record(z.string()).optional(),
+  env: z.record(z.string(), z.string()).optional(),
   timeoutMs: z.number().int().positive().max(300000).default(30000),
 });
 
@@ -64,7 +64,7 @@ export const RuntimeIdentitySchema = z.object({
 });
 
 export const PairingVerifySchema = z.object({
-  challengeId: z.string().uuid(),
+  challengeId: z.guid(),
   workspaceId: RuntimeWorkspaceIdSchema,
 });
 
@@ -144,7 +144,7 @@ export const RuntimeRpcRequestSchema = z.object({
   requestId: z.string().min(1),
   method: RuntimeRpcMethodSchema,
   workspaceId: z.string().min(1).transform(normalizeWorkspaceId),
-  params: z.record(z.unknown()).default({}),
+  params: z.record(z.string(), z.unknown()).default({}),
 });
 
 export type RuntimeRpcRequest = z.infer<typeof RuntimeRpcRequestSchema>;
@@ -257,7 +257,7 @@ export const AgentStatusParamsSchema = z.object({
     .default([]),
   /** Started commands without a confirmed result. */
   operations: z
-    .array(z.object({ operationId: z.string().uuid(), claimId: z.string().uuid() }))
+    .array(z.object({ operationId: z.guid(), claimId: z.guid() }))
     .max(200)
     .default([]),
 });
@@ -299,7 +299,9 @@ export const ChangeSetStateSchema = z.enum(['accepted', 'applying', 'interrupted
 export type ChangeSetState = z.infer<typeof ChangeSetStateSchema>;
 
 export const AgentStatusReportSchema = z.object({
-  runs: z.record(AgentRunReportSchema).default({}),
-  changeSets: z.record(ChangeSetStateSchema).default({}),
-  operations: z.record(z.union([z.literal('running'), OperationResultSchema])).default({}),
+  runs: z.record(z.string(), AgentRunReportSchema).default({}),
+  changeSets: z.record(z.string(), ChangeSetStateSchema).default({}),
+  operations: z
+    .record(z.string(), z.union([z.literal('running'), OperationResultSchema]))
+    .default({}),
 });

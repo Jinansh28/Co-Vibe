@@ -965,7 +965,7 @@ This entry supersedes earlier tables where they differ. Full Task 13 evidence is
 | Large room documents              | **Open.** Collaborators are now warned. The storage limit itself remains                                                                         | BUG-029  |
 | Worker to runtime RPC             | **Release blocker until verified on staging.** Fixed locally: one Durable Object owns each runtime connection                                    | TASK-061 |
 | Review outcomes and agent control | **Open, release blocker.** Decisions, recovery, cancellation and approval before sensitive tools are fixed locally. Staging is due               | TASK-062 |
-| Production dependencies           | **Open, release blocker.** Zero critical and one high (Zod)                                                                                      | Task 13  |
+| Production dependencies           | **Open until a new audit confirms it.** Zod is upgraded to 4.6.7 locally                                                                         | Task 13  |
 | Dedicated staging                 | **Missing, release blocker**                                                                                                                     | TASK-059 |
 
 The local audit used the real Worker code in `wrangler dev` with a stub database and synthetic users. It is not hosted evidence. The release decision remains **NO-GO**.

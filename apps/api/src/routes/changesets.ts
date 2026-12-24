@@ -166,7 +166,7 @@ changesetRoutes.post('/:id/accept', async (c) => {
     return c.json(
       {
         error: 'Bad Request',
-        message: parsed.error.errors[0]?.message || 'Validation failed',
+        message: parsed.error.issues[0]?.message || 'Validation failed',
         details: parsed.error.format(),
       },
       400

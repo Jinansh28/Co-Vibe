@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { redactSecrets } from '@co-vibe/security';
 import type { AITool } from '../model/interface.js';
 
-export interface ToolDefinition<T extends z.ZodTypeAny = z.ZodTypeAny> {
+export interface ToolDefinition<T extends z.ZodTypeAny = z.ZodType<any>> {
   name: string;
   description: string;
   schema: T;
@@ -12,15 +12,16 @@ export interface ToolDefinition<T extends z.ZodTypeAny = z.ZodTypeAny> {
   execute: (args: z.infer<T>, context?: { signal?: AbortSignal }) => Promise<string>;
 }
 
-interface ZodDefLike {
-  typeName?: string;
-  description?: string;
-  shape?: (() => Record<string, z.ZodTypeAny>) | Record<string, z.ZodTypeAny>;
-  type?: z.ZodTypeAny;
+/** The part of Zod's documented `_zod.def` that tool parameters use. */
+interface SchemaDef {
+  type: string;
+  shape?: Record<string, z.ZodTypeAny>;
+  element?: z.ZodTypeAny;
   innerType?: z.ZodTypeAny;
-  values?: readonly string[];
-  value?: unknown;
+  entries?: Record<string, string | number>;
+  values?: readonly unknown[];
 }
+const defOf = (schema: z.ZodTypeAny) => schema._zod?.def as unknown as SchemaDef | undefined;
 
 function unwrapOptionalSchema(schema: z.ZodTypeAny): {
   inner: z.ZodTypeAny;
@@ -31,30 +32,20 @@ function unwrapOptionalSchema(schema: z.ZodTypeAny): {
   let optional = false;
   let description = current.description;
 
-  while (current && typeof current === 'object') {
-    const def = (current as unknown as { _def?: ZodDefLike })._def;
-    if (!def) break;
-    if (!description && def.description) {
-      description = def.description;
-    }
-    if (def.typeName === 'ZodOptional' || def.typeName === 'ZodDefault') {
-      optional = true;
-      if (def.innerType) {
-        current = def.innerType;
-        continue;
-      }
-    } else if (def.typeName === 'ZodNullable' && def.innerType) {
-      current = def.innerType;
-      continue;
-    }
-    break;
+  for (;;) {
+    const def = defOf(current);
+    if (!def?.innerType || !['optional', 'default', 'nullable'].includes(def.type)) break;
+    if (def.type !== 'nullable') optional = true;
+    current = def.innerType;
+    description ||= current.description;
   }
 
   return { inner: current, optional, description };
 }
 
 /**
- * Converts a Zod v3 schema into a plain JSON Schema object for LLM tool declarations.
+ * Converts a Zod schema into a plain JSON Schema object for LLM tool declarations. Zod's own
+ * converter adds keywords, such as `$schema`, that not every provider accepts.
  */
 export function zodSchemaToJsonSchema(schema: z.ZodTypeAny): Record<string, unknown> {
   const customJsonSchema = (schema as unknown as { jsonSchema?: Record<string, unknown> })
@@ -64,16 +55,15 @@ export function zodSchemaToJsonSchema(schema: z.ZodTypeAny): Record<string, unkn
   }
 
   const { inner, description } = unwrapOptionalSchema(schema);
-  const def = (inner as unknown as { _def?: ZodDefLike })._def;
+  const def = defOf(inner);
   const result: Record<string, unknown> = {};
 
-  switch (def?.typeName) {
-    case 'ZodObject': {
-      const rawShape = typeof def.shape === 'function' ? def.shape() : def.shape || {};
+  switch (def?.type) {
+    case 'object': {
       const properties: Record<string, unknown> = {};
       const required: string[] = [];
 
-      for (const [key, fieldSchema] of Object.entries(rawShape)) {
+      for (const [key, fieldSchema] of Object.entries(def.shape ?? {})) {
         const unwrapped = unwrapOptionalSchema(fieldSchema);
         properties[key] = zodSchemaToJsonSchema(fieldSchema);
         if (!unwrapped.optional) {
@@ -88,34 +78,30 @@ export function zodSchemaToJsonSchema(schema: z.ZodTypeAny): Record<string, unkn
       }
       break;
     }
-    case 'ZodString':
+    case 'string':
       result.type = 'string';
       break;
-    case 'ZodNumber':
+    case 'number':
       result.type = 'number';
       break;
-    case 'ZodBoolean':
+    case 'boolean':
       result.type = 'boolean';
       break;
-    case 'ZodArray':
+    case 'array':
       result.type = 'array';
-      result.items = def.type ? zodSchemaToJsonSchema(def.type) : {};
+      result.items = def.element ? zodSchemaToJsonSchema(def.element) : {};
       break;
-    case 'ZodEnum':
+    case 'enum':
       result.type = 'string';
-      if (Array.isArray(def.values)) {
-        result.enum = [...def.values];
-      }
+      result.enum = Object.values(def.entries ?? {});
       break;
-    case 'ZodLiteral':
-      result.type =
-        typeof def.value === 'number'
-          ? 'number'
-          : typeof def.value === 'boolean'
-            ? 'boolean'
-            : 'string';
-      result.enum = [def.value];
+    case 'literal': {
+      const values = [...(def.values ?? [])];
+      const kind = typeof values[0];
+      result.type = kind === 'number' || kind === 'boolean' ? kind : 'string';
+      result.enum = values;
       break;
+    }
     default:
       result.type = 'object';
       result.properties = {};

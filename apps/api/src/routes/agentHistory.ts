@@ -96,7 +96,7 @@ const notYourRun = (c: Context<Env>) =>
   );
 
 /** IDs from the caller make a repeated request safe. The database returns them in lowercase. */
-const IdSchema = z.string().uuid().toLowerCase();
+const IdSchema = z.guid().toLowerCase();
 
 const CreateAgentTaskSchema = z
   .object({
@@ -170,7 +170,7 @@ async function readJson(c: Context<Env>): Promise<{ body: unknown } | { failure:
   }
 }
 
-const problem = (error: z.ZodError) => error.errors[0]?.message || 'Validation failed';
+const problem = (error: z.ZodError) => error.issues[0]?.message || 'Validation failed';
 
 // GET /api/v1/workspaces/:wsId/agent/tasks
 agentHistoryRoutes.get('/workspaces/:wsId/agent/tasks', async (c) => {

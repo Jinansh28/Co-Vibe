@@ -143,7 +143,7 @@ export type OperationEnvironment = z.infer<typeof OperationEnvironmentSchema>;
 /** Helps the person to decide. It is part of the digest, so it cannot differ from what they saw. */
 export const OperationPreviewSchema = z.object({
   /** Scripts of `package.json` that the command names. */
-  scripts: z.record(z.string().max(4_000)).default({}),
+  scripts: z.record(z.string(), z.string().max(4_000)).default({}),
   /** Files that this run changed, compared with the project. */
   changedFiles: z.array(z.string().max(1_000)).max(200).default([]),
   moreChangedFiles: z.number().int().nonnegative().default(0),
@@ -152,10 +152,10 @@ export type OperationPreview = z.infer<typeof OperationPreviewSchema>;
 
 /** The fixed part of an operation. Nothing in it can change after it was saved. */
 export const OperationProposalSchema = z.object({
-  id: z.string().uuid(),
-  workspaceId: z.string().uuid().transform(normalizeWorkspaceId),
-  taskId: z.string().uuid(),
-  runId: z.string().uuid(),
+  id: z.guid(),
+  workspaceId: z.guid().transform(normalizeWorkspaceId),
+  taskId: z.guid(),
+  runId: z.guid(),
   runtimeId: z.string().min(1).max(128),
   tool: OperationToolSchema,
   command: z
@@ -234,9 +234,9 @@ export const OperationResultSchema = z.object({
 });
 export type OperationResult = z.infer<typeof OperationResultSchema>;
 
-export const OperationClaimSchema = z.object({ claimId: z.string().uuid(), digest: Sha256Schema });
+export const OperationClaimSchema = z.object({ claimId: z.guid(), digest: Sha256Schema });
 export const OperationResultBodySchema = OperationResultSchema.extend({
-  claimId: z.string().uuid(),
+  claimId: z.guid(),
 });
 export const OperationDecisionSchema = z.object({ digest: Sha256Schema });
 

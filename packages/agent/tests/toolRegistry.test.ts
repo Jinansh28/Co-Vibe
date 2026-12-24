@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { z } from 'zod';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -224,5 +225,40 @@ describe('ToolRegistry', () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('zodSchemaToJsonSchema', () => {
+  it('describes every kind of field that a tool can use, and nothing else', () => {
+    const schema = z.object({
+      text: z.string().min(1).describe('Some text'),
+      count: z.number().int().optional(),
+      flag: z.boolean().default(false),
+      note: z.string().nullable(),
+      late: z.string().optional().describe('Described last'),
+      mode: z.enum(['a', 'b']),
+      fixed: z.literal('x'),
+      size: z.literal(3),
+      list: z.array(z.object({ id: z.guid() })),
+    });
+    // Exactly this: some providers refuse declarations with keywords that they do not know.
+    expect(zodSchemaToJsonSchema(schema)).toEqual({
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'Some text' },
+        count: { type: 'number' },
+        flag: { type: 'boolean' },
+        note: { type: 'string' },
+        late: { type: 'string', description: 'Described last' },
+        mode: { type: 'string', enum: ['a', 'b'] },
+        fixed: { type: 'string', enum: ['x'] },
+        size: { type: 'number', enum: [3] },
+        list: {
+          type: 'array',
+          items: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+        },
+      },
+      required: ['text', 'note', 'mode', 'fixed', 'size', 'list'],
+    });
   });
 });

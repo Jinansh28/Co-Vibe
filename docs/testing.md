@@ -1239,3 +1239,20 @@ Run on commit `1475e32` of `integration/bug039-bug040`, on Windows, with one tes
 **The 12 skipped tests** are 11 that need Docker, which was stopped during this run, and one about links that this Windows account cannot create. Earlier the same night, the complete `runtime` project ran with real Docker: 158 passed, 1 failed and 1 was skipped. The failure is `TEST-RUN-001`, which needs Node in the image, and the image on the computer had none. The code that makes the sandbox did not change afterwards.
 
 **Not run:** hosted tests, `terminal-experience.spec.ts`, the product's default sandbox image, Linux, macOS and other Node versions.
+
+## Zod 4.6.7 upgrade — 2026-12-24
+
+Local results, on Windows, with one test worker. No existing test was changed.
+
+| Tests                                                                    | Result                 |
+| ------------------------------------------------------------------------ | ---------------------- |
+| `protocol`, `agent`, `api`                                               | 357 passed             |
+| `runtime`, `shared`, `context`, `security`                               | 183 passed, 12 skipped |
+| `web`, `scripts`, `git`                                                  | 543 passed             |
+| Complete `integration` project, real local Worker, fake database         | 249 passed, in 2 parts |
+| New: `validation.test.ts`, and the tool declarations in `toolRegistry`   | Passed                 |
+| Old and new `packages/protocol`, 54 schemas, 15,732 compared validations | Three differences      |
+
+**The differences:** integers beyond 2^53 are refused, spaces around a URL are removed, and a record drops a key named `__proto__`. The default texts of validation messages also changed. The comparison had no valid sample for four schemas of agent operations. Their own tests cover them.
+
+**Not run:** the browser tests with this version, and a new dependency audit. The package came from the local cache of this computer, and its checksum matches the lockfile of another local project. CI downloads it and compares it with the checksum in `pnpm-lock.yaml`.

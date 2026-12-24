@@ -21,7 +21,7 @@ export const CreateWorkspaceSchema = z.object({
 export type CreateWorkspaceInput = z.infer<typeof CreateWorkspaceSchema>;
 
 export const AddProjectMemberSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.guid(),
   role: ProjectMemberRoleSchema,
 });
 export type AddProjectMemberInput = z.infer<typeof AddProjectMemberSchema>;

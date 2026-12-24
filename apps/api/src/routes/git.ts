@@ -159,7 +159,7 @@ gitRoutes.post('/:workspaceId/branch', async (c) => {
     return c.json(
       {
         error: 'Bad Request',
-        message: parsed.error.errors[0]?.message || 'Validation failed',
+        message: parsed.error.issues[0]?.message || 'Validation failed',
         details: parsed.error.format(),
       },
       400
@@ -196,7 +196,7 @@ gitRoutes.post('/:workspaceId/commit', async (c) => {
     return c.json(
       {
         error: 'Bad Request',
-        message: parsed.error.errors[0]?.message || 'Validation failed',
+        message: parsed.error.issues[0]?.message || 'Validation failed',
         details: parsed.error.format(),
       },
       400
@@ -240,7 +240,7 @@ gitRoutes.post('/:workspaceId/clone', async (c) => {
     return c.json(
       {
         error: 'Bad Request',
-        message: parsed.error.errors[0]?.message || 'Validation failed',
+        message: parsed.error.issues[0]?.message || 'Validation failed',
         details: parsed.error.format(),
       },
       400

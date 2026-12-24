@@ -28,7 +28,7 @@ workspaceRoutes.post('/:id/workspaces', async (c) => {
     return c.json(
       {
         error: 'Bad Request',
-        message: result.error.errors[0]?.message || 'Validation failed',
+        message: result.error.issues[0]?.message || 'Validation failed',
         details: result.error.format(),
       },
       400

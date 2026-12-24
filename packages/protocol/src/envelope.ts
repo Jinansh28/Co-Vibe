@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { OperationStatusSchema } from './operations.js';
 
 export const WsEnvelopeSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   type: z.string().min(1),
   version: z.literal(1),
-  workspaceId: z.string().uuid(),
+  workspaceId: z.guid(),
   clientId: z.string().min(1),
   timestamp: z.number().int().positive(),
   sequence: z.number().int().nonnegative().optional(),
@@ -26,7 +26,7 @@ export const CursorPositionSchema = z.object({
 export type CursorPosition = z.infer<typeof CursorPositionSchema>;
 
 export const PresenceUpdatedPayloadSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.guid(),
   displayName: z.string().min(1),
   avatarUrl: z.string().url().optional(),
   status: z.enum(['online', 'idle', 'offline']),
@@ -69,8 +69,8 @@ export const AgentTaskRequestSchema = z.object({
 export type AgentTaskRequest = z.infer<typeof AgentTaskRequestSchema>;
 
 export const AgentTaskProgressPayloadSchema = z.object({
-  taskId: z.string().uuid(),
-  runId: z.string().uuid(),
+  taskId: z.guid(),
+  runId: z.guid(),
   state: z.enum([
     'PENDING',
     'PLANNING',
@@ -100,7 +100,7 @@ export const AgentTaskProgressPayloadSchema = z.object({
     })
     .optional(),
   /** A command of the agent changed its status. The Worker has the details. */
-  operation: z.object({ id: z.string().uuid(), status: OperationStatusSchema }).optional(),
+  operation: z.object({ id: z.guid(), status: OperationStatusSchema }).optional(),
 });
 
 export type AgentTaskProgressPayload = z.infer<typeof AgentTaskProgressPayloadSchema>;
