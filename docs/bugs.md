@@ -1536,7 +1536,7 @@ The digest is not in the staging manifest, because the published site records th
 
 ## BUG-046 — A computer with a slightly slow clock cannot pair
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-24. The fix is not deployed, and no hosted test has run with it.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-24. The fix is in `000f2e7`. Staging runs that commit since 2026-12-24, see the [report](staging/gate-6d-report.md), but no hosted test has run with it.
 
 **Problem.** After the Worker accepts a pairing code, it sends a grant with the time of issue. The runtime checked `iat <= now` with **its own clock**. If that clock was behind, the grant seemed to come from the future. The runtime refused it, although the Worker answered 200 and the code was used up. The person read only "Pairing declined, invalid or expired". With a difference of about one second it depended on the moment. With a larger one, pairing never worked.
 

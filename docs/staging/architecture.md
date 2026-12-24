@@ -1,6 +1,6 @@
 # Staging architecture
 
-**Status:** Approved. Repository changes from TASK 15 Phase C are merged to `main`, 2026-12-23. The Cloudflare account, Pages project, Supabase project and GitHub environment exist. Migrations 001 to 012 are applied, the last two on 2026-12-24. The Worker and the site run commit `84cfa9f` since 2026-12-24, see [step 6b](gate-6b-report.md). **No hosted test has run**, so staging is not accepted yet. Every later migration, deployment and hosted test still needs separate approval.
+**Status:** Approved. Repository changes from TASK 15 Phase C are merged to `main`, 2026-12-23. The Cloudflare account, Pages project, Supabase project and GitHub environment exist. Migrations 001 to 012 are applied, the last two on 2026-12-24. The Worker and the site run commit `000f2e7` since 2026-12-24, see [step 6d](gate-6d-report.md). **The hosted tests have not passed**, see the [report](gate-6-report.md), so staging is not accepted yet. Every later migration, deployment and hosted test still needs separate approval.
 
 **Release decision:** still NO-GO. BUG-026 stays open until its deployed-Worker tests and p95 target pass in staging.
 

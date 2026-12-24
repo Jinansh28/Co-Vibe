@@ -1,6 +1,6 @@
 # Gate 6 report: hosted tests
 
-**Result:** NOT PASSED, 2026-12-24. 5 of 9 hosted tests passed and 4 failed, none was skipped. Staging runs `84cfa9f`, and the tests ran from the same commit. Production stays NO-GO.
+**Result:** NOT PASSED, 2026-12-24. 5 of 9 hosted tests passed and 4 failed, none was skipped. Staging ran `84cfa9f`, and the tests ran from the same commit. Production stays NO-GO.
 
 ## Results of the complete run
 
@@ -44,5 +44,5 @@ The answer of the staging Worker was not recorded during the run, so this is pro
 
 ## Next
 
-1. BUG-046 is corrected locally. This changes the product, so it needs a new candidate and new deployments.
-2. Run all 9 hosted tests again. Each step needs the owner's approval.
+1. BUG-046 is corrected in `000f2e7`, and staging runs that commit since 2026-12-24, see [step 6d](gate-6d-report.md).
+2. Run all 9 hosted tests again. This needs the owner's approval.

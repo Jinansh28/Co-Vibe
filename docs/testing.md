@@ -1365,4 +1365,4 @@ Run on Windows with one worker, one group after the other. **No hosted test ran 
 
 - **Before the fix:** a computer that was 1, 2 or 30 seconds behind could not pair, and two tests that need such a pairing failed too.
 - **Groups overlap between runs**, so do not add the numbers up.
-- **Not run locally:** the complete suites, the browser tests and real Docker, because the computer reached 96 °C. CI runs everything except the browser tests on Linux.
+- **Not run locally:** the complete suites, the browser tests and real Docker, because the computer reached 96 °C. CI ran everything except the browser tests on Linux with real Docker: 1,556 passed, 0 failed, 1 skipped (run 51632216515).

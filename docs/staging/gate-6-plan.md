@@ -1,6 +1,6 @@
 # Gate 6 plan: hosted tests
 
-**Status:** 2026-12-24. Step 6a was approved and is done: the defect of the tests, [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime), is corrected in `84cfa9f`. Step 6b was approved, run and passed, see the [report](gate-6b-report.md): staging runs that commit. **Step 6c, the hosted tests, was approved and run, and did not pass:** 5 of 9 passed, see the [report](gate-6-report.md). Four failed while pairing, most likely because of [BUG-046](../bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair).
+**Status:** 2026-12-24. Step 6a was approved and is done: the defect of the tests, [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime), is corrected in `84cfa9f`. Step 6b was approved, run and passed, see the [report](gate-6b-report.md): staging runs that commit. **Step 6c, the hosted tests, was approved and run, and did not pass:** 5 of 9 passed, see the [report](gate-6-report.md). Four failed while pairing, most likely because of [BUG-046](../bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair). It is fixed in `000f2e7`. **Step 6d was approved, run and passed**, see the [report](gate-6d-report.md): staging runs that commit. Step 6e, all 9 tests again, is not approved.
 
 ## Order
 
@@ -9,6 +9,8 @@
 | 6a   | Correct the tests, run the local checks, push, and wait for Linux CI. This is the new candidate | Only the branch and the draft pull request | Done        |
 | 6b   | Publish the Worker and the site from the new candidate, with the steps of gates 3 and 4         | **Yes**                                    | Done        |
 | 6c   | `staging:test:leftovers`, then `staging:test`, then `staging:test:leftovers`                    | **Yes**, test data                         | Run, failed |
+| 6d   | Publish the Worker and the site from the commit with the fix for BUG-046                        | **Yes**                                    | Done        |
+| 6e   | Repeat 6c completely, with the runtime of the new commit                                        | **Yes**, test data                         | **Needed**  |
 
 ## Why 6b was needed
 
@@ -20,9 +22,9 @@
 
 So the exact check stayed, and the same product was published once more under the new commit.
 
-**Start the tests from the clean folder at `84cfa9f`, not from the branch.** Later commits change only documents, but the check refuses them too.
+**Start the tests from the clean folder at `000f2e7`, not from the branch.** Later commits change only documents, but the check refuses them too.
 
-## What 6c does
+## What 6c and 6e do
 
 - 9 tests in 5 files, one after the other. They create their own accounts, projects and workspaces, write each one to a journal before creating it, and delete them by exact ID.
 - **It makes real AI requests.** One test asks `gemini-3.5-flash-lite` for three small file changes and allows three attempts for each, so 3 to 9 short agent runs. Each run needs several requests. Google decides what they cost, so use a key with a low spending limit. The free local model does not replace it: the test asks for Gemini by name.
