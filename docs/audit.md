@@ -991,7 +991,7 @@ The release decision remains **NO-GO**. BUG-026 stays open until staging shows a
 | -------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | Failed database writes     | **Fixed locally in TASK-068, staging check due.** They were reported as success              | BUG-030                                         |
 | Agent task status          | **Fixed locally on 2026-12-24, staging check due.** The browser was not allowed to send it   | BUG-037                                         |
-| Room connections           | **Open, low.** A client's close message gets no answer                                       | BUG-038                                         |
+| Room connections           | **Fixed locally, staging pending.** The room now answers                                     | BUG-038                                         |
 | Requests in one invocation | **Unverified risk.** Constant editing may reach Cloudflare's limit and disconnect everyone   | [Load-test design](staging/load-test-design.md) |
 | Test accounts on staging   | Exact IDs are recorded before use. Deletion checks ownership and needs a typed confirmation  | TASK-067                                        |
 | Two members' runtimes      | Grants, codes, AI tools and approvals stayed separate in local tests with two real processes | TASK-067                                        |
