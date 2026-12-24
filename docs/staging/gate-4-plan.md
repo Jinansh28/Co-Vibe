@@ -1,6 +1,6 @@
 # Gate 4 plan: publish the site
 
-**Status:** Prepared on 2026-12-24. **Not approved and not run.** Gate 4 changes only the Pages project `co-vibe-web-staging`. The Worker, the database and production stay as they are.
+**Status:** Approved, run and passed on 2026-12-24, see the [report](gate-4-report.md). The text below is the plan as it was before. Gate 4 changes only the Pages project `co-vibe-web-staging`. The Worker, the database and production stay as they are.
 
 |            | Now                                        | After                                                              |
 | ---------- | ------------------------------------------ | ------------------------------------------------------------------ |

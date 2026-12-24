@@ -143,6 +143,6 @@ BUG-029, BUG-036, BUG-038, BUG-042 and BUG-043 are fixed, and Zod is upgraded. T
 
 BUG-044 is also fixed locally, and `31c2316` is the commit to test on staging. Its CI run passed with 1,518 tests and 1 skipped. Gates 0 to 2 of the [rollout plan](staging/rollout-plan.md) passed. Migrations 011 and 012 are applied to the staging database, after a backup that was restored and compared, see the [gate 2 report](staging/gate-2-report.md). The Worker and the site on staging are still the old ones, and no staging runtime has ever been started, so this is no evidence for any fix. BUG-026 stays open. The recommendation remains **NO-GO**.
 
-## 20. Addendum — staging Worker, 2026-12-24
+## 20. Addendum — staging Worker and site, 2026-12-24
 
-Gate 3 passed: the staging Worker runs `31c2316`, reaches the migrated database and refuses requests without a sign-in, see the [report](staging/gate-3-report.md). The site is still the old one, and no hosted test has run. No fix is verified on staging, and BUG-026 stays open. The recommendation remains **NO-GO**.
+Gate 3 passed: the staging Worker runs `31c2316`, reaches the migrated database and refuses requests without a sign-in, see the [report](staging/gate-3-report.md). Gate 4 passed too: the site is the same commit, equal to the tested build, and forbids frames, see the [report](staging/gate-4-report.md). Nobody has signed in there, and no hosted test has run. No fix is verified on staging, and BUG-026 stays open. The recommendation remains **NO-GO**.

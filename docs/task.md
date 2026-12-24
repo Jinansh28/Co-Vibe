@@ -44,7 +44,7 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          Redeploy staging from the commit under test and run the hosted tests, each with its own approval. Migrations 011 and 012 are applied to staging since 2026-12-24, and the Worker is updated, so [gate 4](staging/gate-4-plan.md), the site, is next. Then the remaining TASK-059 staged release checks. The moderate Hono findings of the dependency audit can be handled in parallel.
+Next Task:          Redeploy staging from the commit under test and run the hosted tests, each with its own approval. Migrations 011 and 012 are applied to staging since 2026-12-24, and the Worker and the site are updated, so [gate 5](staging/gate-5-plan.md), the runtime, is next. Then the remaining TASK-059 staged release checks. The moderate Hono findings of the dependency audit can be handled in parallel.
 Blocked Tasks:      - Hosted tests: they need their own approval and a staging deployment from the commit under test. Production deployment is refused.
                     - TASK-061 is fixed locally only. It stays a release blocker until `hosted-runtimes.spec.ts` passes on staging.
                     - TASK-062 is built and tested locally only. No hosted test for it exists yet.
@@ -2982,9 +2982,9 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - Found because the CI run after BUG-043 failed once in `TEST-RUN-002`.
 - Second part, during gate 0: a stop that Docker did not confirm is reported as "may still be running", never as stopped. The kill route answers 504 in that case.
 
-### Staging gates 0 to 3 — 2026-12-24
+### Staging gates 0 to 4 — 2026-12-24
 
-- **Status:** Done. Reports: [gate 0](staging/gate-0-report.md), [gate 1](staging/gate-1-report.md), [gate 2](staging/gate-2-report.md), [gate 3](staging/gate-3-report.md).
-- **Changed on staging:** the database, with migrations 011 and 012, and the Worker, now `31c2316`. The site still runs `78d75a7`. No fix is verified there yet.
-- **Next:** [gate 4](staging/gate-4-plan.md), the site. It waits for the owner's approval.
+- **Status:** Done. Reports: [gate 0](staging/gate-0-report.md), [gate 1](staging/gate-1-report.md), [gate 2](staging/gate-2-report.md), [gate 3](staging/gate-3-report.md), [gate 4](staging/gate-4-report.md).
+- **Changed on staging:** the database, with migrations 011 and 012, and the Worker and the site, now `31c2316`. No fix is verified there yet.
+- **Next:** [gate 5](staging/gate-5-plan.md), one test account and one paired runtime. It waits for the owner's approval.
 - **Open for the owner:** a staging-only AI key, a second tester and a Linux computer.

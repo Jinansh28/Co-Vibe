@@ -19,7 +19,7 @@ The owner approved this gate, ran it and typed the Worker name.
 | Does it reach its database?       | Health is `ok` for configuration and database. This version also needs the table and columns of 011 and 012                                                                          |
 | Are strangers refused?            | 11 requests to projects, workspaces, agent tasks, cancellation, change sets, Git and an unknown address got 401 without a sign-in. A made-up token got 401 too                       |
 | Which websites may call it?       | Only the staging site, now also with `PATCH`. `example.com`, `localhost:5173` and a preview address of the site are refused                                                          |
-| Is the older version still there? | **Not confirmed yet.** The gate read it before the deployment and did not delete it. Reading the list needs the token, so `check` of gate 4 does it                                  |
+| Is the older version still there? | Yes. Read with the token in [gate 4](gate-4-report.md), before and after its deployment                                                                                              |
 | Was production touched?           | No sign of it. The token sees only the staging account, which holds one Worker and one site, both staging. `main` is unchanged at `3a902c0`, and nothing was deployed through GitHub |
 
 ## Limits
