@@ -91,7 +91,7 @@ On Windows, this run selected `DOCKER_HOST=npipe:////./pipe/dockerDesktopLinuxEn
 
 ## 8. Addendum — TASK-063, 2026-12-23
 
-BUG-027 (outages reported as denials) and BUG-028 (workspace ID spelling) are fixed locally. BUG-029 (room documents above the hosted storage limit) now warns collaborators but remains open. None has been verified on a deployed Worker. The blockers in section 6 are unchanged and the recommendation remains **NO-GO**.
+BUG-027 (outages reported as denials) and BUG-028 (workspace ID spelling) are fixed locally. BUG-029 (room documents above the hosted storage limit) is fixed locally: they are saved in parts. None has been verified on a deployed Worker. The blockers in section 6 are unchanged and the recommendation remains **NO-GO**.
 
 ## 9. Addendum — TASK-064, 2026-12-23
 

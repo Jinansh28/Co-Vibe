@@ -11,12 +11,22 @@ export class WorkspaceRoom extends Room {
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     const limit = Number((env as { SIMULATED_VALUE_LIMIT?: string }).SIMULATED_VALUE_LIMIT);
     if (limit) {
-      const put = ctx.storage.put.bind(ctx.storage) as (key: string, value: any) => Promise<void>;
-      ctx.storage.put = (async (key: string, value: any) => {
-        if (value?.byteLength > limit)
-          throw new RangeError(`Values cannot be larger than ${limit} bytes.`);
-        return put(key, value);
-      }) as typeof ctx.storage.put;
+      const limited = (storage: DurableObjectTransaction | DurableObjectStorage) => {
+        const put = storage.put.bind(storage) as (...args: any[]) => Promise<void>;
+        return (async (entries: any, value: any) => {
+          for (const entry of typeof entries === 'string' ? [value] : Object.values<any>(entries))
+            if (entry?.byteLength > limit)
+              throw new RangeError(`Values cannot be larger than ${limit} bytes.`);
+          return typeof entries === 'string' ? put(entries, value) : put(entries);
+        }) as typeof storage.put;
+      };
+      const transaction = ctx.storage.transaction.bind(ctx.storage);
+      ctx.storage.put = limited(ctx.storage);
+      ctx.storage.transaction = (work) =>
+        transaction((storage) => {
+          storage.put = limited(storage);
+          return work(storage);
+        });
     }
     super(ctx, env);
     const id = ctx.id.toString();

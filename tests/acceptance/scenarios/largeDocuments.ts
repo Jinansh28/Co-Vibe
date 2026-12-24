@@ -19,9 +19,9 @@ const block = (bytes: number) =>
     .slice(0, bytes);
 
 /**
- * BUG-029. The room saves the whole document as one storage value, and the storage refuses a
- * value above its limit. This does not show that large documents are safe. It measures the
- * limit of the storage in use and shows what is kept, what is lost and what people are told.
+ * BUG-029. The room saves a large document in parts, up to a maximum size, and the storage can also
+ * refuse a save. This measures the largest document that is saved in the storage in use, and shows
+ * what is kept, what is lost and what people are told above that.
  */
 export async function largeDocumentScenario(
   fixture: Fixture,
@@ -113,7 +113,7 @@ export async function largeDocumentScenario(
   fixture.report(
     'LARGE_DOCUMENT',
     `saved up to ${savedBytes} bytes, refused at ${refusedBytes} bytes with a warning, and ` +
-      'restored the last saved version. Larger documents are still not durable'
+      'restored the last saved version'
   );
   return { savedBytes, refusedBytes };
 }

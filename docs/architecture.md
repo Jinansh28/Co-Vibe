@@ -2858,6 +2858,10 @@ The supplied technical design selects this exact technology family and explicitl
 
 **Consequences:** Every write batch costs one database round trip, and shared editing pauses while the database is unavailable. The query must go to the primary database, not a read replica.
 
+### How a room saves its document
+
+A document of at most 120,000 bytes is one value, `docState`. A larger one is saved as `docPart:0` and so on, with the index `docParts`, in one transaction. A room with an incomplete document does not open. The maximum is 7,680,000 bytes, and above it people are told that the document is not saved (BUG-029).
+
 ## ADR-016 — One Durable Object owns each runtime connection
 
 **Status:** Implemented locally for TASK-061. Not deployed.

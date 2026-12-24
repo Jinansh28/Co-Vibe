@@ -13,6 +13,7 @@ import {
 import type { StoredPairing } from '../routes/runtimePairing.js';
 import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../routes/workspaceWs.js';
 import { getProjectService } from '../services/projectService.js';
+import { RoomDocument } from './roomDocument.js';
 import { canWrite, RoomAuthorizationQueue, type MembershipCheck } from './roomAuthorization.js';
 
 const WS_READY_STATE_OPEN = 1;
@@ -52,6 +53,7 @@ function readIdentity(socket: WebSocket): SocketIdentity | null {
 
 export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   private doc: Y.Doc;
+  private readonly saved: RoomDocument;
   private saveFailed = false;
   private workspaceId?: string;
   private queuedBytes = 0;
@@ -76,12 +78,10 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
     this.doc = new Y.Doc();
+    this.saved = new RoomDocument(this.ctx.storage);
 
     this.ctx.blockConcurrencyWhile(async () => {
-      const stored = await this.ctx.storage.get<Uint8Array | ArrayBuffer>('docState');
-      if (stored) {
-        Y.applyUpdate(this.doc, new Uint8Array(stored));
-      }
+      for (const state of await this.saved.load()) Y.applyUpdate(this.doc, state);
     });
   }
 
@@ -135,15 +135,15 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   }
 
   /**
-   * The whole document is one storage value. Hosted Durable Objects reject values above
-   * their size limit, so a failed save has to reach the people whose edits are at risk.
+   * The storage or the maximum size of a document can still refuse a save, so a failure has to
+   * reach the people whose edits are at risk.
    * Batches run one at a time, so saves never overlap. Returns whether the status changed.
    */
   private async saveDocument(): Promise<boolean> {
     const state = Y.encodeStateAsUpdate(this.doc);
     let failed = false;
     try {
-      await this.ctx.storage.put('docState', state);
+      await this.saved.save(state);
     } catch (err) {
       failed = true;
       console.error('WorkspaceRoom document was not saved', {

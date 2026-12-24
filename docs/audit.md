@@ -962,7 +962,7 @@ This entry supersedes earlier tables where they differ. Full Task 13 evidence is
 | Open room after downgrade         | **Open, release blocker.** Implemented by TASK-064. The hosted regression passes. Staging latency and deployed Worker acceptance are outstanding | BUG-026  |
 | Outage reported as denial         | Fixed locally by TASK-063. A database error could end a valid pairing or look like an empty list                                                 | BUG-027  |
 | Workspace ID spelling             | Fixed locally by TASK-063. One UUID in two letter cases opened two documents                                                                     | BUG-028  |
-| Large room documents              | **Open.** Collaborators are now warned. The storage limit itself remains                                                                         | BUG-029  |
+| Large room documents              | **Fixed locally, staging pending.** Saved in parts up to 7.68 MB                                                                                 | BUG-029  |
 | Worker to runtime RPC             | **Release blocker until verified on staging.** Fixed locally: one Durable Object owns each runtime connection                                    | TASK-061 |
 | Review outcomes and agent control | **Open, release blocker.** Decisions, recovery, cancellation and approval before sensitive tools are fixed locally. Staging is due               | TASK-062 |
 | Production dependencies           | **Resolved on the integration branch.** Zero critical and zero high                                                                              | Task 13  |

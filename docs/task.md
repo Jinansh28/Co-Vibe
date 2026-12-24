@@ -2954,3 +2954,8 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 - **Status:** Fixed locally, staging pending. Details, limits and tests are in [bugs.md](bugs.md).
 - The runtime, the Worker and the website now refuse a command whose script is not shown. The runtime runs only its own proposal.
+
+### BUG-029: large documents are saved — 2026-12-24
+
+- **Status:** Fixed locally, staging pending. Details, limits and tests are in [bugs.md](bugs.md).
+- A room saves a document above 120,000 bytes in parts, in one transaction, up to 7,680,000 bytes.

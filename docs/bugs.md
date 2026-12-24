@@ -333,7 +333,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-026** | An already-open collaboration socket retains its former editing role, or access after removal                                               | S1       | API Worker / Collaboration / AuthZ         | **OPEN**                            | 2026-12-22 | TASK-064. Staging checks due                                          |
 | **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED**                           | 2026-12-23 | TASK-063                                                              |
 | **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED**                           | 2026-12-23 | TASK-063                                                              |
-| **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **OPEN**                            | 2026-12-23 | TASK-063                                                              |
+| **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-063                                                              |
 | **BUG-030** | The Worker reports success for database writes that failed                                                                                  | S1       | API Worker / Agent history / Workspaces    | **OPEN**                            | 2026-12-23 | TASK-068. Staging check due                                           |
 | **BUG-031** | CI fails on `main` because Git fixtures need a global Git identity                                                                          | S2       | CI / packages/git tests                    | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-032** | Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests                       | S1       | API Worker / Runtime                       | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
@@ -1070,23 +1070,37 @@ PostgreSQL compares UUIDs without case, so both spellings pass authorization. `w
 
 ## BUG-029 — Room documents above the hosted Durable Object value limit stop being saved, with only a server log
 
-**Status:** Open. Failures are now visible. The size limit remains.
+**Status:** Fixed locally, staging pending. Not deployed.
 
 **Severity:** S1 (High), potential loss of shared edits.
 
 **Component:** `apps/api/src/durable-objects/WorkspaceRoom.ts`.
 
-The room stores the complete document as one value under `docState`. Cloudflare documents a 128 KiB value limit for key-value-backed Durable Objects, which is what `wrangler.toml` requests, and [8 MB for SQLite-backed ones](https://developers.cloudflare.com/durable-objects/platform/limits/). A failed save is caught and logged. Collaborators keep editing without any sign that the server copy is stale.
+The room stored the complete document as one value under `docState`. Cloudflare documents a 128 KiB value limit for key-value-backed Durable Objects, which is what `wrangler.toml` requests, and [8 MB for SQLite-backed ones](https://developers.cloudflare.com/durable-objects/platform/limits/). A failed save is caught and logged. Collaborators keep editing without any sign that the server copy is stale.
 
 **Layer.** The limit is Durable Object storage. Local runs with documents from 128 KiB to 2.5 MB were delivered to peers, kept the socket open and survived a restart on both storage types, so application validation, Worker handling, WebSocket transport and Yjs encoding are not the cause. PostgreSQL does not store room documents. Local workerd does not enforce the hosted limit, so the hosted failure itself has not been observed.
 
-**Change.** The room logs the size and error without content, and sends collaborators a save-status message. The IDE shows a persistent notice until a save succeeds. New collaborators receive the current status. The last saved copy is kept.
+**First change, TASK-064.** The room logs the size and error without content, and sends collaborators a save-status message. The IDE shows a persistent notice until a save succeeds. New collaborators receive the current status. The last saved copy is kept.
 
-**Evidence.** `apps/api/tests/collaboration/roomPersistence.test.ts` applies the documented limit at the storage boundary. 131,072 bytes saves, and 131,073 bytes warns everyone and is lost on restart.
+**Evidence at that time.** `apps/api/tests/collaboration/roomPersistence.test.ts` applies the documented limit at the storage boundary. 131,072 bytes saves, and 131,073 bytes warns everyone and is lost on restart.
 
-**Local engine, TASK-067.** The installed local engine applies no limit to key-value storage. Its SQLite storage saved 4,100,029 bytes and refused 4,250,028 bytes. Neither figure describes Cloudflare. `hosted-large-documents.spec.ts` will measure the real limit of staging, which uses SQLite. That result will not apply to production, which uses key-value storage.
+**Local engine, TASK-067, before the fix.** The installed local engine applies no limit to key-value storage. Its SQLite storage saved 4,100,029 bytes and refused 4,250,028 bytes. Neither figure describes Cloudflare. `hosted-large-documents.spec.ts` will measure the real limit of staging, which uses SQLite. That result will not apply to production, which uses key-value storage.
 
-**Remaining.** Storing larger documents needs an approved change: split the document across keys, or move the class to SQLite-backed storage. Either needs a hosted test.
+**Fix, 2026-12-24.** `apps/api/src/durable-objects/roomDocument.ts`. The storage type and the deployment configuration stay the same.
+
+- A document of at most 120,000 bytes is saved as one value, exactly as before.
+- A larger one is saved in parts of 120,000 bytes with an index, in one storage transaction. So all of it is saved, or nothing.
+- When a document becomes small again, the parts are deleted in the same transaction.
+- If a part is missing or has the wrong size, the room does not open. It never continues with an incomplete document, which it would then save over the rest.
+- The maximum is 7,680,000 bytes. Above it, and after any other failed save, people still see the warning, and the last saved copy stays.
+
+**Regression tests.** 12 tests of the room failed before the fix. They cover sizes around both limits, growing and shrinking, documents from before the change, a storage failure in the middle of a save, and damaged parts. In the local engine, documents from 1,000 to 600,000 characters survive a restart after every change, with both storage types and with 131,072 bytes as the limit for each value. The largest saved document there had 6,900,029 bytes.
+
+**Limits.**
+
+- The local engine does not enforce the hosted limit for a value, so the test applies it. Hosted storage is not tested. `hosted-large-documents.spec.ts` is ready for staging, which uses SQLite. Production uses key-value storage and needs its own check.
+- Every save writes the whole document, as before. A large document therefore costs more storage writes for each edit.
+- After a rollback, an older Worker reads only the last copy that fitted into one value. The parts stay, and the new version merges both again.
 
 ## BUG-030 — The Worker reports success for database writes that failed
 
