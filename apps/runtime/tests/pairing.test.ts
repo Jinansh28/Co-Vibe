@@ -776,6 +776,22 @@ describe('Pairing Server HTTP Endpoints', () => {
     expect(duplicate.status).toBe(200);
     expect(await duplicate.json()).toMatchObject({ status: 'accepted' });
     expect(await fs.readFile(path.join(wsRoot, 'src/staged.ts'), 'utf8')).toBe(writtenContent);
+    // `// empty` is the text that the change was made for, so applying it again would work there.
+    for (const text of ['// a later edit', '// empty']) {
+      await fs.writeFile(path.join(wsRoot, 'src/staged.ts'), text);
+      for (const [action, status] of [
+        ['accept', 200],
+        ['reject', 409],
+      ]) {
+        const repeated = await fetch(`${baseUrl}/api/v1/changesets/${changeSetId}/${action}`, {
+          method: 'POST',
+          headers: authHeaders({ 'X-Workspace-Id': testWsId }),
+        });
+        expect(repeated.status).toBe(status);
+        expect(await fs.readFile(path.join(wsRoot, 'src/staged.ts'), 'utf8')).toBe(text);
+      }
+    }
+    await fs.writeFile(path.join(wsRoot, 'src/staged.ts'), writtenContent);
 
     const staleId = 'stale-' + changeSetId;
     const stagedFile = path.join(wsRoot, 'src/staged.ts');

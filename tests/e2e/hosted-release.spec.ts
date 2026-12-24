@@ -14,6 +14,7 @@ import { registerRuntimeRpcHandlers } from '../../apps/runtime/src/server/runtim
 import { DockerManager } from '../../apps/runtime/src/docker/DockerManager.js';
 import { ProcessManager } from '../../apps/runtime/src/process/ProcessManager.js';
 import { createFixture, type Identity } from '../acceptance/fixture.js';
+import { reviewDecisionsScenario } from '../acceptance/scenarios/reviewDecisions.js';
 import { hostedRequested, hostedTarget } from './hostedTarget.js';
 import { allowLocalRuntime } from './localRuntimePermission.js';
 
@@ -403,34 +404,13 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
             'Real provider did not complete the requested read/write tool sequence after three attempts'
           );
         }
-        const rejected = await propose('rejected');
-        expect(await readFile(join(root, 'review.txt'), 'utf8')).toBe('before\n');
-        expect((await runtime(aGrant, `/api/v1/changesets/${rejected}`)).status).toBe(200);
-        expect((await runtime(bGrant, `/api/v1/changesets/${rejected}`)).status).toBe(200);
-        expect(
-          (await runtime(bGrant, `/api/v1/changesets/${rejected}/reject`, 'POST', {})).status
-        ).toBe(200);
-        expect((await runtime(aGrant, `/api/v1/changesets/${rejected}`)).status).toBe(404);
-        expect(await readFile(join(root, 'review.txt'), 'utf8')).toBe('before\n');
-        const approved = await propose('approved');
-        expect((await runtime(bGrant, `/api/v1/changesets/${approved}`)).status).toBe(200);
-        expect(
-          (await runtime(aGrant, `/api/v1/changesets/${approved}/accept`, 'POST', {})).status
-        ).toBe(200);
-        expect(await readFile(join(root, 'review.txt'), 'utf8')).toBe('approved\n');
-        expect(
-          (await runtime(bGrant, `/api/v1/changesets/${approved}/accept`, 'POST', {})).status
-        ).toBe(404);
-        await git('git', ['add', 'review.txt'], { cwd: root });
-        await git('git', ['commit', '-m', 'Approved fixture'], { cwd: root });
-        const stale = await propose('stale-proposal');
-        await writeFile(join(root, 'review.txt'), 'human edit\n');
-        expect(
-          (await runtime(bGrant, `/api/v1/changesets/${stale}/accept`, 'POST', {})).status
-        ).toBe(409);
-        expect(await readFile(join(root, 'review.txt'), 'utf8')).toBe('human edit\n');
+        const as =
+          (grant: string) =>
+          (path: string, body?: unknown): Promise<Response> =>
+            runtime(grant, path, body === undefined ? 'GET' : 'POST', body);
+        await reviewDecisionsScenario({ root, propose, first: as(aGrant), second: as(bGrant) });
         console.log(
-          'HOSTED_AI_REVIEW: actual Gemini read/write tool calls, pending original files, two runtime clients, rejection and approval, duplicate decision denied'
+          'HOSTED_AI_REVIEW: actual Gemini read/write tool calls, pending original files, two runtime clients, rejection and approval, repeated and outdated approvals changed nothing'
         );
       } catch (error) {
         expect

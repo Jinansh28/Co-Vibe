@@ -13,7 +13,7 @@ import { pause, type Fixture, type Identity } from './fixture.ts';
 /**
  * A scripted stand-in for a local model. It reads one file and proposes the same text with
  * " - edited" added, so a proposal shows whose computer the tools ran on. For a prompt such as
- * `Run ["node","a.js"]`, it asks for this command instead.
+ * `Run ["node","a.js"]`, it asks for this command instead. `Edit a.txt to "b"` sets the exact text.
  */
 export async function startScriptedModel() {
   const requests: string[] = [];
@@ -28,6 +28,7 @@ export async function startScriptedModel() {
     };
     const prompt = messages.find(({ role }) => role === 'user')!.content;
     const file = prompt.match(/Edit (\S+)/)?.[1];
+    const text = prompt.match(/Edit \S+ to "([^"]+)"/)?.[1];
     const [command, ...args] = JSON.parse(prompt.match(/Run (\[.+\])/)?.[1] ?? '[]') as string[];
     const results = messages.filter(({ role }) => role === 'tool').map(({ content }) => content);
     requests.push(prompt);
@@ -43,7 +44,10 @@ export async function startScriptedModel() {
         ? call('run_command', { command, args })
         : call('read_file', { path: file })
       : results.length === 1 && file
-        ? call('write_file', { path: file, content: `${results[0].trimEnd()} - edited\n` })
+        ? call('write_file', {
+            path: file,
+            content: `${text ?? `${results[0].trimEnd()} - edited`}\n`,
+          })
         : { role: 'assistant', content: 'Done.' };
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ message, done_reason: 'stop' }));

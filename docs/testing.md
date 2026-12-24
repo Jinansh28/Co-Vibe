@@ -882,14 +882,15 @@ All results are local. **No hosted test ran, and none of this is staging evidenc
 
 ### Where each scenario runs
 
-| Scenario                | Local rehearsal, `SIMULATED`                            | Staging, `HOSTED`                             |
-| ----------------------- | ------------------------------------------------------- | --------------------------------------------- |
-| BUG-026 member removal  | `memberRemoval.test.ts`                                 | `hosted-member-removal.spec.ts`               |
-| BUG-026 database outage | `memberRemoval.test.ts`                                 | None. Staging cannot stop its own database    |
-| BUG-029 large documents | `largeDocuments.test.ts`                                | `hosted-large-documents.spec.ts`, SQLite only |
-| BUG-030 failed writes   | `failedWrites`, `persistence` and `runtimeBridge` tests | `hosted-failed-writes.spec.ts`                |
-| Two runtimes            | `independentRuntimes.test.ts`, `runtimeBridge.test.ts`  | `hosted-runtimes.spec.ts`                     |
-| TASK-062 decisions      | `durableRuns.test.ts`, `durableRuntime.test.ts`         | None yet                                      |
+| Scenario                 | Local rehearsal, `SIMULATED`                            | Staging, `HOSTED`                             |
+| ------------------------ | ------------------------------------------------------- | --------------------------------------------- |
+| BUG-026 member removal   | `memberRemoval.test.ts`                                 | `hosted-member-removal.spec.ts`               |
+| BUG-026 database outage  | `memberRemoval.test.ts`                                 | None. Staging cannot stop its own database    |
+| BUG-029 large documents  | `largeDocuments.test.ts`                                | `hosted-large-documents.spec.ts`, SQLite only |
+| BUG-030 failed writes    | `failedWrites`, `persistence` and `runtimeBridge` tests | `hosted-failed-writes.spec.ts`                |
+| Two runtimes             | `independentRuntimes.test.ts`, `runtimeBridge.test.ts`  | `hosted-runtimes.spec.ts`                     |
+| ADR-017 review decisions | `reviewDecisions.test.ts`                               | `hosted-release.spec.ts`, with Gemini         |
+| TASK-062 decisions       | `durableRuns.test.ts`, `durableRuntime.test.ts`         | None yet                                      |
 
 Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted files are in `tests/e2e/` and run only through `pnpm staging:test`. Both call the same code in `tests/acceptance/scenarios/`, so a passing rehearsal shows that the test works, not that staging does.
 
@@ -1366,3 +1367,17 @@ Run on Windows with one worker, one group after the other. **No hosted test ran 
 - **Before the fix:** a computer that was 1, 2 or 30 seconds behind could not pair, and two tests that need such a pairing failed too.
 - **Groups overlap between runs**, so do not add the numbers up.
 - **Not run locally:** the complete suites, the browser tests and real Docker, because the computer reached 96 °C. CI ran everything except the browser tests on Linux with real Docker: 1,556 passed, 0 failed, 1 skipped (run 51632216515).
+
+## BUG-047 verification — 2026-12-25
+
+Run on Windows with one worker, one group after the other. **No hosted test ran with this change.** Only tests and documents changed.
+
+| Group                                                 | Passed | Failed | Realism                                                                |
+| ----------------------------------------------------- | ------ | ------ | ---------------------------------------------------------------------- |
+| `reviewDecisions`                                     | 1      | 0      | Real runtime process, Git and local Worker. Fake database and AI model |
+| `pairing` and `runtimePairing` in `apps/runtime`      | 41     | 0      | Real local HTTP server, simulated Docker and Worker                    |
+| `durableRuntime`, `approvedCommands`, `runtimeBridge` | 17     | 0      | Real runtime processes, local Worker, fake database                    |
+| `independentRuntimes`, run alone                      | 3      | 0      | The same                                                               |
+
+- `independentRuntimes` first ran together with the group above it. A limit of 280 seconds, set for the command, ended that run during its last test, which was then reported as failed. Alone, all 3 passed.
+- **Not run locally:** the complete suites, the browser tests and real Docker, because of the temperature of the computer. The result of Linux CI is in the draft pull request.

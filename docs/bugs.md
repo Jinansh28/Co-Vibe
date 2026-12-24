@@ -351,7 +351,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-044** | A stopped or timed-out command can be reported as if it ended by itself                                                                     | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by an unstable Docker test in CI                                |
 | **BUG-045** | The hosted tests cannot reach the local runtime                                                                                             | S2       | Tests / Staging                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in gate 5. The product is not affected. Blocks gate 6           |
 | **BUG-046** | A computer with a slightly slow clock cannot pair                                                                                           | S2       | Runtime / Pairing                          | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the hosted tests. Pairing works on staging since `000f2e7`   |
-| **BUG-047** | A hosted test expects the former answer to a repeated approval                                                                              | S3       | Tests / Staging                            | **OPEN**                            | 2026-12-24 | Found by the hosted tests. The product is not affected. Blocks gate 6 |
+| **BUG-047** | A hosted test expects the former answer to a repeated approval                                                                              | S3       | Tests / Staging                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the hosted tests. The product is not affected. Blocks gate 6 |
 
 **Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix. In [gate 6](staging/gate-6-report.md), 5 of 9 hosted tests passed. Among them are the hosted tests for BUG-029 and BUG-030, and two of the checks for BUG-026. **No status in this table changed**, because gate 6 did not pass: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
 
@@ -1562,13 +1562,25 @@ It failed closed: nobody got access through it.
 
 ## BUG-047 — A hosted test expects the former answer to a repeated approval
 
-**Status:** OPEN, 2026-12-24. Only a test is affected.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25. Only tests changed.
 
 **Problem.** `hosted identities, real Worker room and local runtime pairing` approves a change as person A and again as person B, and expects 404 for the second approval. The runtime answers 200. The line is from before `0455582`, which decided that a repeated approval gets the known result and is never applied twice ([ADR-017](architecture.md)). `apps/runtime/tests/pairing.test.ts` already expects 200. The hosted test had never got this far before.
 
 **Is it a security problem?** No sign of it. With the code of `000f2e7`, a repeated approval never changed the file again, also not after somebody edited it or put it back. Two approvals at the same time applied the change once. A rejection afterwards got 409, and a person without access 403. The [report](staging/gate-6e-report.md#why-one-test-failed) has the table.
 
-**Plan.** Replace the line by a stricter check: the second approval gets 200 with `accepted`, a later edit of the file stays, and a rejection gets 409. Add the case with the later edit to the local tests, because they do not cover it for the local address of the runtime.
+**Fix.** The review steps moved into `tests/acceptance/scenarios/reviewDecisions.ts`. The hosted test calls them with Gemini, and `tests/acceptance/local/reviewDecisions.test.ts` calls the same code with a scripted model. All former checks stay, except the outdated line. New are:
+
+- Both people approve again, with the file as approved, after a later edit, and after it was put back. Each time the answer must be 200 with `accepted`, and the file must stay as it is.
+- A rejection after the approval gets 409, and an approval after a rejection gets 404.
+- A failed check names the decision and the answer. Before, the report could only say "Expected: 404, Received: 200".
+
+`apps/runtime/tests/pairing.test.ts` has the same cases for a whole file without Git.
+
+**Do the tests find the fault?** With a fault put in on purpose, where a repeated approval answers 200 but writes the file again, both tests fail. The fault was removed again.
+
+**Steps that staging has not reached yet.** The step with an outdated proposal passes in the local rehearsal. The steps of `hosted membership downgrade revokes an existing issued runtime grant` gave the expected answers in a throwaway copy against the local Worker. Neither is evidence for staging.
+
+**The false alarm.** The helper outside the repository no longer stops for 404 or 409 alone. It still stops for 401 and 403, and now also if a file changed without a valid approval.
 
 **Also outdated.** The table of the endpoints in [testing.md](testing.md) named `409 STALE` for a second approval. It now names the decided answer.
 
