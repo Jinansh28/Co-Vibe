@@ -46,7 +46,7 @@
 
 The remaining high production advisory is [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) for Zod (installed 3.25.76, patched at 4.6.6). The v4 transition affects validation contracts and the agent tool-schema conversion. It remains a release prerequisite. A production exploit was not demonstrated. The review also inspected session handling, project membership, runtime request scopes, WebSocket authorization, changeset conflict handling, the opaque-origin sandboxed HTML preview and sensitive output logging. Pattern-based redaction cannot recognize every arbitrary secret or private item inside a user-supplied file/image.
 
-**Update, 2026-12-24.** Zod is now 4.6.7 on `integration/bug039-bug040`, tested locally only. The patched version 4.6.6 comes from this report. Neither the advisory nor the production dependency audit was read again online, so this item stays open until a new audit confirms it. See [testing.md](testing.md#zod-467-upgrade--2026-12-24).
+**Update, 2026-12-24.** Resolved on `integration/bug039-bug040`, not deployed. Zod is now 4.6.7. The advisory names every version below 4.6.6 as affected. A new `pnpm audit --prod` reports 0 critical, 0 high, 7 moderate and 2 low findings, and none for Zod. The upgrade alone was not enough: Zod stops early only at a list with a maximum, so every list in the request schemas now has one. See [testing.md](testing.md#zod-467-upgrade--2026-12-24).
 
 ## 4. Regression and test accounting
 
@@ -79,7 +79,7 @@ The remaining high production advisory is [GHSA-mrhx-c7xc-m3w5](https://github.c
 1. BUG-026. Establish an authoritative active-room membership revocation contract. The current role snapshot has no user identity or revocation mechanism. Fresh database checks for every Yjs frame and broadcast recipient would materially alter the documented p95 collaboration latency and database load, so the authorization strategy requires an approved architecture decision. The regression must deny stale editors and prevent removed members from receiving subsequent data.
 2. TASK-061. Select the approved Worker/Durable Object connection ownership architecture and demonstrate real cross-request runtime RPC, including Git and changeset operations, without HTTP 503.
 3. TASK-062. Reconcile direct runtime decisions with durable Worker review records, ensure simultaneous review clients see confirmed decisions, and verify restart/retry behavior. The direct runtime pending map is ephemeral.
-4. Zod is upgraded to 4.6.7 and the validation and tool-schema tests pass locally. Rerun the production audit. Triage remaining moderate and low findings.
+4. Done on the integration branch: Zod is upgraded and the production audit has no critical or high finding. Triage remaining moderate and low findings.
 5. Deploy the coordinated Worker/runtime credentials change and migration to an authorized staging environment, then run the real two-account suite and staging checks. The new local grant revalidation intentionally denies new runtime operations during Worker authorization outages. Previously started processes follow existing process lifetime/cancellation behavior.
 6. Full hosted registration confirmation, password-reset email delivery, actual deployed browser/WebSocket/runtime paths, and physical mobile devices remain unverified. The local browser auth and recovery component behavior has separate automated coverage.
 

@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import { limitedList, limitedRecord, MAX_LIST_ITEMS } from './limits.js';
 import { OperationResultSchema } from './operations.js';
 import { normalizeWorkspaceId } from './workspaceId.js';
 
 export const RuntimeStartSchema = z.object({
   runtimeId: z.string().min(1),
   token: z.string().min(16),
-  capabilities: z.array(z.string()).default([]),
+  capabilities: limitedList(z.string()).default([]),
   version: z.string().min(1),
   os: z.enum(['windows', 'linux', 'darwin']),
 });
@@ -15,9 +16,9 @@ export type RuntimeStartRequest = z.infer<typeof RuntimeStartSchema>;
 export const ProcessExecSchema = z.object({
   processId: z.string().min(1).optional(),
   command: z.string().min(1),
-  args: z.array(z.string()).default([]),
+  args: limitedList(z.string()).default([]),
   cwd: z.string().min(1).optional(),
-  env: z.record(z.string(), z.string()).optional(),
+  env: limitedRecord(z.string()).optional(),
   timeoutMs: z.number().int().positive().max(300000).default(30000),
 });
 
@@ -35,7 +36,7 @@ export const GitCommandSchema = z.object({
     'fetch',
     'pull',
   ]),
-  args: z.array(z.string()).default([]),
+  args: limitedList(z.string()).default([]),
   worktreePath: z.string().optional(),
 });
 
@@ -221,7 +222,7 @@ export const GitCloneBodySchema = z.object({
 export type GitCloneBody = z.infer<typeof GitCloneBodySchema>;
 
 export const ChangeSetAcceptBodySchema = z.object({
-  acceptedHunks: z.array(z.string().min(1)).optional(),
+  acceptedHunks: limitedList(z.string().min(1)).optional(),
   expectedBaseRevision: z.string().min(1).optional(),
 });
 
@@ -237,7 +238,7 @@ export const SavedChangeSetSchema = z.object({
   taskId: z.string().optional(),
   baseRevision: z.string().optional(),
   patch: z.string().optional(),
-  changedFiles: z.array(z.string()).optional(),
+  changedFiles: limitedList(z.string()).optional(),
   filePath: z.string().optional(),
   originalContent: z.string().optional(),
   originalExists: z.boolean().optional(),
@@ -248,7 +249,7 @@ export type SavedChangeSet = z.infer<typeof SavedChangeSetSchema>;
 
 export const AgentStatusParamsSchema = z.object({
   runs: z
-    .array(AgentRunParamsSchema.extend({ savedChangeSets: z.array(z.string()).default([]) }))
+    .array(AgentRunParamsSchema.extend({ savedChangeSets: limitedList(z.string()).default([]) }))
     .max(50)
     .default([]),
   changeSets: z
@@ -283,6 +284,7 @@ export const AgentRunReportSchema = z.object({
   /** Proposals that the caller did not list as saved. */
   proposals: z
     .array(z.object({ changeSetId: z.string().min(1), filePath: z.string().min(1) }).passthrough())
+    .max(MAX_LIST_ITEMS)
     .optional(),
   /** More proposals are waiting. Ask again once these are saved. */
   more: z.boolean().optional(),
@@ -299,9 +301,7 @@ export const ChangeSetStateSchema = z.enum(['accepted', 'applying', 'interrupted
 export type ChangeSetState = z.infer<typeof ChangeSetStateSchema>;
 
 export const AgentStatusReportSchema = z.object({
-  runs: z.record(z.string(), AgentRunReportSchema).default({}),
-  changeSets: z.record(z.string(), ChangeSetStateSchema).default({}),
-  operations: z
-    .record(z.string(), z.union([z.literal('running'), OperationResultSchema]))
-    .default({}),
+  runs: limitedRecord(AgentRunReportSchema).default({}),
+  changeSets: limitedRecord(ChangeSetStateSchema).default({}),
+  operations: limitedRecord(z.union([z.literal('running'), OperationResultSchema])).default({}),
 });

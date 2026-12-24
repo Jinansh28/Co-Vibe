@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { normalizeWorkspaceId } from '@co-vibe/protocol';
+import { limitedList, normalizeWorkspaceId } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import {
   AGENT_TASK_STATUSES,
@@ -136,7 +136,7 @@ const TaskProgressSchema = z.object({ runId: z.string().min(1).toLowerCase() });
 const RunChangeSetSchema = z.object({
   patch: z.string().optional(),
   diffData: DiffDataSchema.optional(),
-  changedFiles: z.array(z.string()).optional(),
+  changedFiles: limitedList(z.string()).optional(),
   changeSetId: z.string().min(1).optional(),
 });
 
@@ -144,7 +144,7 @@ const SaveChangeSetSchema = z.object({
   changeSetId: IdSchema.optional(),
   runId: z.string().min(1).toLowerCase(),
   patch: z.string(),
-  changedFiles: z.array(z.string()).default([]),
+  changedFiles: limitedList(z.string()).default([]),
 });
 
 const UpdateTaskStatusSchema = z.object({

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import * as protocol from '../src/index.js';
 import {
   AgentStatusReportSchema,
+  limitedList,
+  MAX_LIST_ITEMS,
+  OperationPreviewSchema,
   OperationClaimSchema,
   PairingVerifySchema,
   ProcessExecSchema,
@@ -36,5 +41,46 @@ describe('validation contract', () => {
 
   it('refuses a message without its required parts', () => {
     expect(WsEnvelopeSchema.safeParse({ type: 'x' }).success).toBe(false);
+  });
+});
+
+/** GHSA-mrhx-c7xc-m3w5: Zod keeps a problem for every wrong entry unless there is a maximum. */
+describe('lists from outside', () => {
+  const issues = (schema: z.ZodType, value: unknown) => schema.safeParse(value).error!.issues;
+  const wrong = Array.from({ length: MAX_LIST_ITEMS + 1 }, () => ({}));
+  const wrongRecord = Object.fromEntries(wrong.map((entry, index) => [index, entry]));
+
+  it('stops at a list or an object that is too long, instead of checking every entry', () => {
+    expect(issues(limitedList(z.string()), wrong)).toHaveLength(1);
+    expect(issues(ProcessExecSchema, { command: 'node', args: wrong })).toHaveLength(1);
+    expect(issues(ProcessExecSchema, { command: 'node', env: wrongRecord })).toHaveLength(1);
+    expect(issues(AgentStatusReportSchema, { runs: wrongRecord })).toHaveLength(1);
+    expect(issues(OperationPreviewSchema, { scripts: wrongRecord })).toHaveLength(1);
+  });
+
+  it('has a maximum in every schema of this package', () => {
+    const unlimited: string[] = [];
+    let lists = 0;
+    const visit = (schema: unknown, name: string, seen: Set<unknown>) => {
+      if (!(schema instanceof z.ZodType) || seen.has(schema)) return;
+      seen.add(schema);
+      const def = schema._zod.def as unknown as Record<string, unknown>;
+      if (def.type === 'array') {
+        lists++;
+        const checks = (def.checks ?? []) as Array<{ _zod: { def: { check: string } } }>;
+        if (!checks.some(({ _zod }) => _zod.def.check === 'max_length')) unlimited.push(name);
+      }
+      for (const [key, value] of Object.entries(def))
+        for (const [part, child] of value instanceof z.ZodType
+          ? [[key, value] as const]
+          : value && typeof value === 'object'
+            ? Object.entries(value)
+            : [])
+          visit(child, `${name}.${part}`, seen);
+    };
+    for (const [name, value] of Object.entries(protocol)) visit(value, name, new Set());
+    expect(unlimited).toEqual([]);
+    // Shows that the search finds lists at all.
+    expect(lists).toBeGreaterThan(10);
   });
 });

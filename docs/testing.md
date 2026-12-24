@@ -1255,4 +1255,15 @@ Local results, on Windows, with one test worker. No existing test was changed.
 
 **The differences:** integers beyond 2^53 are refused, spaces around a URL are removed, and a record drops a key named `__proto__`. The default texts of validation messages also changed. The comparison had no valid sample for four schemas of agent operations. Their own tests cover them.
 
-**Not run:** the browser tests with this version, and a new dependency audit. The package came from the local cache of this computer, and its checksum matches the lockfile of another local project. CI downloads it and compares it with the checksum in `pnpm-lock.yaml`.
+**The flaw itself**, with 300,000 wrong entries in one list:
+
+| Version | List without a maximum | List with a maximum |
+| ------- | ---------------------- | ------------------- |
+| 3.25.76 | 300,000 problems kept  | 300,001 kept        |
+| 4.6.7   | 300,000, about 140 MB  | 1, no extra memory  |
+
+So the fix needs the new version and a maximum. `validation.test.ts` checks that every list of the protocol package has one, and that lists and records which are too long stop at one problem.
+
+**Audit:** `pnpm audit --prod` against the live registry on 2026-12-24 found 0 critical, 0 high, 7 moderate and 2 low.
+
+**Not run:** the browser tests with this version. The package came from the local cache of this computer, and its checksum matches the lockfile of another local project. CI downloads it and compares it with the checksum in `pnpm-lock.yaml`.

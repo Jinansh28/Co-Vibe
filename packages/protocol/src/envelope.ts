@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { limitedList } from './limits.js';
 import { OperationStatusSchema } from './operations.js';
 
 export const WsEnvelopeSchema = z.object({
@@ -63,7 +64,7 @@ export type ImageAttachment = z.infer<typeof ImageAttachmentSchema>;
 export const AgentTaskRequestSchema = z.object({
   prompt: z.string().min(1),
   image: ImageAttachmentSchema.optional(),
-  images: z.array(ImageAttachmentSchema).optional(),
+  images: limitedList(ImageAttachmentSchema).optional(),
 });
 
 export type AgentTaskRequest = z.infer<typeof AgentTaskRequestSchema>;
@@ -95,8 +96,8 @@ export const AgentTaskProgressPayloadSchema = z.object({
       createdAt: z.number().optional(),
       patch: z.string().optional(),
       baseRevision: z.string().optional(),
-      changedFiles: z.array(z.string()).optional(),
-      hunks: z.array(z.string()).optional(),
+      changedFiles: limitedList(z.string()).optional(),
+      hunks: limitedList(z.string()).optional(),
     })
     .optional(),
   /** A command of the agent changed its status. The Worker has the details. */

@@ -316,6 +316,17 @@ describe('Saved Agent Task & Run History API & Service (TASK-053)', () => {
       const csData = (await csRes.json()) as any;
       expect(csData.changeSetId).toBeDefined();
 
+      // A long list is refused at once (GHSA-mrhx-c7xc-m3w5).
+      const tooLong = await app.request(`/api/v1/agent/tasks/${taskId}/changesets`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ runId, patch: 'x', changedFiles: Array(10_001).fill('a') }),
+      });
+      expect(tooLong.status).toBe(400);
+
       const detailsRes = await app.request(`/api/v1/agent/tasks/${taskId}`, {
         method: 'GET',
         headers: {

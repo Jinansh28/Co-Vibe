@@ -44,7 +44,7 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          Redeploy staging from the commit under test and run the hosted tests, each with its own approval. The new Worker needs migrations 011 and 012 first. Then the remaining TASK-059 staged release checks. Zod is upgraded to 4.6.7 locally. A new dependency audit has to confirm it.
+Next Task:          Redeploy staging from the commit under test and run the hosted tests, each with its own approval. The new Worker needs migrations 011 and 012 first. Then the remaining TASK-059 staged release checks. The moderate Hono findings of the dependency audit can be handled in parallel.
 Blocked Tasks:      - Hosted tests: they need their own approval and a staging deployment from the commit under test. Production deployment is refused.
                     - TASK-061 is fixed locally only. It stays a release blocker until `hosted-runtimes.spec.ts` passes on staging.
                     - TASK-062 is built and tested locally only. No hosted test for it exists yet.
@@ -2945,9 +2945,10 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 ### Zod security upgrade — 2026-12-24
 
-- **Status:** Complete locally. A new production dependency audit is still due.
+- **Status:** Complete locally. The production dependency audit of 2026-12-24 has no critical or high finding.
 - Upgraded Zod from 3.25.76 to 4.6.7 in `apps/api`, `packages/agent` and `packages/protocol`. No other entry in `pnpm-lock.yaml` changed. The conversion of tool schemas (BUG-015) reads the structures of Zod 4, and IDs use `z.guid()`, which accepts the same IDs as before.
 - Added `packages/protocol/tests/validation.test.ts` and an exact check of the tool declarations. Results and differences are in [testing.md](testing.md#zod-467-upgrade--2026-12-24).
+- Every list in the request schemas has a maximum (`packages/protocol/src/limits.ts`), because Zod only stops early at such a list. A test fails if a new schema of the protocol package has none.
 
 ### BUG-042: hidden script in the approval card — 2026-12-24
 

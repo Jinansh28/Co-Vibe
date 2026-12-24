@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { limitedRecord } from './limits.js';
 import { normalizeWorkspaceId } from './workspaceId.js';
 
 /**
@@ -175,7 +176,7 @@ export type OperationEnvironment = z.infer<typeof OperationEnvironmentSchema>;
 /** Helps the person to decide. It is part of the digest, so it cannot differ from what they saw. */
 export const OperationPreviewSchema = z.object({
   /** Scripts of `package.json` that the command names. */
-  scripts: z.record(z.string(), z.string().max(4_000)).default({}),
+  scripts: limitedRecord(z.string().max(4_000), 10).default({}),
   /** Files that this run changed, compared with the project. */
   changedFiles: z.array(z.string().max(1_000)).max(200).default([]),
   moreChangedFiles: z.number().int().nonnegative().default(0),

@@ -81,7 +81,7 @@ export function createShellTools(workspaceRootOrOptions?: string | CreateShellTo
       'Runs an allowlisted command inside the workspace sandbox without a shell. args are passed as an array.',
     schema: z.object({
       command: z.string().describe('The binary to execute (must be in the allowlist)'),
-      args: z.array(z.string()).optional().describe('Arguments for the command'),
+      args: z.array(z.string()).max(1_000).optional().describe('Arguments for the command'),
     }),
     // The executor limits the command. Waiting for a person to approve it takes longer.
     timeoutMs: null,
@@ -101,6 +101,7 @@ export function createShellTools(workspaceRootOrOptions?: string | CreateShellTo
         .describe('Test runner binary (default: "npm"). Must be in allowlist.'),
       testArgs: z
         .array(z.string())
+        .max(1_000)
         .optional()
         .describe('Arguments for the test runner (default: ["test"]).'),
     }),
