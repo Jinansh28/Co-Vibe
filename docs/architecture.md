@@ -2895,7 +2895,7 @@ A document of at most 120,000 bytes is one value, `docState`. A larger one is sa
 
 ## ADR-017 — Durable runs, cancellation and review decisions
 
-**Status:** Implemented locally for TASK-062. Not deployed. Needs migration 011.
+**Status:** Implemented locally for TASK-062. Not deployed. Needs migration 011, which staging has since 2026-12-24.
 
 **Context:** The [audit](audit.md#follow-up--task-062-run-and-changeset-audit-2026-12-23) found that a run could not be stopped, that closing the page lost its result, and that decisions reached the computer without reaching the database.
 
@@ -2994,7 +2994,7 @@ A change that stays uncertain needs a person: once its files are restored or com
 
 ## ADR-018 — Approval before sensitive agent tools
 
-**Status:** Implemented locally for TASK-062. Not deployed. Needs migrations 011 and 012, and runtimes of the same version.
+**Status:** Implemented locally for TASK-062. Not deployed. Needs migrations 011 and 012, which staging has since 2026-12-24, and runtimes of the same version.
 
 **Context:** The agent could run commands and tests in its sandbox without asking. The command, the project scripts and the changed files can all be chosen by a model that read untrusted text. FR-28 requires an approval first.
 

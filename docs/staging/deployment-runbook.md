@@ -1,6 +1,6 @@
 # Staging deployment runbook
 
-**Status:** The commands below exist unless marked otherwise, 2026-12-23. The owner ran the check, plan, migration, Worker and site commands against staging on that date. The runtime and hosted-test commands and the CI workflow have not run there. The Worker and site run commit `78d75a7`.
+**Status:** The commands below exist unless marked otherwise, 2026-12-23. The owner ran the check, plan, migration, Worker and site commands against staging on that date. The runtime and hosted-test commands and the CI workflow have not run there. The Worker and site run commit `78d75a7`. On 2026-12-24 migrations 011 and 012 were applied, and the next Worker deployment was [prepared](gate-3-plan.md).
 
 ## Rules for every command
 

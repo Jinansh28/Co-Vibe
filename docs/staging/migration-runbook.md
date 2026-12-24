@@ -1,6 +1,6 @@
 # Staging database runbook
 
-**Status:** The runner and commands exist, 2026-12-23. On 2026-12-23 the owner ran `staging:db:migrate` on the staging project and reported that all ten migrations were applied and its final check passed. The container rehearsal passed first, on the same files. Repeat it before the next migration.
+**Status:** The runner and commands exist, 2026-12-23. On 2026-12-23 the owner ran `staging:db:migrate` on the staging project and reported that all ten migrations were applied and its final check passed. The container rehearsal passed first, on the same files. Repeat it before the next migration. **On 2026-12-24 the owner applied 011 and 012, one by one and after a verified backup, see the [gate 2 report](gate-2-report.md).**
 
 **Do not use `pnpm db:migrate` for staging.** It serves local databases and the development project, and refuses the staging project.
 
@@ -99,20 +99,20 @@ Use the session pooler on port 5432 from networks without IPv6. Supabase's direc
 
 ## Order
 
-| Step | File                                                               | Creates                                                                  |
-| ---- | ------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| 1    | `001_initial_schema.sql`                                           | `users`, `projects`, `project_members`, update trigger                   |
-| 2    | `002_workspaces_repos.sql`                                         | `workspaces`, `repositories`                                             |
-| 3    | `003_collaboration_sessions.sql`                                   | `collaboration_sessions`                                                 |
-| 4    | `004_agent_execution.sql`                                          | `agents`, `agent_tasks`, `agent_runs`, `tool_calls`                      |
-| 5    | `005_changesets_conversations.sql`                                 | `change_sets`, `ai_conversations`                                        |
-| 6    | `006_runtimes_git_audit.sql`                                       | `audit_logs`                                                             |
-| 7    | `007_project_join_code.sql`                                        | `projects.join_code`                                                     |
-| 8    | `008_github_oauth_tokens.sql`                                      | `github_oauth_tokens`                                                    |
-| 9    | `009_enable_row_level_security.sql`                                | Row-level security                                                       |
-| 10   | `010_data_api_grants.sql`                                          | Worker permissions                                                       |
-| 11   | `011_durable_runs_and_decisions.sql` (new, not applied to staging) | Run and change states, `started_by`, `cancel_requested_at`, `decided_by` |
-| 12   | `012_agent_operations.sql` (new, not applied to staging)           | `agent_operations`, its rules and its audit rows                         |
+| Step | File                                 | Creates                                                                  |
+| ---- | ------------------------------------ | ------------------------------------------------------------------------ |
+| 1    | `001_initial_schema.sql`             | `users`, `projects`, `project_members`, update trigger                   |
+| 2    | `002_workspaces_repos.sql`           | `workspaces`, `repositories`                                             |
+| 3    | `003_collaboration_sessions.sql`     | `collaboration_sessions`                                                 |
+| 4    | `004_agent_execution.sql`            | `agents`, `agent_tasks`, `agent_runs`, `tool_calls`                      |
+| 5    | `005_changesets_conversations.sql`   | `change_sets`, `ai_conversations`                                        |
+| 6    | `006_runtimes_git_audit.sql`         | `audit_logs`                                                             |
+| 7    | `007_project_join_code.sql`          | `projects.join_code`                                                     |
+| 8    | `008_github_oauth_tokens.sql`        | `github_oauth_tokens`                                                    |
+| 9    | `009_enable_row_level_security.sql`  | Row-level security                                                       |
+| 10   | `010_data_api_grants.sql`            | Worker permissions                                                       |
+| 11   | `011_durable_runs_and_decisions.sql` | Run and change states, `started_by`, `cancel_requested_at`, `decided_by` |
+| 12   | `012_agent_operations.sql`           | `agent_operations`, its rules and its audit rows                         |
 
 Use the numbered files for staging. Do not paste `all_migrations.sql` into the SQL editor. That skips target checks and does not test the runner.
 
@@ -149,7 +149,7 @@ Supabase limits password sign-ins to [150 per five minutes per address, with bur
 
 - The Free plan has [no automatic backups](https://supabase.com/docs/guides/platform/backups).
 - Staging holds only disposable data. Recovery means deleting the test data or creating a new project, then running the migrations again.
-- Take a `supabase db dump` before a migration that changes or deletes existing columns. Store it outside the repository.
+- Take a dump before a migration that changes or deletes existing columns. Store it outside the repository. Gate 2 used `pg_dump` 17 from the local PostgreSQL image, with the certificate checked, and counted the backup only after a complete restore into a throwaway database.
 - **Forward fixes only.** There are no down migrations. Correct a bad migration with a new one.
 - A new project has a new reference and new keys. Update the manifest through review before using it.
 

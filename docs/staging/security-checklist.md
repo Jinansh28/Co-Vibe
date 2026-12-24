@@ -31,7 +31,7 @@
 - [ ] The Cloudflare staging account holds no other resources.
 - [ ] Two-factor authentication is on for Cloudflare, Supabase and GitHub.
 - [ ] The Cloudflare token has only the needed permissions and an expiry date.
-- [ ] That token cannot list any other account.
+- [x] That token cannot list any other account. Read in [gate 1](gate-1-report.md).
 - [ ] Collaborators with write access to the repository are known. They can edit workflows.
 
 ## Secrets
@@ -57,7 +57,7 @@
 
 ## Database
 
-- [ ] TLS is verified with the project's certificate.
+- [x] TLS is verified with the project's certificate. The migration, the backup and the gate checks all required it.
 - [x] The publishable key can read and write no table. Reads were refused from outside. For writes, the migration's final check confirmed that public roles have no permission.
 - [ ] Only the Worker's role has grants on application tables.
 - [ ] Data came only from tests. Nothing was copied from development.

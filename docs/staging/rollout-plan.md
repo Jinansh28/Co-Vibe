@@ -1,10 +1,10 @@
 # Staging rollout and acceptance plan
 
-**Status:** Proposal, 2026-12-24. **Gate 0 was approved and run on 2026-12-24, see [its report](gate-0-report.md). No other gate has been approved or run.** Each gate needs the owner's approval when it is reached. Approval of one gate is not approval of the next. Production stays NO-GO, also if every gate passes.
+**Status:** 2026-12-24. **Gates [0](gate-0-report.md), [1](gate-1-report.md) and [2](gate-2-report.md) were approved, run and passed. [Gate 3](gate-3-plan.md) is prepared, but not approved. No later gate has been approved or run.** Each gate needs the owner's approval when it is reached. Approval of one gate is not approval of the next. Production stays NO-GO, also if every gate passes.
 
 **Candidate:** `31c2316cd97c3c60f5562cbb209fd88178d5b4c2` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). Use only this commit, from its clean folder. A code change needs a new candidate and a new gate 0. The scripts refuse uncommitted changes, and the hosted tests refuse a Worker or site from another commit.
 
-**Staging now:** the Worker and the site run `78d75a7`, and the database has migrations 001 to 010. The staging runtime and the hosted tests have never run.
+**Staging now:** the Worker and the site run `78d75a7`, and the database has migrations 001 to 012. The staging runtime and the hosted tests have never run.
 
 ## What changes on staging
 
@@ -22,9 +22,9 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 
 | Gate | What happens                                                                                  | Changes something remote? | Passes when                                                                                      |
 | ---- | --------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------ |
-| 0    | Preparation, see below                                                                        | No                        | Every item is done                                                                               |
-| 1    | `staging:check`, `staging:worker:plan`, `staging:db:plan`                                     | No                        | The target is right, and exactly 011 and 012 are pending                                         |
-| 2    | `staging:db:migrate`                                                                          | **Yes**                   | The final check passes, nothing is pending, and the Worker that is running still reports `ok`    |
+| 0 ✓  | Preparation, see below                                                                        | No                        | Every item is done                                                                               |
+| 1 ✓  | `staging:check`, `staging:worker:plan`, `staging:db:plan`                                     | No                        | The target is right, and exactly 011 and 012 are pending                                         |
+| 2 ✓  | `staging:db:migrate`                                                                          | **Yes**                   | The final check passes, nothing is pending, and the Worker that is running still reports `ok`    |
 | 3    | `staging:worker:deploy`                                                                       | **Yes**                   | Health reports `staging`, `ok` and the candidate commit                                          |
 | 4    | `staging:web:build`, `staging:web:deploy`                                                     | **Yes**                   | The published build record is the candidate, and the site sends its new headers                  |
 | 5    | Remove old `covibe-sandbox-…` containers, then `staging:runtime` and one pairing in a browser | Pairs one computer        | The runtime is shown as connected                                                                |
@@ -42,7 +42,7 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 - [x] A new, empty workspace folder and the staging runtime file exist outside the repository. The file still needs the AI key.
 - [x] Docker runs on the test computer and has `node:22-bookworm-slim`. The report records its digest.
 - [x] The Supabase project is not paused.
-- [ ] The Cloudflare token has not expired. The owner checks this.
+- [x] The Cloudflare token has not expired. It is valid until 2027-03-23, read in gate 1.
 - [ ] `staging:test:leftovers` shows nothing.
 - [ ] A second person with their own computer is available for gate 7. A Linux computer is needed for BUG-043.
 
@@ -90,7 +90,7 @@ The probe comes first, because Cloudflare may count all queries of a busy room a
 Stop, change nothing more, and tell the owner if:
 
 - a target, project reference, account or commit is not the expected one;
-- `staging:db:plan` lists anything except 011 and 012;
+- `staging:db:plan` lists anything as pending. Since gate 2, nothing is;
 - health is not `ok` after two minutes;
 - a user sees another user's data, or a command runs without approval. Then also roll the Worker back;
 - a secret appears in a log or report. Revoke it first;

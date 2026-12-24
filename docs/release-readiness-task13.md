@@ -138,3 +138,7 @@ The agent now asks before it runs a command or a test. The person who started th
 ## 18. Addendum — fixes and Linux CI, 2026-12-24
 
 BUG-029, BUG-036, BUG-038, BUG-042 and BUG-043 are fixed, and Zod is upgraded. The complete CI job passed on Linux at `996cf43` with 1,500 tests and 1 skipped, for the first time with real Docker. None of this is staging evidence. A [staging rollout and acceptance plan](staging/rollout-plan.md) waits for the owner's approval. The recommendation remains **NO-GO**.
+
+## 19. Addendum — staging database, 2026-12-24
+
+BUG-044 is also fixed locally, and `31c2316` is the commit to test on staging. Its CI run passed with 1,518 tests and 1 skipped. Gates 0 to 2 of the [rollout plan](staging/rollout-plan.md) passed. Migrations 011 and 012 are applied to the staging database, after a backup that was restored and compared, see the [gate 2 report](staging/gate-2-report.md). The Worker and the site on staging are still the old ones, and no staging runtime has ever been started, so this is no evidence for any fix. BUG-026 stays open. The recommendation remains **NO-GO**.
