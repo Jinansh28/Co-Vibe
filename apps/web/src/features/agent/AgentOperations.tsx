@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { OperationViewSchema, type OperationView } from '@co-vibe/protocol';
+import { hidesScript, OperationViewSchema, type OperationView } from '@co-vibe/protocol';
 
 const POLL_MS = 3_000;
 /** For a run that another page may be watching, or that has no confirmed end. */
@@ -64,6 +64,7 @@ function OperationCard({
   const scripts = Object.entries(preview.scripts);
   const files = preview.changedFiles.length + preview.moreChangedFiles;
   const pending = status === 'pending';
+  const hidden = hidesScript(command, preview.scripts);
   return (
     <li className="ag-operation" data-testid="agent-operation" data-status={status}>
       <strong>{TOOLS[operation.tool]}</strong>
@@ -92,6 +93,9 @@ function OperationCard({
             ))}
           </ul>
         </div>
+      )}
+      {pending && hidden && (
+        <p role="alert">This starts a script that cannot be shown, so it cannot be approved.</p>
       )}
       {pending && <Sandbox operation={operation} />}
       {files > 0 && (
@@ -131,7 +135,7 @@ function OperationCard({
           <button
             type="button"
             className="ag-review-button"
-            disabled={busy}
+            disabled={busy || hidden}
             onClick={() => onDecide(operation, 'approve')}
           >
             Run once

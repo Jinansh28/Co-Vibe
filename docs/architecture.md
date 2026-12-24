@@ -3027,7 +3027,8 @@ A change that stays uncertain needs a person: once its files are restored or com
 | `succeeded`, `failed`, `stopped`   | It ended, or for `stopped` certainly did not start. Final       | None                                           |
 
 - **The digest** is a SHA-256 over the workspace, task, run, computer, tool, every argument, folder, image ID, limits, policy version, the fingerprint of all files and what the person was shown. The decision and the start both name it. Any other value is refused.
-- **The preview** shows the scripts of `package.json` that npm or pnpm would start. If the named script cannot be found there, nobody is asked and nothing runs.
+- **The preview** shows the scripts of `package.json` that npm or pnpm would start. Only forms of a command that both cannot read differently are accepted. If a script cannot be found or shown, nobody is asked and nothing runs. The runtime, the Worker and the website each check this (BUG-042).
+- **The runtime** calculates the digest itself and runs its own proposal, not a command from an answer of the Worker.
 - **The snapshot** is a copy of the run's files, without `.git`. It is made before the question, and its fingerprint is checked again before the start. Later changes of the project or the run do not reach it.
 - **The Worker** saves every step with a conditional write, and the triggers of migration 012 enforce the same rules for every writer. Both time limits are checked there, not on the computer.
 - **The audit log** gets one row for each step, in the same transaction.

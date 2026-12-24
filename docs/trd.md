@@ -1031,7 +1031,7 @@ POST /runtime/operations/:id/claim        start it, once
 POST /runtime/operations/:id/result       save how it ended
 ```
 
-A refusal has a `code` and changes nothing. States, limits and guarantees are in ADR-018 in [architecture.md](architecture.md).
+A proposal whose command starts a script that it does not show gets 422 `SCRIPT_NOT_SHOWN`. A refusal has a `code` and changes nothing. States, limits and guarantees are in ADR-018 in [architecture.md](architecture.md).
 
 ### Stopping and checking a run
 

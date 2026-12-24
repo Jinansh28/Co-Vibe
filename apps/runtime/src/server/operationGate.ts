@@ -2,13 +2,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import {
   classifyCommand,
+  hidesScript,
   MAX_OPERATION_OUTPUT,
   OPERATION_DECISION_MS,
   OPERATION_POLICY_VERSION,
   OPERATION_START_MS,
+  operationDigest,
   OperationProposalSchema,
+  scriptOf,
   toolPolicy,
   type Operation,
   type OperationProposal,
@@ -97,7 +101,10 @@ const DEFAULT_COMMAND_MS = 60_000;
 class ClaimedOperation {
   static readonly #issued = new WeakSet<ClaimedOperation>();
   private constructor(
+    /** What the Worker saved. Only to report it. */
     readonly operation: Operation,
+    /** What this computer asked for. Only this is run. */
+    readonly proposal: OperationProposal,
     readonly snapshot: string
   ) {}
 
@@ -111,7 +118,7 @@ class ClaimedOperation {
     const answer = await ask(() => client.claim(proposal.id, { claimId, digest }));
     if (answer.id !== proposal.id || answer.digest !== digest || answer.status !== 'executing')
       throw new OperationRequestRefused('NOT_APPROVED', 'The start was not confirmed.');
-    const claimed = new ClaimedOperation(answer, snapshot);
+    const claimed = new ClaimedOperation(answer, proposal, snapshot);
     ClaimedOperation.#issued.add(claimed);
     return claimed;
   }
@@ -147,23 +154,41 @@ export function scriptsOf(
   command: string[],
   packageJson: unknown
 ): Record<string, string> | undefined {
-  const [program, action, ...rest] = command;
-  if (program !== 'npm' && program !== 'pnpm') return {};
-  if (action === 'exec' || action === 'x') return {};
-  const name = action?.startsWith('run')
-    ? rest.find((arg) => !arg.startsWith('-'))
-    : action === 'start'
-      ? 'start'
-      : ['test', 't', 'tst'].includes(action)
-        ? 'test'
-        : undefined;
+  const name = scriptOf(command);
+  if (name === undefined) return {};
   const scripts = (packageJson as { scripts?: Record<string, unknown> } | null)?.scripts;
-  if (!name || !scripts || typeof scripts !== 'object') return undefined;
-  if (!Object.hasOwn(scripts, name) || typeof scripts[name] !== 'string') return undefined;
-  return Object.fromEntries(
+  if (!scripts || typeof scripts !== 'object') return undefined;
+  const shown = Object.fromEntries(
     [`pre${name}`, name, `post${name}`]
       .filter((key) => Object.hasOwn(scripts, key) && typeof scripts[key] === 'string')
       .map((key) => [key, scripts[key] as string])
+  );
+  return hidesScript(command, shown) ? undefined : shown;
+}
+
+/** Reads a normal file. A link could lead to another file here than in the sandbox. */
+async function readPlainFile(file: string): Promise<string | undefined> {
+  const stat = await fs.lstat(file).catch(() => undefined);
+  if (!stat) return undefined;
+  if (!stat.isFile()) throw new Error(`${path.basename(file)} is not a normal file`);
+  return fs.readFile(file, 'utf8');
+}
+
+/** Settings of pnpm that only matter for an installation. */
+const INSTALL_SETTINGS =
+  /^(?:packages|catalogs?|overrides|allowBuilds|onlyBuiltDependencies|ignoredBuiltDependencies|neverBuiltDependencies|patchedDependencies|packageExtensions|peerDependencyRules|minimumReleaseAge(?:Exclude)?|linkWorkspacePackages|saveWorkspaceProtocol|autoInstallPeers|strictPeerDependencies|nodeLinker|hoist|shamefullyHoist|publicHoistPattern|hoistPattern):(?:\s|$)/;
+
+/**
+ * Other settings, such as `scriptShell`, can replace the program that runs the script. Every line
+ * that does not clearly belong to a harmless setting counts as such a one.
+ */
+export function hasOnlyInstallSettings(yaml: string): boolean {
+  const lines = yaml
+    .split(/\r\n|[\n\r\x85\u2028\u2029]/)
+    .filter((line) => !/^\s*(?:#.*)?$/.test(line));
+  // An indented line belongs to the setting above it, so the first line must be a setting.
+  return lines.every(
+    (line, index) => INSTALL_SETTINGS.test(line) || (index > 0 && /^(?:\s|- )/.test(line))
   );
 }
 
@@ -220,14 +245,26 @@ export class OperationGate {
     runtimeId: string,
     snapshot: { folder: string; fingerprint: string }
   ): Promise<OperationProposal> {
-    const packageJson = await fs
-      .readFile(path.join(snapshot.folder, 'package.json'), 'utf8')
-      .then((text) => JSON.parse(text) as unknown)
+    const { policy } = classifyCommand(command);
+    const packageJson = await readPlainFile(path.join(snapshot.folder, 'package.json'))
+      .then((text) => (text === undefined ? null : (JSON.parse(text) as unknown)))
       .catch(() => null);
     // The package manager may read the file differently, and then run what nobody was shown.
     const scripts = scriptsOf(command, packageJson);
-    if (!scripts && classifyCommand(command).policy === 'approval')
-      throw new OperationNotRun('The package.json in the main folder has no such script.');
+    if (policy === 'approval' && scriptOf(command) !== undefined) {
+      if (cwd) throw new OperationNotRun('Scripts can only run in the main folder.');
+      if (!scripts)
+        throw new OperationNotRun('The package.json in the main folder has no such script.');
+      if (command[0] === 'pnpm') {
+        const settings = await readPlainFile(
+          path.join(snapshot.folder, 'pnpm-workspace.yaml')
+        ).catch(() => '?');
+        if (!hasOnlyInstallSettings(settings ?? ''))
+          throw new OperationNotRun(
+            'pnpm-workspace.yaml has settings that may change how a script runs. Use npm instead.'
+          );
+      }
+    }
     const changed = this.options.changedFiles();
     const proposal = OperationProposalSchema.safeParse({
       id,
@@ -257,6 +294,9 @@ export class OperationGate {
       throw new OperationNotRun(
         'The command is too long, or this conversation is not saved on the server.'
       );
+    // A name such as `__proto__` does not survive the validation.
+    if (!isDeepStrictEqual(proposal.data.preview.scripts, scripts ?? {}))
+      throw new OperationNotRun('A script of this command cannot be shown.');
     // Hiding a part would let a person approve something that they cannot see.
     const shown = [...command, cwd, ...Object.values(proposal.data.preview.scripts)];
     if ([...shown, shown.join('\n')].some((text) => redactSecrets(text) !== text))
@@ -319,8 +359,12 @@ export class OperationGate {
             : `The request has ended: ${operation.status}.`
       );
     }
+    // The person approved what the digest names, so it has to be this proposal.
+    const digest = await operationDigest(proposal);
+    if (operation.digest !== digest)
+      throw new OperationNotRun('The approval belongs to something else.');
     report(operation);
-    return { proposal, digest: operation.digest };
+    return { proposal, digest };
   }
 
   private journal(record: OperationRecord): void {
@@ -386,7 +430,7 @@ export class OperationGate {
   ): Promise<{ result: OperationResult; outcome?: OperationOutcome }> {
     claimed.use();
     const { docker, processes, sandboxKey, signal } = this.options;
-    const { command, cwd, environment } = claimed.operation;
+    const { command, cwd, environment } = claimed.proposal;
     const stopped = (output: string): OperationResult => ({
       status: 'stopped',
       exitCode: null,

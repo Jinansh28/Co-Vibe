@@ -346,6 +346,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-039** | Code in the sandbox can run a program on the host through Git settings, hooks and filters                                                   | S0       | Runtime / Git                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-062, before part 3                                               |
 | **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | Found in the test reliability work                                    |
 | **BUG-041** | A stopped or timed-out command leaves its child processes running in the sandbox                                                            | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the live tests of TASK-062                                   |
+| **BUG-042** | The approval card can hide the script that a command really starts                                                                          | S1       | Runtime / API Worker / Agent approval      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the review of the Zod upgrade                                |
 
 ---
 
@@ -1366,3 +1367,37 @@ The client then stayed in `connecting` or `reconnecting` without a timer. The ea
 **Regression test.** `TEST-RUN-002` now starts a child and a grandchild, reads `/proc`, and first checks that this shows the processes that must be there. It failed 4 of 4 times with the old code and passed 4 of 4 times with the new one.
 
 **Limits.** A process that detached from its parent before the stop is not found. It ends with the sandbox. The live test ran in an Alpine image, because the default image was not on the test computer.
+
+## BUG-042 — The approval card can hide the script that a command really starts
+
+**Status:** Fixed locally, staging pending. The approval system (TASK-062) was never deployed, so no released version had this defect.
+
+**Severity:** S1 (High). A person could approve a command while the card named another script, or none. The sandbox limits held: no network, no secrets and only a disposable copy.
+
+**Component:** `classifyCommand` in `packages/protocol/src/operations.ts`, `OperationGate` in the runtime, `AgentOperations` in the Worker, and the approval card.
+
+**Reproduced with the real npm 10.9.2 and pnpm 12.4.2:**
+
+| Command or setting                                 | Card showed      | What ran                     |
+| -------------------------------------------------- | ---------------- | ---------------------------- |
+| `npm run __proto__`                                | No script        | `__proto__`                  |
+| `npm run -- -x build`                              | `build`          | `-x`                         |
+| `npm run --if-present true build`                  | `true`           | `build`                      |
+| `pnpm run /ev/`, with an empty script of that name | An empty script  | Every script that matches it |
+| `scriptShell` in `pnpm-workspace.yaml`             | The right script | Another program in its place |
+
+**Root cause.** The runtime predicted the script with its own reading of the arguments, which differed from that of npm and pnpm. Nothing compared the result with the command: validation dropped the key `__proto__` silently, and the Worker and the website did not notice that a script was missing.
+
+**Two related gaps.** The runtime ran the command that came back with the approval, not its own. It also read a linked `package.json` through the link, which can lead to another file than in the sandbox. Neither could be used without a faulty Worker or a prepared link.
+
+**Fix.**
+
+- One function, `scriptOf`, names the script. It accepts only forms that npm and pnpm cannot read differently. All others are refused.
+- `hidesScript` compares the command with the scripts that are shown. The runtime does not ask, the Worker answers 422 `SCRIPT_NOT_SHOWN` and saves nothing, and the card offers no approval.
+- The runtime checks that validation changed none of the scripts, calculates the digest itself, and runs only its own proposal.
+- Scripts run only in the main folder, from a normal `package.json`. pnpm is refused if `pnpm-workspace.yaml` has settings that are not known to be harmless.
+- The policy version is now 2, so the Worker refuses a runtime with the older rules.
+
+**Regression tests.** 12 tests of the gate failed before the fix. `shownScripts.test.ts` runs the real npm and pnpm and compares what they start with what the card shows.
+
+**Limits.** The card shows the text of a script, not the files that the script runs. It still says that project scripts can run any code inside the container. The test with a linked `package.json` needs a right that this Windows account does not have, so it was skipped. `npm run --if-present <name>` is now refused, and `npm run <name> --if-present` works.

@@ -82,6 +82,17 @@ describe('AgentOperations', () => {
     expect(card.textContent).toContain('can run any code inside the container');
   });
 
+  it('offers no approval of a script that it cannot show (BUG-042)', async () => {
+    const { posts } = show([operation({ command: ['npm', 'run', '__proto__'] })]);
+    const run = (await screen.findByRole('button', { name: 'Run once' })) as HTMLButtonElement;
+    expect(run.disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toContain('cannot be shown');
+    fireEvent.click(run);
+    expect(posts).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Don’t run' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+  });
+
   it('approves the operation on the screen once, and does not assume the result', async () => {
     let answer!: (response: Response) => void;
     const { posts, server } = show(

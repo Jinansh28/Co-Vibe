@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   classifyCommand,
+  hidesScript,
   MAX_OPERATIONS_PER_RUN,
   operationDigest,
   OPERATION_DECISION_MS,
@@ -219,6 +220,12 @@ export class AgentOperations {
     for (const row of earlier) if (isLate(row)) await this.move(row, 'expired');
 
     const { category, policy, reason } = classifyCommand(proposal.command);
+    if (policy !== 'refused' && hidesScript(proposal.command, proposal.preview.scripts))
+      throw new OperationRefused(
+        422,
+        'SCRIPT_NOT_SHOWN',
+        'This command starts a script that cannot be shown, so nobody can approve it.'
+      );
     const now = Date.now();
     const answer = await this.client.from(TABLE).insert({
       id: proposal.id,

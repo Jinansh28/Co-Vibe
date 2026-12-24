@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyCommand,
+  hidesScript,
   OPERATION_POLICY_VERSION,
+  OperationPreviewSchema,
   operationDigest,
   OperationProposalSchema,
   toolPolicy,
@@ -85,6 +87,11 @@ describe('classifyCommand', () => {
     [['pnpm', 'run', '--filter', 'sub', 'build'], 'unknown'],
     [['pnpm', 'test', '-r'], 'unknown'],
     [['node', '--run', 'build'], 'unknown'],
+    [['npm', 'run', '--', '-x', 'build'], 'unknown'],
+    [['npm', 'run', '-s', '--', 'build'], 'unknown'],
+    [['npm', 'run', '--if-present', 'true', 'build'], 'unknown'],
+    [['pnpm', 'run', '/^build/'], 'unknown'],
+    [['npm', 'run'], 'unknown'],
     [['git', 'push'], 'shared_git'],
     [['git', 'fetch'], 'shared_git'],
     [['git', 'config', '--global', 'x', 'y'], 'shared_git'],
@@ -112,6 +119,27 @@ describe('classifyCommand', () => {
       reason: expect.any(String),
     });
   });
+});
+
+describe('hidesScript', () => {
+  it.each([
+    [['npm', 'run', 'a'], { a: 'x' }, false],
+    [['npm', 'run', '-s', 'true', 'a'], { true: 'x' }, false],
+    [['npm', 'run', '-s', 'true', 'a'], { a: 'x' }, true],
+    [['npm', 'test'], { pretest: 'x' }, true],
+    [['npm', 'start'], { start: ' ' }, true],
+    [['pnpm', 'run', 'constructor'], {}, true],
+    [
+      ['npm', 'run', '__proto__'],
+      OperationPreviewSchema.parse(JSON.parse('{"scripts":{"__proto__":"x"}}')).scripts,
+      true,
+    ],
+    [['npm', 'run', '--', '-x'], { '': 'x', '-x': 'x' }, true],
+    [['npm', 'exec', 'a'], {}, false],
+    [['node', 'a.js'], {}, false],
+  ])('%j with %j: %s', (command, scripts, hidden) =>
+    expect(hidesScript(command, scripts as Record<string, string>)).toBe(hidden)
+  );
 });
 
 describe('operationDigest', () => {

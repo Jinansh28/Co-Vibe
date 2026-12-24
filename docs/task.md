@@ -2948,3 +2948,8 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Status:** Complete locally. A new production dependency audit is still due.
 - Upgraded Zod from 3.25.76 to 4.6.7 in `apps/api`, `packages/agent` and `packages/protocol`. No other entry in `pnpm-lock.yaml` changed. The conversion of tool schemas (BUG-015) reads the structures of Zod 4, and IDs use `z.guid()`, which accepts the same IDs as before.
 - Added `packages/protocol/tests/validation.test.ts` and an exact check of the tool declarations. Results and differences are in [testing.md](testing.md#zod-467-upgrade--2026-12-24).
+
+### BUG-042: hidden script in the approval card — 2026-12-24
+
+- **Status:** Fixed locally, staging pending. Details, limits and tests are in [bugs.md](bugs.md).
+- The runtime, the Worker and the website now refuse a command whose script is not shown. The runtime runs only its own proposal.

@@ -345,6 +345,22 @@ describe('SIMULATED: approval before the agent runs a command (TASK-062)', () =>
     expect(await asRuntime('', proposal({ policyVersion: 0 }))).toMatchObject({ status: 422 });
   });
 
+  it('saves no question about a script that the card could not show (BUG-042)', async () => {
+    const hidden = JSON.parse('{"scripts":{"__proto__":"node evil.js"}}') as object;
+    for (const change of [
+      { command: ['npm', 'run', '__proto__'], preview: hidden },
+      { command: ['npm', 'run', 'build'] },
+      { preview: {} },
+    ])
+      expect(await asRuntime('', proposal(change))).toMatchObject({
+        status: 422,
+        code: 'SCRIPT_NOT_SHOWN',
+      });
+    expect(
+      worker.supabase.tables.agent_operations.filter((entry) => entry.run_id === runId)
+    ).toEqual([]);
+  });
+
   it('asks one question at a time and a limited number for each run', async () => {
     const operation = await register();
     expect(await asRuntime('', proposal())).toMatchObject({

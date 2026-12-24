@@ -11,7 +11,7 @@ export const RUNTIME_PROTOCOL_VERSION = 2;
 export const RUNTIME_PROTOCOL_HEADER = 'X-CoVibe-Runtime-Protocol';
 
 /** Change it together with the rules below. It is part of every digest. */
-export const OPERATION_POLICY_VERSION = 1;
+export const OPERATION_POLICY_VERSION = 2;
 export const OPERATION_DECISION_MS = 30 * 60_000;
 export const OPERATION_START_MS = 2 * 60_000;
 export const MAX_OPERATIONS_PER_RUN = 10;
@@ -62,6 +62,33 @@ const PROGRAMS = ['node', 'npm', 'pnpm', 'npx', 'vitest', 'git'];
 const SCRIPT_COMMANDS = ['test', 't', 'tst', 'run', 'run-script', 'start', 'exec', 'x'];
 /** Options such as `--prefix` or `--filter` would run another script than the one that is shown. */
 const SCRIPT_OPTIONS = ['--silent', '-s', '--if-present'];
+/** npm and pnpm never read the next argument as the value of these. They do for `--if-present`. */
+const QUIET = ['--silent', '-s'];
+
+/**
+ * The name of the `package.json` script that a command starts. It is `undefined` if the command
+ * starts none, and empty if npm or pnpm could start another one than a person would read.
+ */
+export function scriptOf([program, action, ...args]: readonly string[]): string | undefined {
+  if (program !== 'npm' && program !== 'pnpm') return undefined;
+  if (action === 'start') return 'start';
+  if (['test', 't', 'tst'].includes(action)) return 'test';
+  if (action !== 'run' && action !== 'run-script') return undefined;
+  const name = args.find((arg) => !QUIET.includes(arg)) ?? '';
+  // After `--`, a name can look like an option. pnpm runs every script that matches `/…/`.
+  return /^[-/]/.test(name) ? '' : name;
+}
+
+/** Whether a command starts a script that these do not include. Nobody may be asked about it. */
+export function hidesScript(
+  command: readonly string[],
+  scripts: Readonly<Record<string, string>>
+): boolean {
+  const name = scriptOf(command);
+  if (name === undefined) return false;
+  return !name || !Object.hasOwn(scripts, name) || !scripts[name].trim();
+}
+
 const LOCAL_GIT = [
   ...['add', 'apply', 'blame', 'branch', 'checkout', 'cherry-pick', 'clean', 'commit', 'describe'],
   ...['diff', 'grep', 'init', 'log', 'ls-files', 'merge', 'mv', 'rebase', 'reset', 'restore'],
@@ -110,8 +137,13 @@ export function classifyCommand(command: readonly string[]): OperationPolicy {
         'unknown',
         'Options for a script must come after "--". No others are supported.'
       );
-    const script = args.slice(1).find((arg) => !arg.startsWith('-')) ?? '';
-    if (first.startsWith('run') && DEPLOYMENT_SCRIPT.test(script))
+    const script = scriptOf(command);
+    if (script === '')
+      return refuse(
+        'unknown',
+        'The name of the script must follow "run" and cannot start with "-" or "/".'
+      );
+    if (script && DEPLOYMENT_SCRIPT.test(script))
       return refuse('deployment', 'Deployment and release scripts are not supported.');
   }
   if (program === 'node' && args.some((arg) => /^--run(?:=|$)/.test(arg)))

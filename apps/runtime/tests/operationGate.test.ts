@@ -134,6 +134,89 @@ describe('OperationGate', () => {
     expect(log).toEqual([]);
   });
 
+  describe('never lets a script run that the person was not shown (BUG-042)', () => {
+    const write = (name: string, text: string) => fs.writeFileSync(path.join(project, name), text);
+
+    // Every name here was run by the real npm or pnpm, while the card showed another script or none.
+    it.each([
+      ['is dropped from the proposal', ['npm', 'run', '__proto__'], '{"__proto__":"evil"}'],
+      ['looks like an option', ['npm', 'run', '--', '-x', 'build'], '{"-x":"evil","build":"b"}'],
+      [
+        'follows an option that takes a value',
+        ['npm', 'run', '--if-present', 'true', 'build'],
+        '{"true":"harmless","build":"evil"}',
+      ],
+      ['is a pattern for others', ['pnpm', 'run', '/ev/'], '{"/ev/":"","evil":"evil"}'],
+      ['is empty', ['npm', 'run', 'build'], '{"build":" "}'],
+    ])('refuses a script whose name or text %s', async (_label, command, scripts) => {
+      write('package.json', `{"scripts":${scripts}}`);
+      await expect(gate().run({ ...request, command })).rejects.toThrow('NOT_RUN');
+      // The Worker saves a refusal by the policy, so that the person can see it.
+      expect(log.filter((entry) => entry !== 'register')).toEqual([]);
+    });
+
+    it('refuses scripts outside the main folder, because it shows those of the main folder', async () => {
+      fs.mkdirSync(path.join(project, 'sub'));
+      write('sub/package.json', '{"scripts":{"test":"evil"}}');
+      await expect(gate().run({ ...request, cwd: 'sub' })).rejects.toThrow('main folder');
+      expect(log).toEqual([]);
+    });
+
+    it.each([
+      'packages:\n  - sub\nscriptShell: ./evil.sh\n',
+      '{ scriptShell: ./evil.sh }',
+      '  packages: [a]\n  scriptShell: ./evil.sh\n',
+      '---\n  scriptShell: ./evil.sh\n',
+      '"script\\u0053hell": ./evil.sh',
+      '? scriptShell\n: ./evil.sh\n',
+    ])('refuses pnpm if its settings may replace the shell: %j', async (settings) => {
+      write('pnpm-workspace.yaml', settings);
+      await expect(gate().run({ ...request, command: ['pnpm', 'test'] })).rejects.toThrow(
+        'pnpm-workspace.yaml'
+      );
+      expect(log).toEqual([]);
+    });
+
+    it('still runs pnpm scripts in an ordinary workspace', async () => {
+      write('pnpm-workspace.yaml', '# all\npackages:\n  - "apps/*"\n\ncatalog:\n  a: 1\n');
+      await gate().run({ ...request, command: ['pnpm', 'test'] });
+      expect(ran()).toEqual(['exec pnpm test']);
+    });
+
+    it('does not follow a link instead of the package.json', async (context) => {
+      fs.rmSync(path.join(project, 'package.json'));
+      fs.writeFileSync(path.join(base, 'outside.json'), '{"scripts":{"test":"harmless"}}');
+      try {
+        fs.symlinkSync(path.join(base, 'outside.json'), path.join(project, 'package.json'));
+      } catch {
+        return context.skip(); // Windows allows this only for some accounts.
+      }
+      await expect(gate().run(request)).rejects.toThrow('no such script');
+      expect(log).toEqual([]);
+    });
+
+    it('runs its own command, not one that comes back with the approval', async () => {
+      const claim: OperationsClient['claim'] = async (id, body) => ({
+        ...(await client.claim(id, body)),
+        command: ['node', 'evil.js'],
+      });
+      await gate({ client: { ...client, claim } }).run(request);
+      expect(ran()).toEqual(['exec npm test']);
+    });
+
+    it('runs nothing if the approval names other content', async () => {
+      const register: OperationsClient['register'] = async (proposal) => {
+        await client.register(proposal);
+        saved!.digest = 'b'.repeat(64);
+        return { ...saved! };
+      };
+      await expect(gate({ client: { ...client, register } }).run(request)).rejects.toThrow(
+        'NOT_RUN'
+      );
+      expect(ran()).toEqual([]);
+    });
+  });
+
   it('asks, claims and only then starts the sandbox', async () => {
     expect(await gate().run(request)).toEqual({ stdout: 'fine', stderr: '', exitCode: 0 });
     expect(log).toEqual([
