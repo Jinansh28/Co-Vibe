@@ -1349,3 +1349,20 @@ Run on Windows, one group after the other, with one worker. **No hosted test ran
 ## Hosted tests on staging, 2026-12-24
 
 Run from Windows with `staging:test` at `84cfa9f`, one worker and no repeats, against the deployed Worker and site. **5 passed, 4 failed, 0 skipped.** This is the first hosted evidence, and gate 6 did not pass. Single results, the cause and the limits are in the [gate 6 report](staging/gate-6-report.md). No AI request was made.
+
+## BUG-046: pairing with different clocks, 2026-12-24
+
+Run on Windows with one worker, one group after the other. **No hosted test ran with this fix.**
+
+| Group                                             | Passed | Skipped | Realism                                                                                           |
+| ------------------------------------------------- | ------ | ------- | ------------------------------------------------------------------------------------------------- |
+| `runtimePairing` in `apps/api` and `apps/runtime` | 33     | 0       | Real code of the Worker and the runtime with two simulated clocks. Bad grants use made-up answers |
+| `packages/protocol`                               | 101    | 0       | Unit tests                                                                                        |
+| `pairing`, `workerClient`, `runtimeRpcHandlers`   | 70     | 0       | Real local HTTP server, simulated Docker and Worker                                               |
+| `runtimeWs`, `runtimeConnection`, `outage`        | 52     | 0       | Real Worker code, fake database                                                                   |
+| `independentRuntimes`                             | 3      | 0       | Real runtime processes, local Worker, fake database                                               |
+| Staging scripts, `staging` and `verify-staging`   | 92     | 0       | Synthetic keys and reports                                                                        |
+
+- **Before the fix:** a computer that was 1, 2 or 30 seconds behind could not pair, and two tests that need such a pairing failed too.
+- **Groups overlap between runs**, so do not add the numbers up.
+- **Not run locally:** the complete suites, the browser tests and real Docker, because the computer reached 96 °C. CI runs everything except the browser tests on Linux.

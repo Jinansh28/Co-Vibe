@@ -92,27 +92,45 @@ export function pairingProofPayload({
 }
 
 export const RUNTIME_GRANT_TTL_SECONDS = 24 * 60 * 60;
-export const RuntimeGrantSchema = z
-  .object({
-    iss: z.literal('co-vibe-worker'),
-    aud: z.literal('co-vibe-runtime-bridge'),
-    sub: RuntimeIdSchema,
-    userId: z.string().min(1),
-    role: z.literal('runtime'),
-    workspaceId: RuntimeWorkspaceIdSchema,
-    iat: z.number().int().positive(),
-    exp: z.number().int().positive(),
-  })
-  .refine(({ iat, exp }) => {
+/**
+ * How far a computer's clock may be behind the Worker when it checks the answer to its own pairing
+ * request. Windows sets the clock in whole seconds after sleep, and a clock that is off by 50 parts
+ * per million loses 30 seconds in a week without synchronization (BUG-046).
+ */
+export const PAIRING_CLOCK_TOLERANCE_SECONDS = 30;
+
+const RuntimeGrantClaimsSchema = z.object({
+  iss: z.literal('co-vibe-worker'),
+  aud: z.literal('co-vibe-runtime-bridge'),
+  sub: RuntimeIdSchema,
+  userId: z.string().min(1),
+  role: z.literal('runtime'),
+  workspaceId: RuntimeWorkspaceIdSchema,
+  iat: z.number().int().positive(),
+  exp: z.number().int().positive(),
+});
+
+/** Only the time of issue has a tolerance. The expiry and the longest lifetime never have one. */
+const checkTimes =
+  (toleranceSeconds: number) =>
+  ({ iat, exp }: { iat: number; exp: number }, ctx: z.RefinementCtx) => {
     const now = Math.floor(Date.now() / 1000);
-    return iat <= now && exp > now && exp > iat && exp - iat <= RUNTIME_GRANT_TTL_SECONDS;
-  });
+    let message: string | undefined;
+    if (exp <= now) message = 'grant_expired';
+    else if (exp <= iat || exp - iat > RUNTIME_GRANT_TTL_SECONDS) message = 'grant_invalid';
+    else if (iat > now + toleranceSeconds) message = `clock_behind_${iat - now}s`;
+    if (message) ctx.addIssue({ code: 'custom', message });
+  };
+
+/** The Worker checks grants with its own clock, so it allows no difference. */
+export const RuntimeGrantSchema = RuntimeGrantClaimsSchema.superRefine(checkTimes(0));
 
 export type RuntimeGrant = z.infer<typeof RuntimeGrantSchema>;
 
+/** Only for a runtime that reads the answer to its own pairing request. */
 export const RuntimeGrantResponseSchema = z.object({
   token: z.string().min(1),
-  grant: RuntimeGrantSchema,
+  grant: RuntimeGrantClaimsSchema.superRefine(checkTimes(PAIRING_CLOCK_TOLERANCE_SECONDS)),
 });
 
 export const PairingTokenResponseSchema = z.object({

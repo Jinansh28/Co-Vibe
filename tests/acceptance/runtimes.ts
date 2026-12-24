@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { childEnv, rootDir } from '../../scripts/lib/guard.ts';
-import type { Fixture, Identity } from './fixture.ts';
+import { pause, type Fixture, type Identity } from './fixture.ts';
 
 /**
  * A scripted stand-in for a local model. It reads one file and proposes the same text with
@@ -145,6 +145,9 @@ interface Challenge {
   workspaceId: string;
 }
 
+/** The reason that a runtime wrote to its terminal. It is a fixed word, never a secret. */
+const pairingRefusal = (output: string) => /Pairing failed \((\w+)\)/.exec(output)?.[1];
+
 async function startRuntime(fixture: Fixture, base: string, modelUrl: string): Promise<Runtime> {
   const runtimeRequire = createRequire(path.join(rootDir, 'apps/runtime/package.json'));
   const child = fork(fileURLToPath(new URL('./runtimeProcess.ts', import.meta.url)), {
@@ -208,9 +211,17 @@ async function startRuntime(fixture: Fixture, base: string, modelUrl: string): P
       return { status: response.status, token };
     },
     async pair(actor, workspaceId) {
+      const earlier = output.length;
       const { status, token } = await runtime.redeem(await runtime.challenge(actor, workspaceId));
-      if (status !== 200 || !token) throw new Error(`Pairing returned HTTP ${status}: ${output}`);
-      return token;
+      if (status === 200 && token) return token;
+      let reason: string | undefined;
+      // The text of the terminal can arrive after the answer.
+      for (let tries = 0; !(reason = pairingRefusal(output.slice(earlier))) && tries < 20; tries++)
+        await pause(50);
+      reason ??= 'no_reason_given';
+      // Error text is not kept after a hosted run. This line is.
+      fixture.report('PAIRING_FAILED', `HTTP ${status}, ${reason}`);
+      throw new Error(`Pairing returned HTTP ${status}, ${reason}: ${output}`);
     },
     async stop() {
       if (child.exitCode !== null || child.signalCode) return;

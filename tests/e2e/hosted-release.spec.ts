@@ -148,6 +148,9 @@ test('hosted Supabase same-browser BUG-024 acceptance with dedicated accounts', 
   }
 });
 
+/** `staging:test` keeps this line. The reason is a fixed word with a number at most. */
+const reportRefusal = (reason: string) => console.log(`HOSTED_PAIRING_FAILED: ${reason}`);
+
 test('hosted identities, real Worker room and local runtime pairing', async ({
   page,
   browser,
@@ -187,7 +190,8 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
       const code = pairingCode;
       pairingCode = '';
       return code;
-    }
+    },
+    reportRefusal
   );
   const server = createPairingServer(tokens, {
     dockerManager: docker,
@@ -520,7 +524,8 @@ test('hosted membership downgrade revokes an existing issued runtime grant', asy
     (_grant, token) => {
       lastWorkerGrant = token;
     },
-    async () => code
+    async () => code,
+    reportRefusal
   );
   const server = createPairingServer(tokens, { approvePairing });
   try {

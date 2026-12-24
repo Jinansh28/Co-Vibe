@@ -26,6 +26,7 @@ import {
   checkWorkerHealth,
   hostedSettings,
   HOSTED_TESTS,
+  measurements,
   SANDBOX_IMAGE,
   summarize,
 } from './staging/tests';
@@ -520,6 +521,20 @@ describe('hosted tests', () => {
       expect(summarize(report([...all.slice(1), bad]), 'c1').passed).toBe(false);
     }
     expect(summarize(null, 'c1').passed).toBe(false);
+  });
+
+  it('keeps the reason of a failed pairing, and no other text of a failed test', () => {
+    const text = [
+      'HOSTED_PAIRING_FAILED: HTTP 401, clock_behind_31s',
+      'HOSTED_PAIRING_FAILED: Bearer abc.def eyJa.b.c person@example.invalid',
+      'Pairing failed (worker_401) with code 482913',
+    ].join('\n');
+    const result = { status: 'failed', stdout: [{ text }], error: { message: 'code 482913' } };
+    const failed = { suites: [{ specs: [{ title: 'pairing', tests: [{ results: [result] }] }] }] };
+    const lines = measurements(failed);
+    expect(lines[0]).toBe('HOSTED_PAIRING_FAILED: HTTP 401, clock_behind_31s');
+    expect(lines).toHaveLength(2);
+    expect(lines.join()).not.toMatch(/482913|abc\.def|eyJ|example\.invalid/);
   });
 });
 

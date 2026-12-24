@@ -27,7 +27,7 @@ What the passed tests reported:
 
 All four stopped while pairing a runtime. The most likely cause is a defect of the product, [BUG-046](../bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair): the runtime refuses a new grant if its own clock is slightly behind the clock of the Worker.
 
-- The clock of the test computer was between 0.8 and 1.6 seconds behind, and Windows had never synchronized it.
+- The clock of the test computer was between 0.8 and 1.6 seconds behind, although Windows had synchronized it 6 hours before. It is set in whole seconds after each sleep.
 - The real pairing code was run against a local stand-in Worker. With equal clocks it pairs. With a Worker that is 1 second ahead it refuses, although the Worker answered 200.
 - It depends on the moment, which fits the last test: it paired twice and failed the third time.
 
@@ -44,5 +44,5 @@ The answer of the staging Worker was not recorded during the run, so this is pro
 
 ## Next
 
-1. Correct BUG-046. This changes the product, so it needs a new candidate and new deployments.
+1. BUG-046 is corrected locally. This changes the product, so it needs a new candidate and new deployments.
 2. Run all 9 hosted tests again. Each step needs the owner's approval.
