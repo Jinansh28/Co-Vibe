@@ -1,6 +1,6 @@
 # Gate 5 plan: pair one computer
 
-**Status:** Prepared on 2026-12-24. **Not approved and not run.** Gate 5 starts the runtime of the candidate `31c2316` on the owner's computer and connects it to one test workspace. Nothing is deployed, and production is not contacted.
+**Status:** Approved, run and passed on 2026-12-24, see the [report](gate-5-report.md). The text below is the plan as it was before. Gate 5 starts the runtime of the candidate `31c2316` on the owner's computer and connects it to one test workspace. Nothing is deployed, and production is not contacted.
 
 ## What it changes
 

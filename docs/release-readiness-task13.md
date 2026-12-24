@@ -146,3 +146,7 @@ BUG-044 is also fixed locally, and `31c2316` is the commit to test on staging. I
 ## 20. Addendum — staging Worker and site, 2026-12-24
 
 Gate 3 passed: the staging Worker runs `31c2316`, reaches the migrated database and refuses requests without a sign-in, see the [report](staging/gate-3-report.md). Gate 4 passed too: the site is the same commit, equal to the tested build, and forbids frames, see the [report](staging/gate-4-report.md). Nobody has signed in there, and no hosted test has run. No fix is verified on staging, and BUG-026 stays open. The recommendation remains **NO-GO**.
+
+## 21. Addendum — first runtime on staging, 2026-12-24
+
+Gate 5 passed: one person signed in on staging and paired one computer. Files, a command in the sandbox and a Git request through the Worker worked, and the connection stayed open for more than three minutes, see the [report](staging/gate-5-report.md). The hosted tests have a defect of their own (BUG-045) and have not run. No fix is verified on staging, and BUG-026 stays open. The recommendation remains **NO-GO**.

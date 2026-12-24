@@ -1,10 +1,10 @@
 # Staging rollout and acceptance plan
 
-**Status:** 2026-12-24. **Gates [0](gate-0-report.md), [1](gate-1-report.md), [2](gate-2-report.md), [3](gate-3-report.md) and [4](gate-4-report.md) were approved, run and passed. [Gate 5](gate-5-plan.md) is prepared, but not approved. No later gate has been approved or run.** Each gate needs the owner's approval when it is reached. Approval of one gate is not approval of the next. Production stays NO-GO, also if every gate passes.
+**Status:** 2026-12-24. **Gates [0](gate-0-report.md), [1](gate-1-report.md), [2](gate-2-report.md), [3](gate-3-report.md), [4](gate-4-report.md) and [5](gate-5-report.md) were approved, run and passed. [Gate 6](gate-6-plan.md) is prepared, but not approved, and it cannot pass on this candidate because of [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime) in the tests. No later gate has been approved or run.** Each gate needs the owner's approval when it is reached. Approval of one gate is not approval of the next. Production stays NO-GO, also if every gate passes.
 
 **Candidate:** `31c2316cd97c3c60f5562cbb209fd88178d5b4c2` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). Use only this commit, from its clean folder. A code change needs a new candidate and a new gate 0. The scripts refuse uncommitted changes, and the hosted tests refuse a Worker or site from another commit.
 
-**Staging now:** the Worker and the site run the candidate `31c2316`. The database has migrations 001 to 012. The staging runtime and the hosted tests have never run.
+**Staging now:** the Worker and the site run the candidate `31c2316`. The database has migrations 001 to 012. One runtime was paired in gate 5. The hosted tests have never run.
 
 ## What changes on staging
 
@@ -27,8 +27,8 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 | 2 ✓  | `staging:db:migrate`                                                                                      | **Yes**                   | The final check passes, nothing is pending, and the Worker that is running still reports `ok`    |
 | 3 ✓  | `staging:worker:deploy`                                                                                   | **Yes**                   | Health reports `staging`, `ok` and the candidate commit                                          |
 | 4 ✓  | `staging:web:build`, `staging:web:deploy`                                                                 | **Yes**                   | The published build record is the candidate, and the site sends its new headers                  |
-| 5    | Remove old `covibe-sandbox-…` containers, create one test account, then `staging:runtime` and one pairing | Pairs one computer        | The runtime is shown as connected                                                                |
-| 6    | `staging:test`, all 9 hosted tests                                                                        | **Yes**, test data        | 9 of 9 pass, none is skipped, and cleanup leaves nothing                                         |
+| 5 ✓  | Remove old `covibe-sandbox-…` containers, create one test account, then `staging:runtime` and one pairing | Pairs one computer        | The runtime is shown as connected                                                                |
+| 6    | New candidate for BUG-045, gates 3 and 4 again for it, then `staging:test`, all 9 hosted tests            | **Yes**, test data        | 9 of 9 pass, none is skipped, and cleanup leaves nothing                                         |
 | 7    | The checks by hand below, with two people on two computers                                                | **Yes**, test data        | Every row has recorded evidence                                                                  |
 | 8    | BUG-026 latency: code for the measurement, then a probe with 20 people, then six runs                     | **Yes**, test data        | p95 of the authorization wait is below 300 ms in each of the six runs                            |
 | 9    | Recovery drill: roll the Worker back while two people edit, then forward again                            | **Yes**                   | Everyone reconnects, and no text is lost after rolling forward                                   |

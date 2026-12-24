@@ -382,7 +382,7 @@ The current staging deployment predates this change. Until it is redeployed, Git
 - At startup, the runtime reads the Worker's health check and stops unless it reports `staging`.
 - Each tester runs it on their own computer. Nothing is hosted.
 
-**Browser permission:** Chrome 142 and later [ask before a public site contacts this computer](https://developer.chrome.com/blog/local-network-access). Testers must allow it for the staging site. The installed Playwright 1.63.0 has a `local-network-access` permission for tests. Chrome's page does not say clearly whether `http://127.0.0.1` from an HTTPS page is exempt from mixed-content blocking. Check this first, because all local features depend on it. The local pages used so far could not show the problem.
+**Browser permission:** Chrome 142 and later [ask before a public site contacts this computer](https://developer.chrome.com/blog/local-network-access). Testers must allow it for the staging site. The installed Playwright 1.63.0 has a `local-network-access` permission for tests. Chrome's page does not say clearly whether `http://127.0.0.1` from an HTTPS page is exempt from mixed-content blocking. [Gate 5](gate-5-report.md) answered it for Chromium 153: with the permission it works, without it the browser blocks the request. The local pages used so far could not show the problem.
 
 ## 9. Acceptance and performance
 

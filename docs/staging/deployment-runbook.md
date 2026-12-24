@@ -1,6 +1,6 @@
 # Staging deployment runbook
 
-**Status:** The commands below exist unless marked otherwise, 2026-12-23. The owner ran the check, plan, migration, Worker and site commands against staging on that date. The runtime and hosted-test commands and the CI workflow have not run there. On 2026-12-24 migrations 011 and 012 were applied, and the [Worker](gate-3-report.md) and the [site](gate-4-report.md) were updated to `31c2316`.
+**Status:** The commands below exist unless marked otherwise, 2026-12-23. The owner ran the check, plan, migration, Worker and site commands against staging on that date. The hosted-test commands and the CI workflow have not run there. The runtime command ran on 2026-12-24, see [gate 5](gate-5-report.md). On 2026-12-24 migrations 011 and 012 were applied, and the [Worker](gate-3-report.md) and the [site](gate-4-report.md) were updated to `31c2316`.
 
 ## Rules for every command
 
@@ -108,7 +108,7 @@ Do these only after Phase C is reviewed. I cannot create accounts, accept terms 
 2. Run `staging:check`, `staging:worker:plan` and `staging:db:plan`.
 3. Run `staging:db:migrate` if anything is pending. Database first, because new code may need new columns. Migrations must therefore keep the running version working.
 4. Run `staging:worker:deploy`, then `staging:web:build` and `staging:web:deploy`.
-5. Check the browser's local-network prompt with one manual pairing.
+5. Check the browser's local-network prompt with one manual pairing. Done in [gate 5](gate-5-report.md) with Chromium: the permission is needed, and then it works.
 6. Run `staging:test`. The deployment must include TASK-068 for the failed-writes test and the TASK-061 fix for the two runtime tests. The load test for p95 is [designed](load-test-design.md) but not built.
 7. Record the results, commit, Worker version and approver in the release report.
 
