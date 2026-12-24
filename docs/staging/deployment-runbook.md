@@ -1,6 +1,6 @@
 # Staging deployment runbook
 
-**Status:** The commands below exist unless marked otherwise, 2026-12-23. The owner ran the check, plan, migration, Worker and site commands against staging on that date. The hosted-test commands and the CI workflow have not run there. The runtime command ran on 2026-12-24, see [gate 5](gate-5-report.md). On 2026-12-24 migrations 011 and 012 were applied, and the [Worker](gate-3-report.md) and the [site](gate-4-report.md) were updated to `31c2316`.
+**Status:** The commands below exist unless marked otherwise, 2026-12-23. The owner ran the check, plan, migration, Worker and site commands against staging on that date. The hosted-test commands and the CI workflow have not run there. The runtime command ran on 2026-12-24, see [gate 5](gate-5-report.md). On 2026-12-24 migrations 011 and 012 were applied, and the [Worker](gate-3-report.md) and the [site](gate-4-report.md) were updated to `31c2316`, and then to `84cfa9f`, which has the same product, see [step 6b](gate-6b-report.md).
 
 ## Rules for every command
 

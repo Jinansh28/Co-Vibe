@@ -1527,6 +1527,6 @@ The digest is not in the staging manifest, because the published site records th
 
 **Tests.** `local-runtime-permission.spec.ts` uses a real Chromium, and a stand-in page instead of staging: before the permission the request is blocked, after it only the staging address gets through. Two other addresses and a second context stay blocked. Both tests failed before the fix. `scripts/staging.test.ts` covers the image, the digest, each missing prerequisite and the partly set up run. No assertion was removed or changed.
 
-**Limits.** The browser tests do not run in CI. Whether the hosted test now passes is known only after gate 6.
+**Limits.** The browser tests do not run in CI. The corrected commit is published on staging ([step 6b](staging/gate-6b-report.md)), but whether the hosted test now passes is known only after gate 6.
 
 **Acceptance.** All 9 hosted tests pass on staging.

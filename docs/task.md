@@ -44,7 +44,7 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          Redeploy staging from the commit under test and run the hosted tests, each with its own approval. Migrations 011 and 012 are applied to staging since 2026-12-24, the Worker and the site are updated, and one runtime was paired. BUG-045 in the hosted tests is corrected locally, so the new commit has to be published before [gate 6](staging/gate-6-plan.md). Then the remaining TASK-059 staged release checks. The moderate Hono findings of the dependency audit can be handled in parallel.
+Next Task:          Run the hosted tests on staging, step 6c of [gate 6](staging/gate-6-plan.md), after the owner's approval. Staging has migrations 011 and 012 and runs the commit of the tests, `84cfa9f`, since 2026-12-24. Needed first: a staging-only AI key with a spending limit, and a cooler computer. Then the remaining TASK-059 staged release checks. The moderate Hono findings of the dependency audit can be handled in parallel.
 Blocked Tasks:      - Hosted tests: they need their own approval and a staging deployment from the commit under test. Production deployment is refused.
                     - TASK-061 is fixed locally only. It stays a release blocker until `hosted-runtimes.spec.ts` passes on staging.
                     - TASK-062 is built and tested locally only. No hosted test for it exists yet.
@@ -2985,7 +2985,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 ### Staging gates 0 to 5 — 2026-12-24
 
 - **Status:** Done. Reports: [gate 0](staging/gate-0-report.md), [gate 1](staging/gate-1-report.md), [gate 2](staging/gate-2-report.md), [gate 3](staging/gate-3-report.md), [gate 4](staging/gate-4-report.md), [gate 5](staging/gate-5-report.md).
-- **Changed on staging:** the database, with migrations 011 and 012, and the Worker and the site, now `31c2316`. One test account, project and workspace exist until gate 10. No fix is verified there yet.
+- **Changed on staging:** the database, with migrations 011 and 012, and the Worker and the site, now `84cfa9f`, the same product as `31c2316` ([step 6b](staging/gate-6b-report.md)). One test account, project and workspace exist until gate 10. No fix is verified there yet.
 - **BUG-045:** the hosted tests get the browser permission, the approved sandbox image by digest, and checks that stop before the first account. Files: `scripts/staging/tests.ts`, `tests/e2e/localRuntimePermission.ts`, `tests/e2e/hostedTarget.ts`, `staging.yml`.
-- **Next:** [gate 6](staging/gate-6-plan.md): publish the new commit, then the hosted tests. Each waits for the owner's approval.
+- **Next:** [gate 6](staging/gate-6-plan.md): the hosted tests, step 6c. They wait for the owner's approval.
 - **Open for the owner:** a staging-only AI key, a second tester and a Linux computer.

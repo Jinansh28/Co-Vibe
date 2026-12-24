@@ -1333,7 +1333,7 @@ The suites that the fix could affect, at `996cf43`:
 
 ## BUG-045: hosted test setup, 2026-12-24
 
-Run on Windows, one group after the other, with one worker. **No hosted test ran.**
+Run on Windows, one group after the other, with one worker. **No hosted test ran.** Linux CI run 51571546772 at `84cfa9f`: 1,523 passed, 0 failed, 1 skipped (Windows only).
 
 | Group                                                                     | Passed | Skipped       | Realism                                                                                 |
 | ------------------------------------------------------------------------- | ------ | ------------- | --------------------------------------------------------------------------------------- |

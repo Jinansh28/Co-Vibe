@@ -1,16 +1,16 @@
 # Gate 6 plan: hosted tests
 
-**Status:** 2026-12-24. Step 6a was approved and is done: the defect of the tests, [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime), is corrected. **Steps 6b and 6c are not approved and not run.** The new candidate is the commit that corrects BUG-045. The draft pull request names it.
+**Status:** 2026-12-24. Step 6a was approved and is done: the defect of the tests, [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime), is corrected in `84cfa9f`. Step 6b was approved, run and passed, see the [report](gate-6b-report.md): staging runs that commit. **Step 6c, the hosted tests, is not approved and not run.**
 
 ## Order
 
 | Step | What happens                                                                                    | Changes something remote?                  | Approval |
 | ---- | ----------------------------------------------------------------------------------------------- | ------------------------------------------ | -------- |
-| 6a   | Correct the tests, run the local checks, push, and wait for Linux CI. This is the new candidate | Only the branch and the draft pull request | Needed   |
-| 6b   | Publish the Worker and the site from the new candidate, with the steps of gates 3 and 4         | **Yes**                                    | Needed   |
+| 6a   | Correct the tests, run the local checks, push, and wait for Linux CI. This is the new candidate | Only the branch and the draft pull request | Done     |
+| 6b   | Publish the Worker and the site from the new candidate, with the steps of gates 3 and 4         | **Yes**                                    | Done     |
 | 6c   | `staging:test:leftovers`, then `staging:test`, then `staging:test:leftovers`                    | **Yes**, test data                         | Needed   |
 
-## Is 6b really needed?
+## Why 6b was needed
 
 **The product does not need it. The proof of the tested commit does.**
 
@@ -18,7 +18,9 @@
 - **The check refuses it anyway.** `staging:test` demands that the Worker and the site report exactly the commit of the tests. Tried read-only against staging: `31c2316` is accepted, a newer commit is refused with exit code 3 for both.
 - **There is no way around it without a weaker rule.** The corrected tests are not in `31c2316`. The check would have to accept a different commit if the "relevant" files are the same. Somebody would have to maintain that list, and a missing entry would go unnoticed.
 
-**Recommendation:** keep the exact check and publish the same product once more under the new commit. The database does not change, and there is no new storage migration. Going back works as in gates 3 and 4.
+So the exact check stayed, and the same product was published once more under the new commit.
+
+**Start the tests from the clean folder at `84cfa9f`, not from the branch.** Later commits change only documents, but the check refuses them too.
 
 ## What 6c does
 
