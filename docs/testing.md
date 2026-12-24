@@ -1294,3 +1294,5 @@ Local results at `c6fd544`, on Windows, with one test worker and one suite at a 
 The first Linux CI run of the integration branch, at `20c6c1b`, passed with 1,465 tests. It skipped 11 sandbox tests without failing, because nothing downloaded their image.
 
 `ci.yml` now downloads `node:22-bookworm-slim` and sets `COVIBE_REQUIRE_DOCKER=1`. With this setting, a sandbox test fails if Docker or the image is missing. Without it, a computer without Docker still skips these tests. To require them locally, start Docker, make the image available and set the variable.
+
+The first run with this setting, at `607a192`, ran all 11 tests: 8 passed and 3 of `untrustedGitSandbox.test.ts` failed. The sandbox user had no right to change the files of the test, which is also a defect of the product on Linux (BUG-043). The tests now give that user access to every file, so only the read-only mount protects `.git`. No expected result was changed.

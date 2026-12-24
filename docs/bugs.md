@@ -347,6 +347,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | Found in the test reliability work                                    |
 | **BUG-041** | A stopped or timed-out command leaves its child processes running in the sandbox                                                            | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the live tests of TASK-062                                   |
 | **BUG-042** | The approval card can hide the script that a command really starts                                                                          | S1       | Runtime / API Worker / Agent approval      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the review of the Zod upgrade                                |
+| **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **OPEN**                            | 2026-12-24 | Found by the first Docker tests in CI                                 |
 
 ---
 
@@ -1432,3 +1433,22 @@ The client then stayed in `connecting` or `reconnecting` without a timer. The ea
 **Regression tests.** 12 tests of the gate failed before the fix. `shownScripts.test.ts` runs the real npm and pnpm and compares what they start with what the card shows.
 
 **Limits.** The card shows the text of a script, not the files that the script runs. It still says that project scripts can run any code inside the container. The test with a linked `package.json` needs a right that this Windows account does not have, so it was skipped. `npm run --if-present <name>` is now refused, and `npm run <name> --if-present` works.
+
+## BUG-043 — On Linux, a workspace terminal cannot change the files of the project
+
+**Status:** Open. Found on 2026-12-24 by the first run of the Docker tests on Linux. `main` has the same defect.
+
+**Severity:** S2 (Medium). No data or protection is lost, but terminals and commands that a person starts are of little use on Linux. Saving in the editor does not use the sandbox.
+
+**Component:** `RESTRICTED` and `createContainer` in `apps/runtime/src/docker/DockerManager.ts`.
+
+The sandbox always runs as user 10001. The project belongs to the account of the person, usually with files that only this account can write. Docker on Linux applies these rights, so the sandbox can read the project but not change it. The reverse also holds: files that the sandbox creates in a shared folder belong to user 10001, and the person may be unable to change or delete them. Docker Desktop on Windows hides both effects.
+
+**Evidence.** CI run 51532245757 on Ubuntu, at `607a192`. In a project with usual rights, `echo changed > a.txt` failed in the sandbox. The host could not delete a `.git` that the sandbox had made. The tests now give the sandbox access to their files, so they no longer show this defect.
+
+**Not affected:** approved commands of the agent. They work on a copy in memory, and their tests passed on Linux. macOS was not tested.
+
+**Options.** This changes a security boundary, so it needs approval.
+
+1. On Linux, run the workspace sandbox as the account of the person who started the runtime, and refuse root. The other limits stay. If someone escapes from the container, they would have the rights of that account instead of those of an unused one.
+2. Keep user 10001 and give it access through file access lists on the project. The boundary stays, but the runtime would change rights in the folder of the person.

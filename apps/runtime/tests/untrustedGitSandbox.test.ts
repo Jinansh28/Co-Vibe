@@ -36,11 +36,16 @@ describe('a real sandbox and Git on the host', { timeout: 60_000 }, () => {
     const repo = path.join(base, 'repo');
     const marker = path.join(base, 'marker');
     fs.mkdirSync(repo);
-    // The sandbox runs as another user. On Linux that user needs access to the folder.
-    fs.chmodSync(repo, 0o777);
     const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
     const program = `echo ran > '${marker.replaceAll('\\', '/')}'`;
     return { base, repo, marker, git, program };
+  };
+  /**
+   * The sandbox runs as another user, which Docker Desktop hides and Linux does not (BUG-043). With
+   * access to every file, only the sandbox itself can protect `.git`, not the owner of the files.
+   */
+  const share = (folder: string) => {
+    if (process.platform !== 'win32') execFileSync('chmod', ['-R', 'a+rwX', folder]);
   };
   const commit = ({ repo, git }: ReturnType<typeof setup>) => {
     git('init', '--quiet');
@@ -69,7 +74,7 @@ describe('a real sandbox and Git on the host', { timeout: 60_000 }, () => {
     const copy = path.join(project.base, 'copy');
     const worktrees = new GitWorktreeManager(project.repo);
     await worktrees.createWorktree('HEAD', copy);
-    fs.chmodSync(copy, 0o777);
+    share(copy);
     const before = fs.readFileSync(path.join(copy, '.git'), 'utf8');
     const id = await start(`git-copy-${Date.now()}`, copy);
 
@@ -89,6 +94,7 @@ describe('a real sandbox and Git on the host', { timeout: 60_000 }, () => {
     if (!available) skipWithoutDocker(skip);
     const project = setup();
     commit(project);
+    share(project.repo);
     const id = await start(`git-project-${Date.now()}`, project.repo);
     for (const attack of [
       hostile(project.program),
@@ -110,9 +116,12 @@ describe('a real sandbox and Git on the host', { timeout: 60_000 }, () => {
   it('gains nothing from a .git that it makes itself', async ({ skip }) => {
     if (!available) skipWithoutDocker(skip);
     const project = setup();
+    share(project.repo);
     const key = `git-new-${Date.now()}`;
     const id = await start(key, project.repo);
     const make = [
+      // So that this test can delete the files of the other user at the end.
+      'umask 000',
       'mkdir -p .git/objects .git/refs/heads',
       "echo 'ref: refs/heads/main' > .git/HEAD",
       "printf '[core]\\n\\trepositoryformatversion = 0\\n' > .git/config",
