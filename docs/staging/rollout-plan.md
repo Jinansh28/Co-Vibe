@@ -1,0 +1,117 @@
+# Staging rollout and acceptance plan
+
+**Status:** Proposal, 2026-12-24. **Nothing here has been approved or run.** Each gate needs the owner's approval when it is reached. Approval of one gate is not approval of the next. Production stays NO-GO, also if every gate passes.
+
+**Candidate:** the head of `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). Fix one commit before gate 1 and use only that one. The scripts refuse uncommitted changes, and the hosted tests refuse a Worker or site from another commit.
+
+**Staging now:** the Worker and the site run `78d75a7`, and the database has migrations 001 to 010. The staging runtime and the hosted tests have never run.
+
+## What changes on staging
+
+| Part      | Change                                                                                                                       | Can it be undone?                                                  |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Database  | Migration 011 adds states and nullable columns. Migration 012 adds the table `agent_operations`, its triggers and its grants | No down migration. The running Worker keeps working with both      |
+| Worker    | All fixes since `78d75a7`                                                                                                    | Yes. The Durable Object classes and their storage tag are the same |
+| Site      | New build, with headers that forbid frames on other sites                                                                    | Yes, by deploying the older commit                                 |
+| Runtimes  | Must be updated right after the Worker. The new Worker refuses older ones with 426                                           | Yes                                                                |
+| CI, plans | Nothing. No secret is added to GitHub, and the staging workflow is not used                                                  | –                                                                  |
+
+## Gates
+
+The owner runs every command that needs a key, and types the confirmation. No key belongs in the chat, in a file of the repository or in a command argument.
+
+| Gate | What happens                                                                                  | Changes something remote? | Passes when                                                                                      |
+| ---- | --------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------ |
+| 0    | Preparation, see below                                                                        | No                        | Every item is done                                                                               |
+| 1    | `staging:check`, `staging:worker:plan`, `staging:db:plan`                                     | No                        | The target is right, and exactly 011 and 012 are pending                                         |
+| 2    | `staging:db:migrate`                                                                          | **Yes**                   | The final check passes, nothing is pending, and the Worker that is running still reports `ok`    |
+| 3    | `staging:worker:deploy`                                                                       | **Yes**                   | Health reports `staging`, `ok` and the candidate commit                                          |
+| 4    | `staging:web:build`, `staging:web:deploy`                                                     | **Yes**                   | The published build record is the candidate, and the site sends its new headers                  |
+| 5    | Remove old `covibe-sandbox-…` containers, then `staging:runtime` and one pairing in a browser | Pairs one computer        | The runtime is shown as connected                                                                |
+| 6    | `staging:test`, all 9 hosted tests                                                            | **Yes**, test data        | 9 of 9 pass, none is skipped, and cleanup leaves nothing                                         |
+| 7    | The checks by hand below, with two people on two computers                                    | **Yes**, test data        | Every row has recorded evidence                                                                  |
+| 8    | BUG-026 latency: code for the measurement, then a probe with 20 people, then six runs         | **Yes**, test data        | p95 of the authorization wait is below 300 ms in each of the six runs                            |
+| 9    | Recovery drill: roll the Worker back while two people edit, then forward again                | **Yes**                   | Everyone reconnects, and no text is lost after rolling forward                                   |
+| 10   | `staging:test:leftovers`, exact cleanup if needed, and the report                             | Only the cleanup          | No test account, project or workspace is left, and the report names commit, results and approver |
+
+### Gate 0: preparation
+
+- [ ] Linux CI is green on the candidate commit. It includes a migration rehearsal and all Docker tests.
+- [ ] The candidate is checked out in a clean folder, and `pnpm build` passed there.
+- [ ] A staging-only key for the AI provider exists, with a spending limit. `staging:test` stops without it.
+- [ ] A new, empty workspace folder and the staging runtime file exist outside the repository.
+- [ ] Docker runs on the test computer and has `node:22-bookworm-slim`. **The download needs approval.**
+- [ ] The Supabase project is not paused, and the Cloudflare token has not expired.
+- [ ] `staging:test:leftovers` shows nothing.
+- [ ] A second person with their own computer is available for gate 7. A Linux computer is needed for BUG-043.
+
+## What proves each item
+
+"Hosted test" means part of `staging:test`. "By hand" belongs to gate 7 and needs a written record: date, commit, steps and result, without tokens, addresses or test data.
+
+| Item     | Hosted test                                                         | Still by hand or missing                                                                                                   |
+| -------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| BUG-026  | `hosted-member-removal`, and the role change in `hosted-release`    | The other rows of the [security checklist](security-checklist.md#bug-026-on-the-deployed-worker), and gate 8               |
+| BUG-029  | `hosted-large-documents`, on SQLite storage                         | Close and reopen a large document. **Production uses key-value storage and needs its own check**                           |
+| BUG-030  | `hosted-failed-writes`                                              | –                                                                                                                          |
+| BUG-036  | None                                                                | Read the headers, and try to show the site in a frame on another address                                                   |
+| BUG-037  | None                                                                | Finish an agent task in a real browser, reload, and compare the saved status                                               |
+| BUG-038  | None                                                                | Close a connection and see the answer. Cloudflare may answer by itself, so record who did                                  |
+| BUG-039  | None                                                                | Repeat the attack in a disposable project with the staging runtime. Use the harmless marker file of the bug report         |
+| BUG-040  | None                                                                | Disconnect the network of the runtime for 2 minutes. It must reconnect alone. A removed member's runtime must stop trying  |
+| BUG-041  | None                                                                | Stop a command that started child processes, and look for them in the sandbox                                              |
+| BUG-042  | None                                                                | Ask for `npm run __proto__`. No approval may be offered, and nothing may run                                               |
+| BUG-043  | None                                                                | On Linux: create, edit and delete a file in the terminal, and compare its owner. Start the runtime with `sudo`: it refuses |
+| TASK-061 | `hosted-runtimes`, 2 tests                                          | One person reloads the site several times during a Git request                                                             |
+| TASK-062 | The review decisions in `hosted-release`, without command approvals | The approval checks below. Consider a hosted test for them later                                                           |
+
+### Approval checks for TASK-062
+
+1. A command waits. It does not run before the decision, and the card shows the exact command, folder and script.
+2. **Deny** and an expired question each run nothing.
+3. **Approve** runs it once. Reloading the site or pressing twice does not run it again.
+4. A file that changes after the question does not reach the approved copy.
+5. The second member, a viewer and the same person's other computer cannot decide.
+6. A person who loses the editor role while a question waits can no longer approve.
+7. Cancelling the task removes the sandbox. The database shows the end state and one audit row for each step.
+8. The runtime is stopped during a command. The result is `unknown`, and the command is not repeated.
+9. An older runtime is refused with a message that asks for an update.
+
+## Before gate 8
+
+`staging:load` does not exist. The [design](load-test-design.md) adds a recorder to the live collaboration code, so it needs its own approval, review, tests and a new candidate commit. Gates 3, 4 and 6 then have to be repeated for that commit.
+
+The probe comes first, because Cloudflare may count all queries of a busy room as one request. If it does, the room closes its connections under load, and the queue needs a change before any measurement.
+
+## When to stop
+
+Stop, change nothing more, and tell the owner if:
+
+- a target, project reference, account or commit is not the expected one;
+- `staging:db:plan` lists anything except 011 and 012;
+- health is not `ok` after two minutes;
+- a user sees another user's data, or a command runs without approval. Then also roll the Worker back;
+- a secret appears in a log or report. Revoke it first;
+- cleanup leaves anything that its journal does not name.
+
+A failed test is recorded as failed. It is not repeated until it passes. Find the cause first.
+
+## Rollback
+
+| Part     | How                                                                     | Know before                                                                                                                                                                                                                             |
+| -------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Worker   | Roll back to `78d75a7`, see [the steps](deployment-runbook.md#rollback) | BUG-026 stays enforced, but the fixes since then are gone. That Worker does not know documents saved in parts, so a document above 120,000 bytes shows an older state or nothing. The parts stay saved, and rolling forward merges them |
+| Site     | Build and deploy the older commit                                       | The site can be framed again                                                                                                                                                                                                            |
+| Database | Leave 011 and 012 in place, or correct them with a new migration        | The older Worker ignores what they add                                                                                                                                                                                                  |
+| Runtime  | Start the older version, only together with the older Worker            | **It runs agent commands without asking, and has BUG-039.** Prefer to keep the new runtime stopped                                                                                                                                      |
+
+## Decisions for the owner
+
+| #   | Question                                            | Recommendation                                                                             |
+| --- | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 1   | Deploy the branch, or merge it into `main` first?   | The branch, from the owner's computer. Merge after gate 7, so `main` gets only tested code |
+| 2   | Approve gates one by one, or 1 to 6 together?       | One by one for 2, 3 and 4. They change staging                                             |
+| 3   | Build the latency measurement now, or after gate 7? | After gate 7. A functional problem would make the measurement worthless                    |
+| 4   | Cloudflare Paid, from $5 for the month, for gate 8? | Decide after the probe. The 5-person runs fit in Free                                      |
+
+**After all gates:** the items above can become "verified on staging". Production still needs its own manifest, the key-value check for BUG-029, and the rest of the [release report](../release-readiness-task13.md).

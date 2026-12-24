@@ -687,6 +687,8 @@ Container Execution Flags:
 
 > **CRITICAL SECURITY REQUIREMENT:** NEVER MOUNT `/var/run/docker.sock` INTO THE SANDBOX CONTAINER.
 
+On Linux, the sandbox of a person's terminal runs as the account that started the runtime instead of user 10001. Commands of the agent do not. See [ADR-019](architecture.md#adr-019--the-account-of-a-terminals-sandbox-on-linux).
+
 ---
 
 ## 12. AI AGENT IMPLEMENTATION

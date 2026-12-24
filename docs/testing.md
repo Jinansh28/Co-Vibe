@@ -1295,4 +1295,34 @@ The first Linux CI run of the integration branch, at `20c6c1b`, passed with 1,46
 
 `ci.yml` now downloads `node:22-bookworm-slim` and sets `COVIBE_REQUIRE_DOCKER=1`. With this setting, a sandbox test fails if Docker or the image is missing. Without it, a computer without Docker still skips these tests. To require them locally, start Docker, make the image available and set the variable.
 
-The first run with this setting, at `607a192`, ran all 11 tests: 8 passed and 3 of `untrustedGitSandbox.test.ts` failed. The sandbox user had no right to change the files of the test, which is also a defect of the product on Linux (BUG-043). The tests now give that user access to every file, so only the read-only mount protects `.git`. No expected result was changed.
+The first run with this setting, at `607a192`, ran all 11 tests: 8 passed and 3 of `untrustedGitSandbox.test.ts` failed. The sandbox user had no right to change the files of the test, which is also a defect of the product on Linux (BUG-043). The tests then gave that user access to every file for a short time. This was taken back with BUG-043. No expected result was changed.
+
+## BUG-043 on Linux — 2026-12-24
+
+Both runs are the complete CI job on Ubuntu, with the real Docker of the runner and `node:22-bookworm-slim`. The database, sign-in and AI model in it are fake. **None of this is staging evidence.**
+
+| Commit                    | Run         | Passed | Failed | Skipped |
+| ------------------------- | ----------- | ------ | ------ | ------- |
+| `a0923ca`, before the fix | 51536154123 | 1,474  | 7      | 1       |
+| `996cf43`, with the fix   | 51537176687 | 1,500  | 0      | 1       |
+
+The skipped test is in `untrustedRepository.test.ts` and applies to Windows only. The second run has 19 more tests, 18 in `hostAccount.test.ts` and 1 in `operationSandbox.test.ts`.
+
+The suites that the fix could affect, at `996cf43`:
+
+| Area                                | Test file                        | Passed    | Docker                       |
+| ----------------------------------- | -------------------------------- | --------- | ---------------------------- |
+| Terminal and tests of a person      | `workspaceSandbox`               | 4         | Real                         |
+| Git protection, in a sandbox        | `untrustedGitSandbox`            | 3         | Real                         |
+| Git protection, on the host         | `untrustedRepository`            | 40 of 41  | Not used, real Git           |
+| Sandbox of approved agent commands  | `operationSandbox`               | 9         | Real                         |
+| Stopping a command and its children | `processManager`                 | 14        | Partly real                  |
+| Limits of the sandbox               | `dockerManager`                  | 9         | Partly real                  |
+| Refused accounts and engines        | `hostAccount`                    | 18        | **Simulated**                |
+| Approval in the runtime             | `operationGate`, `shownScripts`  | 53 and 11 | Simulated, real npm and pnpm |
+| Approval through the Worker         | `operations`, `approvedCommands` | 29 and 6  | Simulated, real local Worker |
+| Local address of the runtime        | `pairing`, `bug-018-security`    | 22 and 2  | Simulated                    |
+
+**The agent and a terminal's sandbox.** `operationSandbox` starts a server on the computer and lets an approved sandbox call it at four addresses. None is reached. In `operationGate` and `pairing`, a test fails if the agent asks for a terminal's sandbox.
+
+**Not run:** rootless Docker, user namespaces, a runtime started with `sudo`, other Linux distributions, macOS, the browser tests and everything on staging.

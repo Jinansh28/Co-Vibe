@@ -216,7 +216,7 @@ Evaluates Docker container isolation boundaries, process controls, and remaining
 ```markdown
 ### Sandbox Container Hardening Controls
 
-- [x] **Non-Root Execution:** Containers run with explicit unprivileged user (`workspace`, UID `10001`).
+- [x] **Non-Root Execution:** Containers run with explicit unprivileged user (`workspace`, UID `10001`). Since BUG-043, a person's terminal on Linux runs as the account of that person instead, and never as root (ADR-019).
 - [x] **Linux Capability Drop:** Container creation specifies `--cap-drop=ALL`.
 - [x] **Privilege Escalation Block:** Security options specify `--security-opt=no-new-privileges`.
 - [x] **Resource Limits:** Container bounded to `--memory=1g --cpus=2.0 --pids-limit=256`.

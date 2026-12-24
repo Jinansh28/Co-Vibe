@@ -3093,6 +3093,45 @@ It shares the kernel of the computer or of Docker's virtual machine. An escape t
 - Terminal commands and tests that a person starts are not covered. Starting them is the decision.
 - The fingerprint proves which files were used. It does not prove that they are harmless, and neither does the preview.
 
+## ADR-019 — The account of a terminal's sandbox on Linux
+
+**Status:** Approved by the owner and implemented on 2026-12-24 for BUG-043.
+
+**Problem.** Every sandbox ran as user 10001. On Linux, Docker applies the rights of files, so a terminal could not change the project of the person.
+
+**Decision.** There are two kinds of sandbox, and only the first one changes:
+
+| Sandbox                                     | Made by                    | User on Linux                        | Sees                                     |
+| ------------------------------------------- | -------------------------- | ------------------------------------ | ---------------------------------------- |
+| Terminal, and tests that a person starts    | `ensureWorkspaceContainer` | The account that started the runtime | The project, writable. `.git`, read-only |
+| Approved commands and tests of the AI agent | `createSnapshotSandbox`    | 10001, checked again after the start | A read-only copy, and nothing else       |
+
+On Windows and macOS, both still use 10001. Docker Desktop gives the access there.
+
+**Before a terminal starts on Linux,** the runtime refuses, each with its own message:
+
+1. a runtime whose user or group is root;
+2. rootless Docker, and separately user namespaces. Docker reports both. There, the number of an account in the sandbox means another account on the computer;
+3. a Docker engine that does not describe itself.
+
+After the start, the sandbox must run as that account and see the same owner of the project as the runtime. Otherwise it is removed. This also covers an engine on another computer.
+
+**What does not change:** no network, no capabilities, no new privileges, the limits for memory, CPU and processes, and Git through `hostGit` only. The runtime never changes the rights or the owner of a file in the project.
+
+**The agent cannot use a terminal's sandbox.** Its only path to running code is `OperationGate`, whose type offers three functions of Docker and not `ensureWorkspaceContainer`. The two ways to a terminal's sandbox are `POST /api/v1/exec`, which needs the local grant of a person's browser, and the `test.run` request of the Worker, which no route sends today. An approved command has no network, so it can reach neither.
+
+**Costs**
+
+- Someone who escapes from a terminal's container has the rights of the person, no longer those of an unused account.
+- A command in the terminal can read files of the project that only the person may read, and can create programs in the project that run with the person's rights (setuid). On a computer with several users, keep the project in a folder that the others cannot open.
+- Files that are open to the person only through another group stay closed in the sandbox.
+
+**Alternatives**
+
+- **Access lists for user 10001.** They would change rights in the folder of the person.
+- **`chmod` or `chown` of the project.** The same, and other accounts could get access.
+- **Rootless Docker with user 0 in the sandbox.** Possible later. It needs its own rules, because root in the sandbox would then be the person.
+
 ---
 
 # 54. Technical Risk Matrix

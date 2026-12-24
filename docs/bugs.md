@@ -347,7 +347,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | Found in the test reliability work                                    |
 | **BUG-041** | A stopped or timed-out command leaves its child processes running in the sandbox                                                            | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the live tests of TASK-062                                   |
 | **BUG-042** | The approval card can hide the script that a command really starts                                                                          | S1       | Runtime / API Worker / Agent approval      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the review of the Zod upgrade                                |
-| **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **OPEN**                            | 2026-12-24 | Found by the first Docker tests in CI                                 |
+| **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the first Docker tests in CI                                 |
 
 ---
 
@@ -1436,7 +1436,7 @@ The client then stayed in `connecting` or `reconnecting` without a timer. The ea
 
 ## BUG-043 — On Linux, a workspace terminal cannot change the files of the project
 
-**Status:** Open. Found on 2026-12-24 by the first run of the Docker tests on Linux. `main` has the same defect.
+**Status:** Fixed, and verified with real Docker on Linux in CI. Staging pending, not deployed. Found on 2026-12-24 by the first run of the Docker tests on Linux. `main` still has the defect.
 
 **Severity:** S2 (Medium). No data or protection is lost, but terminals and commands that a person starts are of little use on Linux. Saving in the editor does not use the sandbox.
 
@@ -1444,11 +1444,21 @@ The client then stayed in `connecting` or `reconnecting` without a timer. The ea
 
 The sandbox always runs as user 10001. The project belongs to the account of the person, usually with files that only this account can write. Docker on Linux applies these rights, so the sandbox can read the project but not change it. The reverse also holds: files that the sandbox creates in a shared folder belong to user 10001, and the person may be unable to change or delete them. Docker Desktop on Windows hides both effects.
 
-**Evidence.** CI run 51532245757 on Ubuntu, at `607a192`. In a project with usual rights, `echo changed > a.txt` failed in the sandbox. The host could not delete a `.git` that the sandbox had made. The tests now give the sandbox access to their files, so they no longer show this defect.
+**Reproduced on Linux before the fix.** CI run 51536154123 at `a0923ca`, Ubuntu with real Docker: 7 tests failed, all with `Permission denied` or a command that could not write. They are the 4 new tests in `workspaceSandbox.test.ts` and the 3 in `untrustedGitSandbox.test.ts`. An earlier change had opened the rights of the files of those 3 tests. It was taken back, so they show the defect again.
 
-**Not affected:** approved commands of the agent. They work on a copy in memory, and their tests passed on Linux. macOS was not tested.
+**Not affected:** approved commands of the agent. They work on a copy in memory. macOS was not tested.
 
-**Options.** This changes a security boundary, so it needs approval.
+**Fix.** The owner chose to run the sandbox as the account that started the runtime. [ADR-019](architecture.md#adr-019--the-account-of-a-terminals-sandbox-on-linux) has the rules, the refused setups and the costs. The code is in `apps/runtime/src/docker/hostAccount.ts` and `ensureWorkspaceContainer`.
 
-1. On Linux, run the workspace sandbox as the account of the person who started the runtime, and refuse root. The other limits stay. If someone escapes from the container, they would have the rights of that account instead of those of an unused one.
-2. Keep user 10001 and give it access through file access lists on the project. The boundary stays, but the runtime would change rights in the folder of the person.
+- Root, rootless Docker and user namespaces are refused, each with a message that says what to do.
+- No right and no owner in the project is changed.
+- The agent's sandbox did not change. `OperationGate` can no longer name the function that gives a terminal its sandbox.
+
+**Verified on Linux after the fix.** CI run 51537176687 at `996cf43`, Ubuntu with real Docker: all 134 test files passed, with 1,500 tests passed, 0 failed and 1 skipped. The 7 tests above pass without any change of their expectations. They create, edit, rename and delete files, compare the owner and rights before and after, run a test that writes a report, and check that `.git` stays read-only. See [the results](testing.md#bug-043-on-linux--2026-12-24).
+
+**Limits.**
+
+- Rootless Docker and user namespaces were tested with a simulated description of Docker, not with such engines.
+- The test computer was the Ubuntu runner of CI. Other distributions, SELinux and Docker Desktop on Linux were not tried.
+- Files that the old version created still belong to user 10001. The runtime does not change them. The person can correct their owner once, with their own tools.
+- A sandbox of an earlier runtime process is never used again, but it may still run. Remove the `covibe-sandbox-…` containers when you update.

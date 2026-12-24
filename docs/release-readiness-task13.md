@@ -134,3 +134,7 @@ BUG-037 is fixed locally: the website can save the status of an agent task, and 
 ## 17. Addendum — TASK-062 part 3, 2026-12-24
 
 The agent now asks before it runs a command or a test. The person who started the run approves one exact operation, and the runtime runs it once, on a read-only copy in a new sandbox. This is built and tested locally. It needs migrations 011 and 012, a new Worker, a new website and new runtimes, and no hosted test for it exists yet. TASK-062 still blocks release until staging shows it. The recommendation remains **NO-GO**. BUG-041, found by its live tests, is also fixed locally. [The combined local regression](testing.md#combined-regression--2026-12-24) passes. It changes nothing about the open blockers: staging evidence for BUG-026, TASK-061, TASK-062, BUG-039 and BUG-040, and the Zod advisory.
+
+## 18. Addendum — fixes and Linux CI, 2026-12-24
+
+BUG-029, BUG-036, BUG-038, BUG-042 and BUG-043 are fixed, and Zod is upgraded. The complete CI job passed on Linux at `996cf43` with 1,500 tests and 1 skipped, for the first time with real Docker. None of this is staging evidence. A [staging rollout and acceptance plan](staging/rollout-plan.md) waits for the owner's approval. The recommendation remains **NO-GO**.
