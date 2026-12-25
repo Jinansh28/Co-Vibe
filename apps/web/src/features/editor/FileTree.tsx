@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useEditorStore } from './useEditorStore.js';
-import { useFiles } from './useFiles.js';
+import { flattenFileTree, useFiles } from './useFiles.js';
 import { FileIcon } from './FileIcon.js';
 import { ProjectIcon } from '../projects/ProjectIcon.js';
 import './editor.css';
@@ -20,6 +20,7 @@ interface FileTreeProps {
   sharedFiles?: string[];
   participants?: Participant[];
 }
+const NO_FILES: string[] = [];
 function InlineInput({
   type,
   onSubmit,
@@ -55,7 +56,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
   workspaceId,
   workspaceName,
   readOnly = false,
-  sharedFiles = [],
+  sharedFiles = NO_FILES,
   participants = [],
 }) => {
   const { activeFilePath, openFile, closeFile, openFiles, files } = useEditorStore();
@@ -68,6 +69,13 @@ export const FileTree: React.FC<FileTreeProps> = ({
     error: runtimeError,
   } = useFiles(workspaceId);
   const fileTree = readOnly ? sharedFileTree(sharedFiles) : runtimeTree;
+  // Everyone has their own copy of the project. An editor's list comes from their own computer,
+  // so files that only other people have are listed separately.
+  const sharedByOthers = useMemo(() => {
+    if (readOnly || (runtimeLoading && !runtimeTree.length)) return [];
+    const own = new Set(flattenFileTree(runtimeTree));
+    return sharedFileTree(sharedFiles.filter((path) => !own.has(path)));
+  }, [readOnly, runtimeLoading, runtimeTree, sharedFiles]);
   const isLoading = !readOnly && runtimeLoading;
   const error = !readOnly && runtimeError;
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -160,7 +168,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
       rows[rows.indexOf(e.currentTarget) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
     }
   }
-  function renderItem(item: FileItem) {
+  function renderItem(item: FileItem, own = !readOnly) {
     const folder = item.type === 'folder',
       open = Boolean(expanded[item.id]),
       selected = activeFilePath === item.id;
@@ -203,7 +211,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
             )}
             {files?.[item.id]?.dirty && <span className="ed-dirty" title="Unsaved changes" />}
           </button>
-          {!readOnly && (
+          {own && (
             <div className="ed-tree-actions">
               {folder && (
                 <>
@@ -235,14 +243,14 @@ export const FileTree: React.FC<FileTreeProps> = ({
         </div>
         {folder && open && (
           <div className="ed-tree-children">
-            {creation?.basePath === item.id && (
+            {own && creation?.basePath === item.id && (
               <InlineInput
                 type={creation.type}
                 onSubmit={create}
                 onCancel={() => setCreation(null)}
               />
             )}
-            {item.children?.map(renderItem)}
+            {item.children?.map((child) => renderItem(child, own))}
           </div>
         )}
       </div>
@@ -316,7 +324,13 @@ export const FileTree: React.FC<FileTreeProps> = ({
             )}
           </div>
         )}
-        {fileTree.map(renderItem)}
+        {fileTree.map((item) => renderItem(item))}
+        {sharedByOthers.length > 0 && (
+          <div role="group" aria-label="Shared, not on this computer">
+            <p className="ed-tree-message">Shared, not on this computer</p>
+            {sharedByOthers.map((item) => renderItem(item, false))}
+          </div>
+        )}
       </div>
     </div>
   );

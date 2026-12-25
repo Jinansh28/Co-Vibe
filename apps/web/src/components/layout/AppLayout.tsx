@@ -219,6 +219,10 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     () => (readOnly ? shownCollaboration.sharedFiles : flattenFileTree(fileTree)),
     [fileTree, readOnly, shownCollaboration.sharedFiles]
   );
+  const openableFiles = useMemo(
+    () => [...new Set([...flattenedFiles, ...shownCollaboration.sharedFiles])],
+    [flattenedFiles, shownCollaboration.sharedFiles]
+  );
 
   useEffect(() => {
     setLiveBranchName(branchName ?? null);
@@ -871,7 +875,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
           onRetryCollaboration={retryCollaboration}
           accessState={access.state}
           readOnly={readOnly}
-          sharedFiles={readOnly ? flattenedFiles : undefined}
+          sharedFiles={shownCollaboration.sharedFiles}
           gitSummary={gitSummary}
           branch={liveBranchName}
           workspaceId={workspaceId}
@@ -1028,7 +1032,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
       <QuickOpenModal
         isOpen={isQuickOpen}
         onClose={() => setIsQuickOpen(false)}
-        files={flattenedFiles}
+        files={openableFiles}
         sharedOnly={readOnly}
         workspaceId={workspaceId}
       />

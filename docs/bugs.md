@@ -354,6 +354,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-047** | A hosted test expects the former answer to a repeated approval                                                                              | S3       | Tests / Staging                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the hosted tests. The product is not affected. Blocks gate 6 |
 | **BUG-048** | An unfinished AI answer is reported as a completed task                                                                                     | S2       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found by reading the failure handling, with Gemini's documentation    |
 | **BUG-049** | Two people can end up in different workspaces of one project                                                                                | S1       | API Worker / Dashboard                     | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found while following an open remark in BUG-023                       |
+| **BUG-050** | An editor does not see files that only other people have                                                                                    | S2       | Web / Explorer                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found while preparing gate 7 with two people                          |
 
 **Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix. Since 2026-12-25, staging runs `87a49a1` ([report](staging/gate-6g-report.md)), and no hosted test ran with it. In [gate 6](staging/gate-6-report.md), 5 of 9 hosted tests passed. Among them are the hosted tests for BUG-029 and BUG-030, and two of the checks for BUG-026. **No status in this table changed**, because gate 6 did not pass: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
 
@@ -1667,3 +1668,26 @@ The three room tests fail with the former service, because two workspaces are sa
 - If a project already had two workspaces with work in them, everybody opens the older one. No page lets people choose the other.
 
 **Acceptance.** On staging, two people open a new project at the same moment, one workspace is saved, and both see each other. `hosted-first-workspace.spec.ts` checks this with two browsers on one computer. With two real people it is row 17 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).
+
+---
+
+## BUG-050 — An editor does not see files that only other people have
+
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25. Staging does not have the fix.
+
+**Severity:** S2. Nothing is lost, but the second person sees "Could not load files" or only their own files, so two people cannot start working together.
+
+**Component:** `apps/web/src/features/editor/FileTree.tsx`, `apps/web/src/components/layout/AppLayout.tsx`.
+
+**Problem.** Everybody has their own copy of the project on their own computer. The Explorer and the file search of an owner or editor listed only that copy. The room already had the names of the shared files, but the website showed them only to viewers. The hosted tests did not find it: they open the file for both people through each person's own runtime.
+
+**Fix.** Below their own files, owners and editors see "Shared, not on this computer". The file search lists these files too. They open from the room, also without a runtime. The buttons to create and delete are not offered there, because the file does not exist on this computer. Saving writes it to the person's own copy, as before. Nothing changed in the Worker, the room, the runtime or the permissions.
+
+**Regression.** `FileTree.test.tsx` (the list, without a runtime, and unchanged for viewers), `AppLayout.room.test.tsx` (the page passes the list on, also to the search), and `reload.test.ts` (the shared text opens and can be edited without a runtime). The first two fail without the fix. The third passed before too: only the way to open the file was missing.
+
+**Limits.**
+
+- A file appears after somebody has opened it in the editor. The complete project is not copied to other computers. Git is the way to share it.
+- The room keeps the text of a file that was deleted on a computer, so its name can still appear in this list.
+
+**Acceptance.** On staging, B, without the file and without a runtime, opens a file that A has open. Both see each other's edits. Row 18 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).

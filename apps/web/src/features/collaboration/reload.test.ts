@@ -80,3 +80,36 @@ it('shows shared edits after a reload, not the older file on disk (BUG-005, BUG-
   view.unmount();
   model.dispose();
 });
+
+it('opens and edits a shared file that is not on this computer, without a runtime (BUG-050)', async () => {
+  const path = 'src/theirs.ts';
+  const model = monaco.editor.createModel('', 'typescript', monaco.Uri.parse(path));
+  const nothing = () => ({ dispose() {} });
+  const editor = {
+    getModel: () => model,
+    getSelection: () => null,
+    onDidChangeCursorSelection: nothing,
+    createDecorationsCollection: () => ({ set() {}, clear() {} }),
+  } as unknown as monaco.editor.IStandaloneCodeEditor;
+  vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+  useEditorStore.setState({ files: {}, openFiles: [path], activeFilePath: path });
+  const user = { name: 'Dev', color: 'blue' };
+  const snapshots = vi.fn();
+  const first = rooms.length;
+  const view = renderHook(() =>
+    useCollaboration('workspace', path, editor, user, snapshots, model)
+  );
+  const { doc, sync } = rooms[first];
+  const shared = doc.getText(path);
+  shared.insert(0, 'their text');
+  act(sync);
+  await waitFor(() => expect(model.getValue()).toBe('their text'));
+  act(() => model.setValue('my edit'));
+  expect(shared.toString()).toBe('my edit');
+  // This connection never reports its status, so the list comes with the next edit.
+  expect(snapshots.mock.lastCall![0].sharedFiles).toEqual([path]);
+  // It was never saved on this computer, and the editor says so.
+  expect(useEditorStore.getState().files[path]).toMatchObject({ state: 'ready', dirty: true });
+  view.unmount();
+  model.dispose();
+});
