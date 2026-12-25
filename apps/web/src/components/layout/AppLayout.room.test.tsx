@@ -94,6 +94,10 @@ describe('workspace room in the IDE shell', () => {
     );
     await waitFor(() => expect(editor.props).toMatchObject(expected));
     expect(reads).toBe(before + 1);
+    // Only a person without access is told so. A viewer keeps the project.
+    expect(screen.queryAllByText(/do not have access to this project any more/)).toHaveLength(
+      next ? 0 : 1
+    );
   });
 
   it('lists the files of other people for an editor, also in the file search (BUG-050)', async () => {

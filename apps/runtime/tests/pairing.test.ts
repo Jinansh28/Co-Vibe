@@ -623,7 +623,10 @@ describe('Pairing Server HTTP Endpoints', () => {
           body: JSON.stringify({ prompt: 'fixture confidential marker' }),
         });
         expect(response.status).toBe(200);
-        await response.text();
+        // The person sees no question, so the progress has to say why nothing ran.
+        expect(await response.text()).toContain(
+          isGit ? 'the workspace has a protected file' : 'need a Git repository'
+        );
         const first = generate.mock.calls[0][0];
         expect(first.messages[0].content).not.toContain('fixture confidential marker');
         const returned = generate.mock.calls[1][0].messages

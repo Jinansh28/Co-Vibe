@@ -355,6 +355,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-048** | An unfinished AI answer is reported as a completed task                                                                                     | S2       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found by reading the failure handling, with Gemini's documentation    |
 | **BUG-049** | Two people can end up in different workspaces of one project                                                                                | S1       | API Worker / Dashboard                     | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found while following an open remark in BUG-023                       |
 | **BUG-050** | An editor does not see files that only other people have                                                                                    | S2       | Web / Explorer                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found while preparing gate 7 with two people                          |
+| **BUG-051** | The site does not say why files, access or agent commands are missing                                                                       | S2       | Web / Explorer, Runtime / Agent            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found while preparing gate 7 with two people                          |
 
 **Staging, 2026-12-25.** Staging runs `d6a74e7`, and all 11 hosted tests [passed](staging/gate-6j-report.md). BUG-030, 045, 046 and 047 are verified there, because these tests were their acceptance. BUG-026 stays open until its speed is measured, and every other "staging pending" waits for gate 7. The next paragraph is the state before.
 
@@ -1693,3 +1694,25 @@ The three room tests fail with the former service, because two workspaces are sa
 - The room keeps the text of a file that was deleted on a computer, so its name can still appear in this list.
 
 **Acceptance.** On staging, B, without the file and without a runtime, opens a file that A has open. Both see each other's edits. Row 18 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).
+
+---
+
+## BUG-051 — The site does not say why files, access or agent commands are missing
+
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-26. Staging does not have the fix.
+
+**Severity:** S2. Nothing is lost and nothing is allowed that should not be. But a person cannot continue without help: it stopped the owner at the start of gate 7.
+
+**Component:** `apps/web/src/features/editor/useFiles.ts`, `FileTree.tsx`, `apps/web/src/components/layout/AppLayout.tsx`, `apps/runtime/src/server/pairingServer.ts`.
+
+**Problem.** Seen on staging with `b2d1eaf`:
+
+1. The Explorer said only "Could not load files". It said the same without a connected runtime and when the browser refused the connection from the site to the computer.
+2. A person who was removed from a project saw "Connection failed" and "No files currently shared".
+3. Commands of the agent need a Git repository with a commit. A new project has none. The runtime refused the commands, but only the AI model was told. The person saw no question and no reason, and the run ended at its step limit.
+
+**Fix.** The Explorer names the reason and the next step. A notice says that the access has ended. The run shows why a command was refused. The rules did not change: the server still decides about access, and commands still need a separate Git copy and an approval.
+
+**Regression.** `useFiles.test.ts` (both reasons), `AppLayout.room.test.tsx` (the notice after a removal, and none for a viewer), and `pairing.test.ts` (the reason in the progress, with and without Git).
+
+**Limits.** A browser reports a stopped runtime and a refused connection in the same way, so one message covers both. Co-Vibe does not create the Git repository itself.

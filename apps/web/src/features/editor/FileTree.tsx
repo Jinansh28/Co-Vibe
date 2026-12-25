@@ -300,7 +300,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
         )}
         {error && (
           <p className="ed-tree-message" role="alert">
-            Could not load files. <button onClick={() => fetchTree()}>Retry</button>
+            Could not load files. {error} <button onClick={() => fetchTree()}>Retry</button>
           </p>
         )}
         {creation?.basePath === '' && (

@@ -288,6 +288,16 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     );
     return () => dismissNotice?.(id);
   }, [saveFailed, notify, dismissNotice]);
+  const noAccess = Boolean(projectId && session) && access.state === 'denied';
+  useEffect(() => {
+    if (!noAccess || !notify) return;
+    const id = notify(
+      'You do not have access to this project any more. Ask its owner, or go back to your projects.',
+      'error',
+      0
+    );
+    return () => dismissNotice?.(id);
+  }, [noAccess, notify, dismissNotice]);
   const [activeDiff, setActiveDiff] = useState<DiffData | null>(null);
   const [reviewContext, setReviewContext] = useState<ReviewContext>();
   const reviewSelections = useRef(new Map<string, ReviewSelection>());

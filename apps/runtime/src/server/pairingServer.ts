@@ -1117,12 +1117,23 @@ export function createPairingRequestHandler(
         });
         /** The only path from the agent to running code. */
         const runApproved = async (request: OperationRequest) => {
-          if (!worktreePath)
+          // The person sees no question for these, so they have to be told why nothing ran.
+          const explain = (message: string) =>
+            writeProgress({ taskId, runId, state: 'EXECUTING', stepName: 'Approval', message });
+          if (!worktreePath) {
+            explain(
+              'A command was not run. Commands of the agent need a Git repository with at least one commit in the workspace folder.'
+            );
             throw new Error('AGENT_ISOLATION_REQUIRED: commands require an isolated Git worktree');
-          if (containsProtectedContent)
+          }
+          if (containsProtectedContent) {
+            explain(
+              'A command was not run, because the workspace has a protected file or something that looks like a secret.'
+            );
             throw new Error(
               'AGENT_PROTECTED_CONTEXT: commands require a workspace snapshot without protected files or recognized secrets'
             );
+          }
           try {
             return await gate.run(request);
           } catch (error) {

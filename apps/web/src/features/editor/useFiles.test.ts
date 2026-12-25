@@ -36,6 +36,24 @@ describe('useFiles Hook', () => {
     expect(result.current.fileTree).toEqual(mockFiles);
   });
 
+  it.each([
+    ['is not connected', async () => Response.json({ ok: false }, { status: 401 }), 'Connect your'],
+    [
+      'cannot be reached',
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+      'did not answer',
+    ],
+  ])('says what to do when the runtime %s', async (_, answer, expected) => {
+    global.fetch = vi.fn(answer);
+    const { result } = renderHook(() => useFiles('ws-test'));
+    await act(async () => {
+      await result.current.fetchTree();
+    });
+    expect(useFileTreeStore.getState().errorByWorkspace['ws-test']).toContain(expected);
+  });
+
   it('optimistically removes deleted file and syncs with runtime', async () => {
     const mockFiles = [
       { id: 'README.md', name: 'README.md', type: 'file' as const },
