@@ -1634,7 +1634,7 @@ It failed closed: nobody got access through it.
 **Problem.** The website opens the first workspace of the list, and creates one if the list is empty. Both steps had a gap:
 
 1. If two people open a new project at the same moment, both see an empty list. Each creates a workspace and works alone in it.
-2. The Worker asked the database for the list without an order. PostgreSQL then promises none, and an updated row usually moves behind the others. So in a project with two workspaces, switching a branch could change which one opens next time.
+2. The Worker asked the database for the list without an order. PostgreSQL then promises none, and an updated row usually moves behind the others. The dashboard's own list was already sorted by age. But a person who had just joined, or whose dashboard knew no workspace yet, could get another workspace than the rest.
 
 **Fix.** The Worker lists the oldest workspace first, with the ID as the second criterion. After creating a workspace, the website reads the list again and opens the first one. If that list cannot be read, it opens nothing and offers a retry, because it cannot know whether it is alone.
 
