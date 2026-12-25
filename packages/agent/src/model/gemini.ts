@@ -178,6 +178,14 @@ export class GeminiProvider implements AIProvider {
 
     const data = await response.json();
     const candidate = data.candidates?.[0];
+    const stopped = candidate?.finishReason ?? data.promptFeedback?.blockReason;
+    // Gemini answers with HTTP 200 also when it refuses or breaks off. No tool of such an answer runs.
+    if (!candidate || (stopped && !['STOP', 'MAX_TOKENS'].includes(stopped)))
+      throw new Error(
+        candidate
+          ? `Gemini stopped before it finished its answer (${stopped})`
+          : `Gemini gave no answer${stopped ? `, because it blocked the request (${stopped})` : ''}`
+      );
     const parts = candidate?.content?.parts || [];
 
     let textContent = '';
@@ -210,11 +218,7 @@ export class GeminiProvider implements AIProvider {
     }
 
     const finishReason =
-      toolCalls.length > 0
-        ? 'tool_calls'
-        : candidate?.finishReason
-          ? String(candidate.finishReason).toLowerCase()
-          : 'stop';
+      toolCalls.length > 0 ? 'tool_calls' : stopped === 'MAX_TOKENS' ? 'length' : 'stop';
 
     return {
       message: {

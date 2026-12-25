@@ -1,4 +1,5 @@
-import { AIProvider, AIMessage } from './model/interface.js';
+import { finalAnswer, MAX_STEPS } from './answer.js';
+import { AIProvider, AIMessage, GenerateResponse } from './model/interface.js';
 import { ToolRegistry } from './tools/registry.js';
 import { AgentStateMachine } from './state-machine.js';
 import { ContextRetriever } from '@co-vibe/context';
@@ -112,13 +113,13 @@ export class AgentOrchestrator {
       this.sendProgress('EXECUTING', 'Model Query', 'Querying LLM with context and tools', 30);
 
       let loopCount = 0;
-      const MAX_LOOPS = 5;
+      let response: GenerateResponse | undefined;
 
-      while (loopCount < MAX_LOOPS) {
+      while (loopCount < MAX_STEPS) {
         loopCount++;
         this.signal?.throwIfAborted();
 
-        const response = await this.provider.generate({
+        response = await this.provider.generate({
           model: 'default',
           messages,
           tools,
@@ -175,6 +176,7 @@ export class AgentOrchestrator {
         }
       }
 
+      const answer = finalAnswer(messages, response);
       await this.stateMachine.transition('validating');
 
       if (this.validateTask) {
@@ -185,7 +187,7 @@ export class AgentOrchestrator {
         if (testResult.notRun) {
           this.sendProgress('EXECUTING', 'Tests not run', `Not tested: ${testResult.notRun}`, 95);
           await this.stateMachine.transition('awaiting_review');
-          return withoutTests(messages.at(-1)?.content, testResult.notRun);
+          return withoutTests(answer.text, testResult.notRun);
         }
         if (!testResult.passed) {
           return await runRepairLoop(
@@ -205,12 +207,16 @@ export class AgentOrchestrator {
         }
       }
 
-      this.sendProgress('SUCCESS', 'Task Completed', 'Task executed successfully', 100);
+      this.sendProgress(
+        'SUCCESS',
+        'Task Completed',
+        answer.incomplete ?? 'Task executed successfully',
+        100
+      );
 
       await this.stateMachine.transition('awaiting_review');
 
-      const lastMessage = messages[messages.length - 1];
-      return redactSecrets(lastMessage.content) || 'Task completed with tool execution.';
+      return redactSecrets(answer.text) || 'Task completed with tool execution.';
     } catch (error) {
       // The caller reports a cancellation, once it knows that everything has stopped.
       if (this.signal?.aborted) {
