@@ -3,8 +3,11 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [react()],
+  // `y-monaco` imports a path that Monaco no longer has. `vite.config.ts` has the same alias.
+  resolve: { alias: { 'monaco-editor/esm/vs/editor/editor.api.js': 'monaco-editor' } },
   test: {
     name: 'web',
+    server: { deps: { inline: ['y-monaco'] } },
     globals: true,
     environment: 'jsdom',
     testTimeout: 20000,
