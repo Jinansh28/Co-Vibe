@@ -1414,5 +1414,23 @@ For BUG-048 and BUG-049. Run on Windows, one after the other. **Nothing hosted r
 | `scripts/staging`, `verify-staging`, and the 2 local checks | 99 passed | Unit and local Worker                                              |
 
 - **Two failed attempts:** when the helper first ran both checks with `87a49a1`, the page did not load within 30 and 45 seconds, before the check for BUG-049 began. The website came uncompiled from a dev server on a hot computer. Opened alone, it loaded in 7 seconds, and the third attempt passed without a change to the check. The cause was not proven. The published site is compiled and was not used here.
-- `pnpm staging:test` now has 11 tests in 7 files. The candidate `87a49a1` still has 9, see the [gate 6 plan](staging/gate-6-plan.md#steps-6g-and-6h-with-87a49a1).
+- `pnpm staging:test` now has 11 tests in 7 files, and so has the next candidate, see the [gate 6 plan](staging/gate-6-plan.md#steps-6i-and-6j-with-d6a74e7). `87a49a1` has 9.
 - **Not run locally:** the complete suites and a production build, because of the temperature. Linux CI runs the complete suites.
+
+## BUG-049, complete fix — 2026-12-25
+
+For `d6a74e7`. Run on Windows, one after the other, except the last row. **Nothing hosted ran, and no AI request was made.** Do not add the rows up.
+
+| Check                                                                        | Result                                          | Realism                                                                                           |
+| ---------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `pnpm db:rehearse`, with 8 visits at the same moment                         | Passed, one workspace is saved                  | **Real PostgreSQL 17** in a throwaway container                                                   |
+| `firstWorkspace` with the former service                                     | 3 failed, two workspaces are saved              | Expected. Shows that the tests find BUG-049                                                       |
+| `firstWorkspace` with the fix                                                | 3 passed                                        | Real local Worker and room, simulated database                                                    |
+| `workspaceOrder` with the former service                                     | 12 of 16 failed                                 | Expected. Simulated database                                                                      |
+| `apps/api`, the project page, and the tests of BUG-030 and BUG-049, 33 files | 481 passed, 0 failed                            | Unit, local Worker, simulated database                                                            |
+| `hosted-first-workspace` with the new website and the new Worker             | 1 passed                                        | Two real browser contexts, website from a dev server                                              |
+| Publication of `d6a74e7`, rehearsed                                          | 19 of 19 as expected                            | Simulated Cloudflare, stand-in for the site                                                       |
+| Linux CI, complete                                                           | 1,606 passed, 0 failed, 1 skipped, in 143 files | Real Docker and PostgreSQL ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/51743973612)) |
+
+- The first run of the three room tests with the former service failed because of an invalid name in the tests, not because of the bug. The names were corrected, and only the second run counts.
+- **Not run:** the published website of `87a49a1` with the new Worker, and on this computer the complete suites and a production build. It was too hot.

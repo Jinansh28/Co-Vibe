@@ -355,7 +355,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-048** | An unfinished AI answer is reported as a completed task                                                                                     | S2       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found by reading the failure handling, with Gemini's documentation    |
 | **BUG-049** | Two people can end up in different workspaces of one project                                                                                | S1       | API Worker / Dashboard                     | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found while following an open remark in BUG-023                       |
 
-**Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix. In [gate 6](staging/gate-6-report.md), 5 of 9 hosted tests passed. Among them are the hosted tests for BUG-029 and BUG-030, and two of the checks for BUG-026. **No status in this table changed**, because gate 6 did not pass: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
+**Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix. Since 2026-12-25, staging runs `87a49a1` ([report](staging/gate-6g-report.md)), and no hosted test ran with it. In [gate 6](staging/gate-6-report.md), 5 of 9 hosted tests passed. Among them are the hosted tests for BUG-029 and BUG-030, and two of the checks for BUG-026. **No status in this table changed**, because gate 6 did not pass: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
 
 ---
 
@@ -1627,40 +1627,43 @@ It failed closed: nobody got access through it.
 
 ## BUG-049 — Two people can end up in different workspaces of one project
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25. Staging runs only the first of the two fixes, with a small gap.
 
 **Severity:** S1. Nothing is deleted, but people do not see each other, and work seems to be gone.
 
-**Component:** `apps/api/src/services/projectService.ts`, `apps/web/src/features/projects/ProjectsPage.tsx`.
+**Component:** `apps/api/src/services/firstWorkspace.ts`, `apps/api/src/services/projectService.ts`, `apps/web/src/features/projects/ProjectsPage.tsx`.
 
-**Problem.** The website opens the first workspace of the list, and creates one if the list is empty. Both steps had a gap:
+**Problem.** The website opens the first workspace of the list, and creates one if the list is empty. If two people opened a new project at the same moment, each created a workspace and worked alone in it. The Worker also listed workspaces without an order, so two people could open different ones later.
 
-1. If two people open a new project at the same moment, both see an empty list. Each creates a workspace and works alone in it.
-2. The Worker asked the database for the list without an order. PostgreSQL then promises none, and an updated row usually moves behind the others. The dashboard's own list was already sorted by age. But a person who had just joined, or whose dashboard knew no workspace yet, could get another workspace than the rest.
+**First fix, `0f7677b`.** The Worker lists the oldest workspace first, and the website reads the list again after creating one. This left a gap:
 
-**Fix.** The Worker lists the oldest workspace first, with the ID as the second criterion. After creating a workspace, the website reads the list again and opens the first one. If that list cannot be read, it opens nothing and offers a retry, because it cannot know whether it is alone.
+- Two first visits still saved two workspaces.
+- If one save was slower than the other person's save and second read together, they worked apart. What was written in the younger workspace could not be reached afterwards.
+- The dashboard sorted times as text. With the same millisecond or a whole second, it could name another workspace than the project's list.
 
-**Regression.** `tests/acceptance/local/workspaceOrder.test.ts` and two cases in `ProjectsPage.test.tsx`. All 3 failed before the fix.
+**Complete fix, [`d6a74e7`](https://github.com/Jinansh28/Co-Vibe/commit/d6a74e74f6f206aa6eb2b02fbf5de314edbbdfb1), without a migration.** [ADR-020](architecture.md) has the reasons.
+
+1. The first workspace of a project has an ID that is calculated from the project's ID. `workspaces.id` is the primary key, so the database itself accepts only one. Another ID is used only after a saved workspace was seen.
+2. The website asks for a workspace only if there is none (`onlyIfNone`). A request that arrives late gets the saved workspace, with 200 instead of 201.
+3. All three lists use one order: the first workspace, then by time, then by ID.
+
+**Existing data.** Nothing is changed, moved or deleted. A project that has a workspace gets no other one, and opens the oldest as before.
+
+**Regression.**
+
+| Test                                            | Shows                                                                                                                                                              |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm db:rehearse`, on real PostgreSQL          | A second visit waits for the first and is then refused. If the first was not saved, the second creates the workspace. Of 8 visits at the same moment, one is saved |
+| `tests/acceptance/local/firstWorkspace.test.ts` | Real local Worker and room, simulated database: at the same moment, with a slow save, and with a late request, both people share one document                      |
+| `tests/acceptance/local/workspaceOrder.test.ts` | 12 visits at once, older projects, equal and whole-second times, viewers, failures and a lost answer                                                               |
+| `hosted-first-workspace.spec.ts`, test 10 of 11 | Two browsers open one workspace. Rehearsed on this computer, not run on staging                                                                                    |
+
+The three room tests fail with the former service, because two workspaces are saved.
 
 **Limits.**
 
-- The order was tested with a simulated database, not with PostgreSQL.
-- The second, empty workspace stays. Nothing deletes it.
-- **A gap is left**, see below.
-- If a project already has two workspaces with work in them, everybody now opens the older one. No page lets people choose the other.
+- While a new Worker version is being published, the former version can still answer some requests. Two first visits in these seconds can still save two workspaces. The new version then opens the same one for everybody.
+- A page that was loaded before the update does not send `onlyIfNone`. It can add an empty second workspace, but opens the first one.
+- If a project already had two workspaces with work in them, everybody opens the older one. No page lets people choose the other.
 
-**The gap that is left, examined on 2026-12-25.** A temporary test with the local Worker and a simulated database showed three cases:
-
-1. **A slow save.** The Worker stamps the time of a workspace before it saves it. If the older one is saved only after the other person has read the list again, both open different workspaces. It needs two first visits at the same moment, and one save that is slower than the other person's save and second read together.
-2. **The same millisecond.** `listWorkspaces` then sorts by ID, but `listUserProjects`, which fills the dashboard, does not. The two can name different workspaces.
-3. **A whole second.** The dashboard compares times as text. `…00+00:00` then counts as later than `…00.5+00:00`, so it can name the younger workspace.
-
-| Question                    | Answer                                                                                                                                                                                   |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Duplicate workspaces?       | **Yes**, also without the gap. Two first visits at the same moment always leave two rows. The second one is normally empty                                                               |
-| Inconsistent collaboration? | **Yes**, in the gap. The two people do not see each other until the person in the younger workspace opens the project again                                                              |
-| Lost edits?                 | Nothing is deleted. But what was written in the younger workspace **cannot be reached** in the website afterwards, because everybody then opens the older one. For the person it is lost |
-
-**Proposal, not approved and not built.** It needs no migration. The first workspace of a project gets an ID that is calculated from the project's ID. `workspaces.id` is already the primary key, so the database accepts only one of two simultaneous inserts, and the second person gets the existing workspace. In addition, all three lists use one order: time as a number, then ID. Projects that already have a workspace keep it.
-
-**Acceptance.** On staging, two people open a new project at the same moment, and both see each other. `hosted-first-workspace.spec.ts` checks this with two browsers on one computer, prepared and not run. It cannot force the gap above. With two real people it is row 17 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).
+**Acceptance.** On staging, two people open a new project at the same moment, one workspace is saved, and both see each other. `hosted-first-workspace.spec.ts` checks this with two browsers on one computer. With two real people it is row 17 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).

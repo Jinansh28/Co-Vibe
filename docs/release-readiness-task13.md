@@ -161,7 +161,7 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 
 - BUG-048 was found and fixed locally: an unfinished answer of the AI was reported as a completed task.
 - The load test for BUG-026 is built and tested locally. The bug stays open until gates 6 to 8 pass.
-- BUG-049 was found and fixed locally: two people who open a new project at the same moment could work in separate workspaces.
+- BUG-049 was found and fixed locally: two people who open a new project at the same moment could work in separate workspaces. The first fix left a small gap. The complete one is `d6a74e7`: the database accepts only one first workspace per project, without a migration. Staging runs the first fix since [step 6g](staging/gate-6g-report.md), and no hosted test ran there since.
 - Five older bugs got the regression tests that they lacked. Every bug now has its [criterion and tests](bug-traceability.md).
 - Gates 7 to 10 have a [plan](staging/gate-7-to-10-plan.md). Gate 7 needs a second person and a Linux computer.
 - The dependency audit of the product shows 0 critical, 0 high, 7 moderate and 2 low findings. The moderate finding about skipped sign-in checks in Hono does not apply to the present routes: every protected route answered 401 for each unusual spelling. Updating Hono within version 4 is still recommended.

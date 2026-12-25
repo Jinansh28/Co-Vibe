@@ -1,6 +1,6 @@
 # Gate 6 plan: hosted tests
 
-**Status:** 2026-12-24. Step 6a was approved and is done: the defect of the tests, [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime), is corrected in `84cfa9f`. Step 6b was approved, run and passed, see the [report](gate-6b-report.md): staging runs that commit. **Step 6c, the hosted tests, was approved and run, and did not pass:** 5 of 9 passed, see the [report](gate-6-report.md). Four failed while pairing, most likely because of [BUG-046](../bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair). It is fixed in `000f2e7`. **Step 6d was approved, run and passed**, see the [report](gate-6d-report.md): staging runs that commit. **Step 6e, all 9 tests again, was approved and run, and did not pass:** 6 passed, 1 failed because of an outdated line in the test ([BUG-047](../bugs.md#bug-047--a-hosted-test-expects-the-former-answer-to-a-repeated-approval)), and 2 did not run, see the [report](gate-6e-report.md). Every pairing succeeded. Step 6f was approved: the test is corrected, and its review steps now also run locally. **2026-12-25:** the owner chose `87a49a1` for step 6g instead of `279a12b`. It is prepared, see [below](#steps-6g-and-6h-with-87a49a1). Publishing it and step 6h are not approved.
+**Status:** 2026-12-24. Step 6a was approved and is done: the defect of the tests, [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime), is corrected in `84cfa9f`. Step 6b was approved, run and passed, see the [report](gate-6b-report.md): staging runs that commit. **Step 6c, the hosted tests, was approved and run, and did not pass:** 5 of 9 passed, see the [report](gate-6-report.md). Four failed while pairing, most likely because of [BUG-046](../bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair). It is fixed in `000f2e7`. **Step 6d was approved, run and passed**, see the [report](gate-6d-report.md): staging runs that commit. **Step 6e, all 9 tests again, was approved and run, and did not pass:** 6 passed, 1 failed because of an outdated line in the test ([BUG-047](../bugs.md#bug-047--a-hosted-test-expects-the-former-answer-to-a-repeated-approval)), and 2 did not run, see the [report](gate-6e-report.md). Every pairing succeeded. Step 6f was approved: the test is corrected, and its review steps now also run locally. **2026-12-25:** the owner chose `87a49a1` for step 6g instead of `279a12b`, and it was run and passed, see the [report](gate-6g-report.md). The owner then decided that no hosted test runs before BUG-049 is fixed completely and that version is on staging. So step 6h was never run, and steps 6i and 6j replace it, see [below](#steps-6i-and-6j-with-d6a74e7). Neither is approved.
 
 ## Order
 
@@ -12,20 +12,25 @@
 | 6d   | Publish the Worker and the site from the commit with the fix for BUG-046                        | **Yes**                                    | Done        |
 | 6e   | Repeat 6c completely, with the runtime of the new commit                                        | **Yes**, test data                         | Run, failed |
 | 6f   | Correct the test and the stop rule of the helper, run the checks, push, and wait for Linux CI   | Only the branch and the draft pull request | Done        |
-| 6g   | Publish the Worker and the site from `87a49a1`, with BUG-048 and BUG-049                        | **Yes**                                    | **Needed**  |
-| 6h   | Repeat all 9 tests, then two more checks for BUG-048 and BUG-049                                | **Yes**, test data                         | **Needed**  |
+| 6g   | Publish the Worker and the site from `87a49a1`, with BUG-048 and the first fix for BUG-049      | **Yes**                                    | Done        |
+| 6h   | Hosted tests with `87a49a1`                                                                     | –                                          | Replaced    |
+| 6i   | Publish the Worker and the site from `d6a74e7`, with the complete fix for BUG-049               | **Yes**                                    | **Needed**  |
+| 6j   | All 11 hosted tests                                                                             | **Yes**, test data                         | **Needed**  |
 
-## Steps 6g and 6h with `87a49a1`
+## Steps 6i and 6j with `d6a74e7`
 
-**Reviewed against `000f2e7`, which staging runs.** Product changes: the order of the workspace list (Worker), opening a project (site), and the handling of unfinished AI answers (runtime). Nothing changed in the migrations, the Worker's configuration, the Durable Objects, the protocol, the dependencies, the headers or the workflows. So the database stays as it is, and going back to `000f2e7` stays possible.
+**Reviewed against `87a49a1`, which staging runs.** Product changes: how the Worker creates and lists workspaces, one optional field of that request, and the website that sends it. Nothing changed in the migrations, the Worker's configuration, the Durable Objects, the runtime, the dependencies, the headers or the workflows. So the database stays as it is, and going back to `87a49a1` stays possible.
 
-- Linux CI passed for exactly this commit: [run](https://github.com/Jinansh28/Co-Vibe/actions/runs/51704856294).
-- The clean folder has the locked dependencies and the compiled packages. The site is not built yet, because of the temperature. The owner's command builds it with cooling pauses, and changes nothing on staging before the names are typed.
-- A rehearsal of that command with a simulated Cloudflare gave all 19 expected results, 4 of them for going back.
+- Linux CI passed for exactly this commit: [run](https://github.com/Jinansh28/Co-Vibe/actions/runs/51743973612).
+- A clean folder has exactly this commit. **Its dependencies, packages and site are not built yet:** on 2026-12-25 the computer stopped the installation at 92 °C, and had 96 °C at 15 % load afterwards. The owner's command does all of it with cooling pauses, repeats the rehearsal, and changes nothing on staging before the names are typed. If the computer stays too hot, it stops and says so.
+- A rehearsal of the publication with a simulated Cloudflare gave all 19 expected results, 4 of them for going back to `87a49a1`. It used the same commit in another folder, and a stand-in for the site.
+- **Not tested:** the website of `87a49a1` together with the new Worker, see below. The temperature did not allow it. What is written there follows from the code and from the tests of requests without the new field.
 
-**Two more checks.** `staging:test` runs only the tests of the deployed commit, and `87a49a1` has 9. The checks for BUG-048 and BUG-049 are newer. For this commit, the owner's helper runs copies of them after the 9 tests, against the code of `87a49a1`. From the next candidate on, they are tests 10 and 11. They make no AI request.
+**In between, two versions meet.** The Worker is published first, so the website of `87a49a1` talks to the new Worker for a few minutes. That website does not send the new field, so two first visits at the same moment can add an empty second workspace. Both people still open the first one. Going back puts the site back first, so the same pair meets again. An older Worker would ignore the new field.
 
-**What they do not show.** Gemini's answers are scripted, and the two people are two browsers on one computer. The [gap of BUG-049](../bugs.md#bug-049--two-people-can-end-up-in-different-workspaces-of-one-project) cannot be forced there. Gate 7 stays necessary for both.
+**11 tests instead of 9.** The checks for [BUG-048](../bugs.md#bug-048--an-unfinished-ai-answer-is-reported-as-a-completed-task) and [BUG-049](../bugs.md#bug-049--two-people-can-end-up-in-different-workspaces-of-one-project) belong to this commit, so `staging:test` runs them itself. They make no AI request.
+
+**What they do not show.** Gemini's answers are scripted, and the two people are two browsers on one computer. Gate 7 stays necessary for both.
 
 ## Why 6b was needed
 
@@ -53,7 +58,7 @@ So the exact check stayed, and the same product was published once more under th
 
 ## Passes when
 
-9 of 9 tests pass, none is skipped or repeated, both checks for BUG-048 and BUG-049 pass, and the leftover check names nothing except the account of gate 5.
+11 of 11 tests pass, none is skipped or repeated, and the leftover check names nothing except the account of gate 5.
 
 ## Risks
 

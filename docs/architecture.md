@@ -3132,6 +3132,28 @@ After the start, the sandbox must run as that account and see the same owner of 
 - **`chmod` or `chown` of the project.** The same, and other accounts could get access.
 - **Rootless Docker with user 0 in the sandbox.** Possible later. It needs its own rules, because root in the sandbox would then be the person.
 
+## ADR-020 — One first workspace per project
+
+**Status:** Approved by the owner and implemented on 2026-12-25 for BUG-049.
+
+**Problem.** A project gets its first workspace when somebody opens it. Two people who did this at the same moment each created one, and could work apart.
+
+**Decision.** The first workspace has a fixed ID: a UUID version 5 with the project's ID as its namespace. The primary key of `workspaces` then refuses a second one, whichever Worker and whichever website sends it.
+
+- **The rule that makes this safe:** a random ID is used only after a saved workspace of the project was seen. So the first workspace that is saved always has the fixed ID, except in projects that had a workspace before.
+- **`onlyIfNone`** in `POST /api/v1/projects/:id/workspaces` marks a first visit. If a workspace exists, the answer is that one with 200, and nothing is added. Without it, the request adds a workspace and gets 201. An older Worker ignores the field.
+- **One order** for every list: the fixed ID first, then the time, then the ID. The clocks of two Workers can differ, so time alone is not enough.
+
+**The ID is not a secret.** Whoever knows a project's ID can calculate it. Every request still checks membership and role.
+
+**If workspaces can be deleted one day,** the feature must also clear the room of the deleted workspace. The next first workspace of the project gets the same ID, and would otherwise show the old document.
+
+**Alternatives**
+
+- **A unique index on the project.** It would forbid a second workspace, which the API allows, and fail for projects that have two.
+- **A marker column with a partial unique index.** It works, but needs a migration on data that is in use.
+- **Creating the workspace together with the project.** Projects without a workspace exist, so the race would stay for them.
+
 ---
 
 # 54. Technical Risk Matrix
