@@ -647,7 +647,10 @@ export class SupabaseProjectService implements IProjectService {
     const { data: wsRows, error: wsErr } = await this.client
       .from('workspaces')
       .select('*')
-      .eq('project_id', projectId);
+      .eq('project_id', projectId)
+      // The website opens the first one, so everybody must get the same order every time.
+      .order('created_at')
+      .order('id');
 
     if (this.tableMissing(wsErr)) {
       return this.fallback.listWorkspaces(projectId, authUserId);

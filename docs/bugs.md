@@ -353,6 +353,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-046** | A computer with a slightly slow clock cannot pair                                                                                           | S2       | Runtime / Pairing                          | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the hosted tests. Pairing works on staging since `000f2e7`   |
 | **BUG-047** | A hosted test expects the former answer to a repeated approval                                                                              | S3       | Tests / Staging                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the hosted tests. The product is not affected. Blocks gate 6 |
 | **BUG-048** | An unfinished AI answer is reported as a completed task                                                                                     | S2       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found by reading the failure handling, with Gemini's documentation    |
+| **BUG-049** | Two people can end up in different workspaces of one project                                                                                | S1       | API Worker / Dashboard                     | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found while following an open remark in BUG-023                       |
 
 **Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix. In [gate 6](staging/gate-6-report.md), 5 of 9 hosted tests passed. Among them are the hosted tests for BUG-029 and BUG-030, and two of the checks for BUG-026. **No status in this table changed**, because gate 6 did not pass: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
 
@@ -998,7 +999,7 @@ The Worker now returns 503 when the runtime is offline and 502 when it cannot co
 
 ## BUG-023 — Opening a project could create a workspace after an unsuccessful list request
 
-**Fixed locally on 2026-12-16.** The dashboard used an empty fallback for failed and malformed workspace-list responses. An owner/editor opening a project could consequently send a create request. The resolver now requires a successful list with a valid empty array before creation. A nonempty list with no usable UUID leaves resolution pending. Three regressions cover a service error, a missing array and a nonempty invalid list. All failed before the fix and passed afterward. Concurrent first opens remain a separate question.
+**Fixed locally on 2026-12-16.** The dashboard used an empty fallback for failed and malformed workspace-list responses. An owner/editor opening a project could consequently send a create request. The resolver now requires a successful list with a valid empty array before creation. A nonempty list with no usable UUID leaves resolution pending. Three regressions cover a service error, a missing array and a nonempty invalid list. All failed before the fix and passed afterward. Concurrent first opens were a separate question. They are now BUG-049.
 
 ## BUG-024 — Dashboard project cache carries data across accounts on a shared browser
 
@@ -1621,3 +1622,29 @@ It failed closed: nobody got access through it.
 **Limits.** No real blocked or invalid answer was seen, and no AI request was made for this fix.
 
 **Acceptance.** On staging, no run ends as completed without an answer or a tool, and a run at its step limit says so. This is row 12 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).
+
+## BUG-049 — Two people can end up in different workspaces of one project
+
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25.
+
+**Severity:** S1. Nothing is deleted, but people do not see each other, and work seems to be gone.
+
+**Component:** `apps/api/src/services/projectService.ts`, `apps/web/src/features/projects/ProjectsPage.tsx`.
+
+**Problem.** The website opens the first workspace of the list, and creates one if the list is empty. Both steps had a gap:
+
+1. If two people open a new project at the same moment, both see an empty list. Each creates a workspace and works alone in it.
+2. The Worker asked the database for the list without an order. PostgreSQL then promises none, and an updated row usually moves behind the others. So in a project with two workspaces, switching a branch could change which one opens next time.
+
+**Fix.** The Worker lists the oldest workspace first, with the ID as the second criterion. After creating a workspace, the website reads the list again and opens the first one. If that list cannot be read, it opens nothing and offers a retry, because it cannot know whether it is alone.
+
+**Regression.** `tests/acceptance/local/workspaceOrder.test.ts` and two cases in `ProjectsPage.test.tsx`. All 3 failed before the fix.
+
+**Limits.**
+
+- The order was tested with a simulated database, not with PostgreSQL.
+- The second, empty workspace stays. Nothing deletes it.
+- A small gap is left: if the older workspace is saved only after the other person has read the list again, they still open different ones, until one of them opens the project again. Closing it completely needs a rule in the database, and so a migration. That is the owner's decision.
+- If a project already has two workspaces with work in them, everybody now opens the older one. No page lets people choose the other.
+
+**Acceptance.** On staging, two people open a new project at the same moment, and both see each other. This is row 17 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).

@@ -1393,6 +1393,7 @@ Run on Windows with one worker, one group after the other. **Nothing hosted ran,
 | `scripts/staging` and `verify-staging`                      | 97     | 0      | Unit                                                                |
 | `packages/agent`, complete                                  | 65     | 0      | Unit. AI answers written after Gemini's documentation               |
 | `reload`, `startup`, `EditorPane`, `useFiles` in `apps/web` | 19     | 0      | Unit. `reload` uses the real editor and the real binding            |
+| BUG-049: `workspaceOrder`, `ProjectsPage` and 5 neighbours  | 79     | 0      | Unit and simulated database                                         |
 
 - Linux CI passed for `52ec2a7`: 1,578 passed, 0 failed, 1 skipped, in 138 files ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/51701423554)). It includes real Docker and the migrations.
 - **Not completed:** the rehearsal with failing AI answers in the browser. The computer reached 94 °C twice, so it was stopped and not repeated. The unit tests of BUG-048 cover the agent's part, not the browser's.

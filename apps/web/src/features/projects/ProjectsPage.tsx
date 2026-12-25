@@ -35,19 +35,23 @@ async function resolveProjectWorkspaceId(
     ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
   };
 
-  const listRes = await fetch(
-    apiUrl(`/api/v1/projects/${encodeURIComponent(projectId)}/workspaces`),
-    { headers }
-  ).catch(() => null);
-  if (!isCurrent() || !listRes?.ok) return {};
+  const list = async (): Promise<Array<{ id?: string }> | null> => {
+    const response = await fetch(
+      apiUrl(`/api/v1/projects/${encodeURIComponent(projectId)}/workspaces`),
+      { headers }
+    ).catch(() => null);
+    if (!isCurrent() || !response?.ok) return null;
+    const data = await response.json().catch(() => null);
+    return Array.isArray(data?.workspaces) ? data.workspaces : null;
+  };
+  const first = (workspaces: Array<{ id?: string }>) => ({
+    workspaceId: workspaces.find((item) => isValidUuid(item?.id))?.id,
+    workspaceCount: workspaces.length,
+  });
 
-  const listData = await listRes.json().catch(() => null);
-  const workspaces = listData?.workspaces;
-  if (!Array.isArray(workspaces)) return {};
-  if (workspaces.length > 0) {
-    const workspace = workspaces.find((item) => isValidUuid(item?.id));
-    return { workspaceId: workspace?.id, workspaceCount: workspaces.length };
-  }
+  const workspaces = await list();
+  if (!workspaces) return {};
+  if (workspaces.length > 0) return first(workspaces);
   if (!isCurrent() || (role !== 'owner' && role !== 'editor')) return {};
 
   const createRes = await fetch(
@@ -62,7 +66,10 @@ async function resolveProjectWorkspaceId(
     const createdData = await createRes.json().catch(() => ({}));
     const createdId = createdData?.workspace?.id;
     if (isValidUuid(createdId)) {
-      return { workspaceId: createdId, workspaceCount: 1 };
+      // Somebody else may have created one at the same moment. Both people must open the same one.
+      const current = await list();
+      if (!current) return {};
+      return current.length > 0 ? first(current) : { workspaceId: createdId, workspaceCount: 1 };
     }
   }
 

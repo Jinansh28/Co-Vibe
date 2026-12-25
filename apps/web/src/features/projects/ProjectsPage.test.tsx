@@ -353,6 +353,50 @@ describe('ProjectsPage Component', () => {
     }
   });
 
+  it.each([
+    ['opens the older workspace of two', 200, true],
+    ['waits for a retry when it cannot know which one is older', 503, false],
+  ] as const)(
+    'two people open a new project at the same time: %s (BUG-049)',
+    async (_case, status, opens) => {
+      const id = '896b77e1-712c-4844-af4e-2d7f518a81cc';
+      const theirs = '11111111-2222-4333-8444-555555555555';
+      const mine = '22222222-2222-4333-8444-555555555555';
+      const open = vi.fn();
+      let created = false;
+      const request = vi.spyOn(global, 'fetch').mockImplementation(async (_url, init) => {
+        if (init?.method === 'POST') {
+          created = true;
+          return Response.json({ workspace: { id: mine } }, { status: 201 });
+        }
+        // The other person's workspace is saved after the first list, and before this one's.
+        return created
+          ? Response.json({ workspaces: [{ id: theirs }, { id: mine }] }, { status })
+          : Response.json({ workspaces: [] });
+      });
+      try {
+        await act(async () => {
+          renderWithProviders(
+            <ProjectsPage
+              initialProjects={[
+                { id, name: 'New project', createdAt: '2026-12-25', role: 'editor' as const },
+              ]}
+              onOpenWorkspace={open}
+            />
+          );
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Open workspace for New project' }));
+        });
+        expect(created).toBe(true);
+        if (opens) expect(open.mock.calls[0]?.slice(0, 2)).toEqual([id, theirs]);
+        else expect(open).not.toHaveBeenCalled();
+      } finally {
+        request.mockRestore();
+      }
+    }
+  );
+
   it('creates a real workspace UUID instead of synthesizing ws-<projectId> on project create', async () => {
     const projectUuid = '896b77e1-712c-4844-af4e-2d7f518a81cc';
     const workspaceUuid = '11111111-2222-4333-8444-555555555555';

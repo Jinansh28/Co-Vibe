@@ -4,7 +4,7 @@
 
 **Candidate:** `000f2e79a6bde28d84d2ff0b77260c641d98fcf5` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). Use only this commit, from its clean folder. A code change needs a new candidate and a new gate 0. The scripts refuse uncommitted changes, and the hosted tests refuse a Worker or site from another commit.
 
-**Next candidate, the owner decides.** `279a12b` is approved for staging and prepared, but not published. It has the product of `000f2e7`. Since then, the branch got the fix for [BUG-048](../bugs.md#bug-048--an-unfinished-ai-answer-is-reported-as-a-completed-task) and `staging:load`, which gates 7 and 8 need. Publishing the newer commit instead saves one deployment and a second run of the hosted tests, but it needs its own approval and a clean folder.
+**Next candidate, the owner decides.** `279a12b` is approved for staging and prepared, but not published. It has the product of `000f2e7`. Since then, the branch got the fixes for [BUG-049](../bugs.md#bug-049--two-people-can-end-up-in-different-workspaces-of-one-project) and [BUG-048](../bugs.md#bug-048--an-unfinished-ai-answer-is-reported-as-a-completed-task) and `staging:load`, which gates 7 and 8 need. Publishing the newer commit instead saves one deployment and a second run of the hosted tests, but it needs its own approval and a clean folder.
 
 **Staging now:** the Worker and the site run the candidate `000f2e7`. Gates 0 to 5 were done with `31c2316`, and the hosted tests ran with `84cfa9f`, which has the same product as `31c2316` and is the version to go back to. The candidate adds only the fix for BUG-046. The database has migrations 001 to 012. One runtime was paired in gate 5. With the candidate, 6 of 9 hosted tests passed.
 
