@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 env:
-  COMMIT: b2d1eaf0f1bf7aac6c4e3a89f1c4c5ba21b62259
+  COMMIT: 095d2b1409ffdecd1a8cf35b627153586ecfd70d
 
 jobs:
   build:
