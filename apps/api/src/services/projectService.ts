@@ -2,11 +2,18 @@ import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { User, Project, Workspace, ProjectMember, Repository } from '@co-vibe/shared';
 import type {
+  AssignableRole,
   CreateProjectInput,
   CreateWorkspaceInput,
   ProjectMemberRole,
+  ProjectMemberSummary,
 } from '@co-vibe/protocol';
-import { canonicalWorkspaceId, isValidUuid, ProjectMemberRoleSchema } from '@co-vibe/protocol';
+import {
+  AssignableRoleSchema,
+  canonicalWorkspaceId,
+  isValidUuid,
+  ProjectMemberRoleSchema,
+} from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import {
   assertQueryAvailable,
@@ -26,6 +33,12 @@ function generateUUID(): string {
     const v = c === 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
+}
+
+/** Whoever knows this code can join as an editor, so it must not be predictable. */
+function newJoinCode(): string {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  return Array.from({ length: 6 }, () => letters[crypto.randomInt(letters.length)]).join('');
 }
 
 export { isValidUuid };
@@ -59,6 +72,25 @@ export type JoinProjectResult =
   | { status: 'ok'; project: Project; member: ProjectMember }
   | { status: 'not_found' }
   | { status: 'already_member' };
+
+export type ListMembersResult =
+  | { status: 'ok'; members: ProjectMemberSummary[] }
+  | { status: 'invalid_id' }
+  | { status: 'forbidden' };
+
+export type ChangeMemberResult =
+  | {
+      status: 'ok';
+      /** The person whose access changed, as in their sign-in. */
+      authUserId: string;
+      workspaceIds: string[];
+      /** The new code after a removal. The old one no longer works. */
+      joinCode?: string;
+    }
+  | { status: 'invalid_id' }
+  | { status: 'forbidden' }
+  | { status: 'not_found' }
+  | { status: 'owner_protected' };
 
 export type WorkspaceMembershipResult =
   | { status: 'ok'; projectId: string; workspaceId: string; role: ProjectMemberRole }
@@ -113,6 +145,57 @@ export interface IProjectService {
     authUserId: string,
     email: string
   ): Promise<JoinProjectResult>;
+  /** Everybody with access. Any member may read it, and only the owner sees email addresses. */
+  listMembers(projectId: string, authUserId: string): Promise<ListMembersResult>;
+  /** Only the owner may change a role, and never the role of an owner. */
+  changeMemberRole(
+    projectId: string,
+    authUserId: string,
+    memberId: string,
+    role: AssignableRole
+  ): Promise<ChangeMemberResult>;
+  /** Only the owner may remove a member, and never an owner. It also replaces the join code. */
+  removeMember(
+    projectId: string,
+    authUserId: string,
+    memberId: string
+  ): Promise<ChangeMemberResult>;
+}
+
+interface MemberRecord {
+  id: string;
+  role: ProjectMemberRole;
+  authUserId: string;
+  email: string;
+  displayName?: string;
+}
+
+function summarizeMembers(members: MemberRecord[], authUserId: string): ListMembersResult {
+  const you = members.find((member) => member.authUserId === authUserId);
+  if (!you) return { status: 'forbidden' };
+  return {
+    status: 'ok',
+    members: members.map((member) => ({
+      id: member.id,
+      name: member.displayName || member.email.split('@')[0],
+      role: member.role,
+      isYou: member === you,
+      ...(you.role === 'owner' ? { email: member.email } : {}),
+    })),
+  };
+}
+
+/** The member that the owner may change, or the reason why not. */
+function changeableMember(
+  members: MemberRecord[],
+  authUserId: string,
+  memberId: string
+): MemberRecord | 'forbidden' | 'not_found' | 'owner_protected' {
+  if (members.find((member) => member.authUserId === authUserId)?.role !== 'owner')
+    return 'forbidden';
+  const member = members.find(({ id }) => id === memberId.toLowerCase());
+  if (!member) return 'not_found';
+  return member.role === 'owner' ? 'owner_protected' : member;
 }
 
 // ---------------------------------------------------------------------------
@@ -294,10 +377,7 @@ export class SupabaseProjectService implements IProjectService {
   ): Promise<{ project: Project; member: ProjectMember }> {
     const user = await this.getOrCreateUser(authUserId, email);
     const now = new Date().toISOString();
-    const joinCode = Array.from(
-      { length: 6 },
-      () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 36)]
-    ).join('');
+    const joinCode = newJoinCode();
 
     const projectId = generateUUID();
     const newProject = {
@@ -898,11 +978,119 @@ export class SupabaseProjectService implements IProjectService {
       throw new Error(`Failed to join project: ${mErr?.message}`);
     }
 
+    // A removal replaces the code before it deletes the member. If the code is no longer valid now,
+    // this may be the removed person with a request that began before, so the join is undone.
+    const { data: valid, error: validErr } = await this.client
+      .from('projects')
+      .select('id')
+      .eq('id', projectRow.id)
+      .eq('join_code', joinCode)
+      .maybeSingle();
+    if (validErr || !valid) {
+      const undone = await this.client.from('project_members').delete().eq('id', createdMember.id);
+      assertWritten('undo joining with a replaced code', undone);
+      assertQueryAvailable('confirm join code', validErr);
+      return { status: 'not_found' };
+    }
+
     return {
       status: 'ok',
       project: mapProject(projectRow),
       member: mapMember(createdMember),
     };
+  }
+
+  /** The members from one database snapshot, or null if the table does not exist. */
+  private async readMembers(projectId: string): Promise<MemberRecord[] | null> {
+    const { data, error } = await this.client
+      .from('project_members')
+      .select('id, role, created_at, users!inner(auth_user_id, email, display_name)')
+      .eq('project_id', projectId)
+      .order('created_at');
+    if (this.tableMissing(error)) return null;
+    assertQueryAvailable('read project members', error);
+    return ((data ?? []) as any[]).map((row) => {
+      const user = Array.isArray(row.users) ? row.users[0] : row.users;
+      return {
+        id: row.id,
+        role: row.role,
+        authUserId: user.auth_user_id,
+        email: user.email,
+        displayName: user.display_name ?? undefined,
+      };
+    });
+  }
+
+  public async listMembers(projectId: string, authUserId: string): Promise<ListMembersResult> {
+    if (!isValidUuid(projectId)) return { status: 'invalid_id' };
+    const members = await this.readMembers(projectId);
+    if (!members) return this.fallback.listMembers(projectId, authUserId);
+    return summarizeMembers(members, authUserId);
+  }
+
+  public async changeMemberRole(
+    projectId: string,
+    authUserId: string,
+    memberId: string,
+    role: AssignableRole
+  ): Promise<ChangeMemberResult> {
+    if (!isValidUuid(projectId) || !isValidUuid(memberId)) return { status: 'invalid_id' };
+    const members = await this.readMembers(projectId);
+    if (!members) return this.fallback.changeMemberRole(projectId, authUserId, memberId, role);
+    const member = changeableMember(members, authUserId, memberId);
+    if (typeof member === 'string') return { status: member };
+
+    const answer = await this.client
+      .from('project_members')
+      .update({ role, updated_at: new Date().toISOString() })
+      .eq('id', member.id)
+      .eq('project_id', projectId)
+      // The database decides again, so an owner stays one whatever was read before.
+      .in('role', AssignableRoleSchema.options)
+      .select('id');
+    assertWritten('change member role', answer);
+    if (!answer.data?.length) return { status: 'not_found' };
+    return { status: 'ok', ...(await this.affected(projectId, member)) };
+  }
+
+  public async removeMember(
+    projectId: string,
+    authUserId: string,
+    memberId: string
+  ): Promise<ChangeMemberResult> {
+    if (!isValidUuid(projectId) || !isValidUuid(memberId)) return { status: 'invalid_id' };
+    const members = await this.readMembers(projectId);
+    if (!members) return this.fallback.removeMember(projectId, authUserId, memberId);
+    const member = changeableMember(members, authUserId, memberId);
+    if (typeof member === 'string') return { status: member };
+
+    // The code comes first. If the removal then fails, nobody lost or gained access. The other way
+    // round, the removed person could join again with the code that they know.
+    const joinCode = newJoinCode();
+    const replaced = await this.client
+      .from('projects')
+      .update({ join_code: joinCode, updated_at: new Date().toISOString() })
+      .eq('id', projectId)
+      .select('id');
+    assertWritten('replace join code', replaced);
+    if (!replaced.data?.length) return { status: 'not_found' };
+
+    const removed = await this.client
+      .from('project_members')
+      .delete()
+      .eq('id', member.id)
+      .eq('project_id', projectId)
+      .in('role', AssignableRoleSchema.options)
+      .select('id');
+    assertWritten('remove member', removed);
+    if (!removed.data?.length) return { status: 'not_found' };
+    return { status: 'ok', ...(await this.affected(projectId, member)), joinCode };
+  }
+
+  /** The change is already saved, so a failure here must not be reported as a failed change. */
+  private async affected(projectId: string, { authUserId }: MemberRecord) {
+    const workspaces = await this.readWorkspaces(projectId).catch(() => null);
+    return { authUserId, workspaceIds: (workspaces ?? []).map(({ id }) => id) };
   }
 }
 
@@ -955,10 +1143,7 @@ export class InMemoryProjectService implements IProjectService {
   ): Promise<{ project: Project; member: ProjectMember }> {
     const user = await this.getOrCreateUser(authUserId, email);
     const now = new Date().toISOString();
-    const joinCode = Array.from(
-      { length: 6 },
-      () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 36)]
-    ).join('');
+    const joinCode = newJoinCode();
 
     const project: Project = {
       id: generateUUID(),
@@ -1265,6 +1450,54 @@ export class InMemoryProjectService implements IProjectService {
     this.projectMembers.set(memberKey, member);
 
     return { status: 'ok', project: targetProject, member };
+  }
+
+  private membersOf(projectId: string): MemberRecord[] {
+    return Array.from(this.projectMembers.values())
+      .filter((member) => member.projectId === projectId)
+      .map(({ id, role, userId }) => {
+        const { authUserId, email, displayName } = this.users.get(userId)!;
+        return { id, role, authUserId, email, displayName };
+      });
+  }
+
+  private affected(projectId: string, { authUserId }: MemberRecord) {
+    return { authUserId, workspaceIds: this.workspacesOf(projectId).map(({ id }) => id) };
+  }
+
+  public async listMembers(projectId: string, authUserId: string): Promise<ListMembersResult> {
+    if (!isValidUuid(projectId)) return { status: 'invalid_id' };
+    return summarizeMembers(this.membersOf(projectId), authUserId);
+  }
+
+  public async changeMemberRole(
+    projectId: string,
+    authUserId: string,
+    memberId: string,
+    role: AssignableRole
+  ): Promise<ChangeMemberResult> {
+    if (!isValidUuid(projectId) || !isValidUuid(memberId)) return { status: 'invalid_id' };
+    const member = changeableMember(this.membersOf(projectId), authUserId, memberId);
+    if (typeof member === 'string') return { status: member };
+    const stored = [...this.projectMembers.values()].find(({ id }) => id === member.id)!;
+    stored.role = role;
+    stored.updatedAt = new Date().toISOString();
+    return { status: 'ok', ...this.affected(projectId, member) };
+  }
+
+  public async removeMember(
+    projectId: string,
+    authUserId: string,
+    memberId: string
+  ): Promise<ChangeMemberResult> {
+    if (!isValidUuid(projectId) || !isValidUuid(memberId)) return { status: 'invalid_id' };
+    const member = changeableMember(this.membersOf(projectId), authUserId, memberId);
+    if (typeof member === 'string') return { status: member };
+    const joinCode = newJoinCode();
+    this.projects.get(projectId)!.joinCode = joinCode;
+    for (const [key, { id }] of this.projectMembers)
+      if (id === member.id) this.projectMembers.delete(key);
+    return { status: 'ok', ...this.affected(projectId, member), joinCode };
   }
 }
 

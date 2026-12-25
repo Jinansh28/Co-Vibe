@@ -44,7 +44,7 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          Gate 7 with two people on two computers. First publish `995d151` to staging: it adds the website's fix for [BUG-050](bugs.md#bug-050--an-editor-does-not-see-files-that-only-other-people-have), without which the second person cannot see the first person's files. That needs the owner's approval. Gate 6 [passed](staging/gate-6j-report.md) on 2026-12-25 with `d6a74e7`, which staging runs. Then gates 8 to 10 ([plan](staging/gate-7-to-10-plan.md)) and the remaining TASK-059 staged release checks. Project owners also cannot change roles or remove members in the product yet.
+Next Task:          Gate 7 with two people on two computers. First publish `995d151` to staging: it adds the website's fix for [BUG-050](bugs.md#bug-050--an-editor-does-not-see-files-that-only-other-people-have), without which the second person cannot see the first person's files. That needs the owner's approval. Gate 6 [passed](staging/gate-6j-report.md) on 2026-12-25 with `d6a74e7`, which staging runs. Then gates 8 to 10 ([plan](staging/gate-7-to-10-plan.md)) and the remaining TASK-059 staged release checks. Member management is [built](#member-management-in-the-product--2026-12-25), and it is not on staging.
 Blocked Tasks:      - Hosted tests: they need their own approval and a staging deployment from the commit under test. Production deployment is refused.
                     - TASK-061 is fixed locally only. Its acceptance test, `hosted-runtimes.spec.ts`, passed on staging on 2026-12-24 ([report](staging/gate-6e-report.md)). Gate 6 has passed. Gate 7 row 6 is still due.
                     - TASK-062 is built and tested locally only. No hosted test for it exists yet.
@@ -2993,3 +2993,12 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **BUG-047:** fixed locally, staging pending. Files: `tests/acceptance/scenarios/reviewDecisions.ts`, its local test, `tests/e2e/hosted-release.spec.ts` and `apps/runtime/tests/pairing.test.ts`.
 - **Next:** the owner decides about publishing that commit and repeating all 9 tests.
 - **Open for the owner:** a second tester and a Linux computer.
+
+### Member management in the product — 2026-12-25
+
+**Status: IMPLEMENTED LOCALLY — STAGING PENDING.** The owner sees everybody with access on the project card under "Members", makes a person an editor or a viewer, and removes a person. Other members see the list without email addresses or controls. The rules are in [trd.md](trd.md#132-projects). No migration is needed.
+
+- **Found on the way:** the collaboration code stayed valid after a removal, so a removed person could join again as an editor. A removal now replaces the code. New codes come from a cryptographic random source instead of `Math.random`.
+- **Tests:** `projectMembers.test.ts` (who may do what), `memberManagement.test.ts` (real Worker and room in the local engine, simulated database, with races and failures), `MembersDialog.test.tsx`.
+- **Not included:** transferring ownership, leaving a project, and invitations by email.
+- **Acceptance:** rows 4 and 18 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers) with two people on staging.

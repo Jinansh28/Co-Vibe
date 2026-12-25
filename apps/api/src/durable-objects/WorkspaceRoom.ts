@@ -13,6 +13,7 @@ import {
 import type { StoredPairing } from '../routes/runtimePairing.js';
 import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../routes/workspaceWs.js';
 import { getProjectService } from '../services/projectService.js';
+import { ROOM_MEMBER_CHANGED_PATH } from '../services/roomAccess.js';
 import { closeReply } from './closeReply.js';
 import { RoomDocument } from './roomDocument.js';
 import { canWrite, RoomAuthorizationQueue, type MembershipCheck } from './roomAuthorization.js';
@@ -241,6 +242,8 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
       /^\/internal\/runtime-pairing\/([\da-f-]{36})$/i
     );
     if (pairingPath) return this.runtimePairing(request, pairingPath[1]);
+    if (new URL(request.url).pathname === ROOM_MEMBER_CHANGED_PATH)
+      return this.memberChanged(request);
 
     const upgradeHeader = request.headers.get('Upgrade');
     if (!upgradeHeader || upgradeHeader !== 'websocket') {
@@ -260,6 +263,17 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     if (join.response?.status === 101 && (await this.ctx.storage.getAlarm()) === null)
       await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
     return join.response ?? new Response('Workspace authorization unavailable', { status: 503 });
+  }
+
+  /** The client reads its role again after this close code, and reconnects if it still may. */
+  private async memberChanged(request: Request): Promise<Response> {
+    const { userId } = await request.json<{ userId: string }>();
+    // Presence may use a recent check, which is out of date now.
+    this.lastCheck = undefined;
+    for (const open of this.openSockets())
+      if (open.userId === userId)
+        this.closeSocket(open.socket, ROOM_ACCESS_DENIED_CLOSE, 'Workspace access changed');
+    return new Response(null, { status: 204 });
   }
 
   /** Closes idle sockets of removed members, which no document traffic would reveal. */

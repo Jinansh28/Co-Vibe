@@ -8,6 +8,7 @@ import { ProjectDashboard } from './ProjectDashboard.js';
 import { rememberOpenedProject } from './recentProjects.js';
 import { CreateProjectModal } from './CreateProjectModal.js';
 import { InvalidJoinCodeError, JoinProjectModal } from './JoinProjectModal.js';
+import { MembersDialog } from './MembersDialog.js';
 import { apiUrl } from '../../lib/apiConfig.js';
 import {
   clearProjectCache,
@@ -125,6 +126,8 @@ function AccountProjectsPage({
   const [refresh, setRefresh] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isJoinModalOpen, setIsJoinModalOpen] = useState(false);
+  const [membersOf, setMembersOf] = useState<string | null>(null);
+  const shownProject = projects.find((project) => project.id === membersOf);
 
   useLayoutEffect(() => {
     mounted.current = true;
@@ -388,11 +391,12 @@ function AccountProjectsPage({
         projects={projects}
         loading={isLoading}
         listError={listError}
-        dialogOpen={isModalOpen || isJoinModalOpen}
+        dialogOpen={isModalOpen || isJoinModalOpen || Boolean(shownProject)}
         onRetry={() => setRefresh((value) => value + 1)}
         onCreate={() => setIsModalOpen(true)}
         onJoin={() => setIsJoinModalOpen(true)}
         onOpen={handleOpen}
+        onShowMembers={setMembersOf}
         onSignOut={() => void signOut()}
       />
       {/* Create Project Modal */}
@@ -406,6 +410,23 @@ function AccountProjectsPage({
       {/* Join Project Modal */}
       {isJoinModalOpen && (
         <JoinProjectModal onClose={() => setIsJoinModalOpen(false)} onJoin={handleJoinProject} />
+      )}
+
+      {shownProject && (
+        <MembersDialog
+          project={shownProject}
+          accessToken={session.access_token}
+          onClose={() => setMembersOf(null)}
+          onCodeReplaced={(joinCode) =>
+            publishProjects(
+              getProjectCacheScope(user.id),
+              projectsRef.current.map((item) =>
+                item.id === shownProject.id ? { ...item, joinCode } : item
+              )
+            )
+          }
+          onUncertain={() => setRefresh((value) => value + 1)}
+        />
       )}
     </>
   );

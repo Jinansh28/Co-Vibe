@@ -932,6 +932,19 @@ Errors:
 | POST   | `/projects/:id/import` | owner/editor |
 | POST   | `/projects/:id/invite` | owner        |
 
+**Members.** People join with the project's collaboration code as editors (`POST /projects/join`). `/invite` does not exist.
+
+| Method | Path                              | Role   | Result                                                   |
+| ------ | --------------------------------- | ------ | -------------------------------------------------------- |
+| GET    | `/projects/:id/members`           | member | Names and roles. Only the owner receives email addresses |
+| PATCH  | `/projects/:id/members/:memberId` | owner  | Sets the role `editor` or `viewer`                       |
+| DELETE | `/projects/:id/members/:memberId` | owner  | Removes the person and returns the new `joinCode`        |
+
+- The Worker reads the requester's role from the database for each request. The write itself excludes owners, so an owner cannot be changed or removed, and nobody can be made an owner.
+- A removal replaces the collaboration code before it deletes the member. A join that began with the old code is undone. So the removed person needs the new code to return.
+- After a saved change, the Worker asks the project's rooms to close that person's connections with 4403. Their page then reads the new role. This is for speed only: the room checks membership for every operation, also if the signal is lost.
+- An outsider receives the same 403 for the members of a project that exists and of one that does not.
+
 Example project creation:
 
 ```json

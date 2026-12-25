@@ -50,7 +50,7 @@ Order: first the rows that need no agent, then the agent, then the attack on Git
 
 **Still missing for gate 7:** the second person and the Linux computer.
 
-**Row 4 by hand:** no page of the website and no address of the Worker changes a role or removes a member. The owner does it in the table `project_members` of the staging project in the Supabase dashboard. The product document promises it to project owners, so this is a gap of the product.
+**Row 4 in the product:** A opens "Members" on the project card, changes B's role, and removes B. The removal changes the collaboration code. First B tries the old code, which must fail, and then joins with the new one. This needs a staging version with member management. With an older version, the owner changes the table `project_members` in the Supabase dashboard instead.
 
 ## Gate 8: BUG-026 under load
 
