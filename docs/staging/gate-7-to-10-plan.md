@@ -55,7 +55,7 @@ The [load-test design](load-test-design.md#12-what-is-built) describes what the 
 
 **Needed first:**
 
-1. A deployed candidate that contains the command. `279a12b` does not. The command refuses a Worker from another commit.
+1. A deployed candidate that contains the command. `87a49a1` does, but it is not published. The command refuses a Worker from another commit.
 2. The secret and the publishable key of the staging project, entered at the prompt.
 3. The owner's approval for the probe. Each later step needs its own.
 

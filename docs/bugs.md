@@ -1621,6 +1621,8 @@ It failed closed: nobody got access through it.
 
 **Limits.** No real blocked or invalid answer was seen, and no AI request was made for this fix.
 
+**Hosted check, prepared and not run.** `hosted-unfinished-answers.spec.ts` uses the real Worker and runtime with 6 scripted answers, without a request to Google. It checks the end of the run, the file, and the status in the database. The same steps pass locally in `tests/acceptance/local/unfinishedAnswers.test.ts`, and failed with the agent from before the fix.
+
 **Acceptance.** On staging, no run ends as completed without an answer or a tool, and a run at its step limit says so. This is row 12 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).
 
 ## BUG-049 — Two people can end up in different workspaces of one project
@@ -1644,7 +1646,21 @@ It failed closed: nobody got access through it.
 
 - The order was tested with a simulated database, not with PostgreSQL.
 - The second, empty workspace stays. Nothing deletes it.
-- A small gap is left: if the older workspace is saved only after the other person has read the list again, they still open different ones, until one of them opens the project again. Closing it completely needs a rule in the database, and so a migration. That is the owner's decision.
+- **A gap is left**, see below.
 - If a project already has two workspaces with work in them, everybody now opens the older one. No page lets people choose the other.
 
-**Acceptance.** On staging, two people open a new project at the same moment, and both see each other. This is row 17 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).
+**The gap that is left, examined on 2026-12-25.** A temporary test with the local Worker and a simulated database showed three cases:
+
+1. **A slow save.** The Worker stamps the time of a workspace before it saves it. If the older one is saved only after the other person has read the list again, both open different workspaces. It needs two first visits at the same moment, and one save that is slower than the other person's save and second read together.
+2. **The same millisecond.** `listWorkspaces` then sorts by ID, but `listUserProjects`, which fills the dashboard, does not. The two can name different workspaces.
+3. **A whole second.** The dashboard compares times as text. `…00+00:00` then counts as later than `…00.5+00:00`, so it can name the younger workspace.
+
+| Question                    | Answer                                                                                                                                                                                   |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Duplicate workspaces?       | **Yes**, also without the gap. Two first visits at the same moment always leave two rows. The second one is normally empty                                                               |
+| Inconsistent collaboration? | **Yes**, in the gap. The two people do not see each other until the person in the younger workspace opens the project again                                                              |
+| Lost edits?                 | Nothing is deleted. But what was written in the younger workspace **cannot be reached** in the website afterwards, because everybody then opens the older one. For the person it is lost |
+
+**Proposal, not approved and not built.** It needs no migration. The first workspace of a project gets an ID that is calculated from the project's ID. `workspaces.id` is already the primary key, so the database accepts only one of two simultaneous inserts, and the second person gets the existing workspace. In addition, all three lists use one order: time as a number, then ID. Projects that already have a workspace keep it.
+
+**Acceptance.** On staging, two people open a new project at the same moment, and both see each other. `hosted-first-workspace.spec.ts` checks this with two browsers on one computer, prepared and not run. It cannot force the gap above. With two real people it is row 17 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).

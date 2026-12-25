@@ -1399,3 +1399,20 @@ Run on Windows with one worker, one group after the other. **Nothing hosted ran,
 - **Not completed:** the rehearsal with failing AI answers in the browser. The computer reached 94 °C twice, so it was stopped and not repeated. The unit tests of BUG-048 cover the agent's part, not the browser's.
 - The web tests now use the same Monaco alias as the build. Without it, the real editor binding could not be loaded, and tests had to use an empty one.
 - The [traceability table](bug-traceability.md) names the tests of every bug.
+
+## Two new acceptance checks — 2026-12-25
+
+For BUG-048 and BUG-049. Run on Windows, one after the other. **Nothing hosted ran, and no AI request was made.** The database and sign-in are simulated in every row.
+
+| Check                                                       | Result    | Realism                                                            |
+| ----------------------------------------------------------- | --------- | ------------------------------------------------------------------ |
+| `unfinishedAnswers` with the agent from before the fix      | Failed    | Expected. Shows that the check finds BUG-048                       |
+| `unfinishedAnswers` with the fix                            | 1 passed  | Real runtime server and local Worker, 6 scripted answers           |
+| `hosted-first-workspace` with the website of `000f2e7`      | Failed    | Expected. Shows that the check finds BUG-049                       |
+| `hosted-first-workspace` with the fix                       | 1 passed  | Two real browser contexts, local Worker, website from a dev server |
+| Both, as the staging helper starts them, with `87a49a1`     | 2 passed  | The same. Third attempt, see below                                 |
+| `scripts/staging`, `verify-staging`, and the 2 local checks | 99 passed | Unit and local Worker                                              |
+
+- **Two failed attempts:** when the helper first ran both checks with `87a49a1`, the page did not load within 30 and 45 seconds, before the check for BUG-049 began. The website came uncompiled from a dev server on a hot computer. Opened alone, it loaded in 7 seconds, and the third attempt passed without a change to the check. The cause was not proven. The published site is compiled and was not used here.
+- `pnpm staging:test` now has 11 tests in 7 files. The candidate `87a49a1` still has 9, see the [gate 6 plan](staging/gate-6-plan.md#steps-6g-and-6h-with-87a49a1).
+- **Not run locally:** the complete suites and a production build, because of the temperature. Linux CI runs the complete suites.

@@ -1,19 +1,31 @@
 # Gate 6 plan: hosted tests
 
-**Status:** 2026-12-24. Step 6a was approved and is done: the defect of the tests, [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime), is corrected in `84cfa9f`. Step 6b was approved, run and passed, see the [report](gate-6b-report.md): staging runs that commit. **Step 6c, the hosted tests, was approved and run, and did not pass:** 5 of 9 passed, see the [report](gate-6-report.md). Four failed while pairing, most likely because of [BUG-046](../bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair). It is fixed in `000f2e7`. **Step 6d was approved, run and passed**, see the [report](gate-6d-report.md): staging runs that commit. **Step 6e, all 9 tests again, was approved and run, and did not pass:** 6 passed, 1 failed because of an outdated line in the test ([BUG-047](../bugs.md#bug-047--a-hosted-test-expects-the-former-answer-to-a-repeated-approval)), and 2 did not run, see the [report](gate-6e-report.md). Every pairing succeeded. Step 6f was approved: the test is corrected, and its review steps now also run locally. Steps 6g and 6h are not approved.
+**Status:** 2026-12-24. Step 6a was approved and is done: the defect of the tests, [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime), is corrected in `84cfa9f`. Step 6b was approved, run and passed, see the [report](gate-6b-report.md): staging runs that commit. **Step 6c, the hosted tests, was approved and run, and did not pass:** 5 of 9 passed, see the [report](gate-6-report.md). Four failed while pairing, most likely because of [BUG-046](../bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair). It is fixed in `000f2e7`. **Step 6d was approved, run and passed**, see the [report](gate-6d-report.md): staging runs that commit. **Step 6e, all 9 tests again, was approved and run, and did not pass:** 6 passed, 1 failed because of an outdated line in the test ([BUG-047](../bugs.md#bug-047--a-hosted-test-expects-the-former-answer-to-a-repeated-approval)), and 2 did not run, see the [report](gate-6e-report.md). Every pairing succeeded. Step 6f was approved: the test is corrected, and its review steps now also run locally. **2026-12-25:** the owner chose `87a49a1` for step 6g instead of `279a12b`. It is prepared, see [below](#steps-6g-and-6h-with-87a49a1). Publishing it and step 6h are not approved.
 
 ## Order
 
-| Step | What happens                                                                                    | Changes something remote?                  | Approval       |
-| ---- | ----------------------------------------------------------------------------------------------- | ------------------------------------------ | -------------- |
-| 6a   | Correct the tests, run the local checks, push, and wait for Linux CI. This is the new candidate | Only the branch and the draft pull request | Done           |
-| 6b   | Publish the Worker and the site from the new candidate, with the steps of gates 3 and 4         | **Yes**                                    | Done           |
-| 6c   | `staging:test:leftovers`, then `staging:test`, then `staging:test:leftovers`                    | **Yes**, test data                         | Run, failed    |
-| 6d   | Publish the Worker and the site from the commit with the fix for BUG-046                        | **Yes**                                    | Done           |
-| 6e   | Repeat 6c completely, with the runtime of the new commit                                        | **Yes**, test data                         | Run, failed    |
-| 6f   | Correct the test and the stop rule of the helper, run the checks, push, and wait for Linux CI   | Only the branch and the draft pull request | Done           |
-| 6g   | Publish the Worker and the site from that commit, with the same product                         | **Yes**                                    | Given, not run |
-| 6h   | Repeat all 9 tests                                                                              | **Yes**, test data                         | **Needed**     |
+| Step | What happens                                                                                    | Changes something remote?                  | Approval    |
+| ---- | ----------------------------------------------------------------------------------------------- | ------------------------------------------ | ----------- |
+| 6a   | Correct the tests, run the local checks, push, and wait for Linux CI. This is the new candidate | Only the branch and the draft pull request | Done        |
+| 6b   | Publish the Worker and the site from the new candidate, with the steps of gates 3 and 4         | **Yes**                                    | Done        |
+| 6c   | `staging:test:leftovers`, then `staging:test`, then `staging:test:leftovers`                    | **Yes**, test data                         | Run, failed |
+| 6d   | Publish the Worker and the site from the commit with the fix for BUG-046                        | **Yes**                                    | Done        |
+| 6e   | Repeat 6c completely, with the runtime of the new commit                                        | **Yes**, test data                         | Run, failed |
+| 6f   | Correct the test and the stop rule of the helper, run the checks, push, and wait for Linux CI   | Only the branch and the draft pull request | Done        |
+| 6g   | Publish the Worker and the site from `87a49a1`, with BUG-048 and BUG-049                        | **Yes**                                    | **Needed**  |
+| 6h   | Repeat all 9 tests, then two more checks for BUG-048 and BUG-049                                | **Yes**, test data                         | **Needed**  |
+
+## Steps 6g and 6h with `87a49a1`
+
+**Reviewed against `000f2e7`, which staging runs.** Product changes: the order of the workspace list (Worker), opening a project (site), and the handling of unfinished AI answers (runtime). Nothing changed in the migrations, the Worker's configuration, the Durable Objects, the protocol, the dependencies, the headers or the workflows. So the database stays as it is, and going back to `000f2e7` stays possible.
+
+- Linux CI passed for exactly this commit: [run](https://github.com/Jinansh28/Co-Vibe/actions/runs/51704856294).
+- The clean folder has the locked dependencies and the compiled packages. The site is not built yet, because of the temperature. The owner's command builds it with cooling pauses, and changes nothing on staging before the names are typed.
+- A rehearsal of that command with a simulated Cloudflare gave all 19 expected results, 4 of them for going back.
+
+**Two more checks.** `staging:test` runs only the tests of the deployed commit, and `87a49a1` has 9. The checks for BUG-048 and BUG-049 are newer. For this commit, the owner's helper runs copies of them after the 9 tests, against the code of `87a49a1`. From the next candidate on, they are tests 10 and 11. They make no AI request.
+
+**What they do not show.** Gemini's answers are scripted, and the two people are two browsers on one computer. The [gap of BUG-049](../bugs.md#bug-049--two-people-can-end-up-in-different-workspaces-of-one-project) cannot be forced there. Gate 7 stays necessary for both.
 
 ## Why 6b was needed
 
@@ -41,7 +53,7 @@ So the exact check stayed, and the same product was published once more under th
 
 ## Passes when
 
-9 of 9 tests pass, none is skipped or repeated, and the leftover check names nothing except the account of gate 5.
+9 of 9 tests pass, none is skipped or repeated, both checks for BUG-048 and BUG-049 pass, and the leftover check names nothing except the account of gate 5.
 
 ## Risks
 
