@@ -1,4 +1,5 @@
 import type { Env } from '../middleware/auth.js';
+import { roomObject } from './roomObject.js';
 
 /** Only the Worker can reach a room, and its public route never forwards this path. */
 export const ROOM_MEMBER_CHANGED_PATH = '/internal/member-changed';
@@ -17,7 +18,7 @@ export async function closeMemberSockets(
   await Promise.all(
     workspaceIds.map(async (id) => {
       try {
-        await rooms.get(rooms.idFromName(id)).fetch(
+        await roomObject(rooms, id, env).fetch(
           new Request('https://room' + ROOM_MEMBER_CHANGED_PATH, {
             method: 'POST',
             body: JSON.stringify({ userId: authUserId }),

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { normalizeWorkspaceId } from '@co-vibe/protocol';
 import { resolveJwtSecret, verifyAuthToken, type Env } from '../middleware/auth.js';
 import { getProjectService } from '../services/projectService.js';
+import { roomObject } from '../services/roomObject.js';
 import { ServiceUnavailableError } from '../services/serviceErrors.js';
 
 export const workspaceWsRoutes = new Hono<Env>();
@@ -105,8 +106,7 @@ workspaceWsRoutes.get('/:id/room', async (c) => {
     return c.text('Durable Object not bound', 500);
   }
 
-  const doId = DO.idFromName(id);
-  const stub = DO.get(doId);
+  const stub = roomObject(DO, id, c.env);
 
   const headers = new Headers(c.req.raw.headers);
   headers.set(ROOM_USER_HEADER, authUserId);

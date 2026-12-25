@@ -1,6 +1,6 @@
 # Authorization load test: design proposal
 
-**Status:** 2026-12-25. A smaller version that needs no change to the live collaboration code is built and tested locally, see [section 12](#12-what-is-built). **It has not run on staging.** Sections 3, 4 and 10 describe a recorder inside the room. It is not built, and is needed only if the smaller version gives no clear answer. Each hosted run needs its own approval.
+**Status:** 2026-12-25. A smaller version that needs no change to the live collaboration code is built and tested locally, see [section 12](#12-what-is-built). **Only the probe has run on staging.** Sections 3, 4 and 10 describe a recorder inside the room. It is not built, and is needed only if the smaller version gives no clear answer. Each hosted run needs its own approval.
 
 **Question it answers:** with 5 and with 20 people editing one document on staging, does an edit wait less than 300 ms at p95 for its permission check, including time spent in the queue? BUG-026 stays open until it does.
 
@@ -183,7 +183,15 @@ The probe and the 5-person runs fit in Free. For the final 20-person runs, Cloud
 
 **The idea.** The room sends an edit to others only after its permission check. So the time from sending an edit until somebody else receives it is never shorter than the authorization wait of that edit. If p95 of this delivery time is below 300 ms, p95 of the authorization wait is too. One clock measures both ends, because all simulated people run in one program.
 
-**What it cannot do.** Delivery also contains the network. At 300 ms or more, the result is `not_conclusive`: the check may still be fast enough. Only then is the recorder worth its risk.
+**Taking the network out, since 2026-12-26.** The room passes a cursor position on without a new check. In the quiet phase, the program therefore measures how fast one reaches another person. The fastest of these is the least that any edit spends in the network. For the verdict, it is subtracted from the p95 of delivery:
+
+> permission wait, p95 ≤ delivery, p95 − fastest network
+
+What remains still contains saving, sending and every slower network, so the real wait can only be shorter. Below 299 ms, the run passes.
+
+**What it cannot do.** At 299 ms or more, the result is `not_conclusive`: the check may still be fast enough. Only then is the recorder worth its risk.
+
+**First probe on staging, 2026-12-25, with `b2d1eaf`:** 20 people, 12,030 edits, all delivered and saved, no connection closed. So the request limit does not cut off a busy room for two minutes. Delivery p95 was 808 ms. One check alone took about 150 to 165 ms, measured separately: the room was in Europe, because the first request came through Marseille, and the database is in Mumbai. An edit can wait for two checks and a save. The answer is `ROOM_LOCATION_HINT`: [Cloudflare then creates a new room near that place](https://developers.cloudflare.com/durable-objects/reference/data-location/), if it can. An existing room does not move.
 
 | Plan     | People | Runs | Each run                                 | Decides BUG-026 |
 | -------- | ------ | ---- | ---------------------------------------- | --------------- |

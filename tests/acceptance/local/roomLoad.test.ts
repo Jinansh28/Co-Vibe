@@ -26,8 +26,11 @@ const wranglerRequire = createRequire(
 );
 const { WebSocketServer } = createRequire(wranglerRequire.resolve('miniflare'))('ws');
 
-/** Passes frames on like the room, after a known time. It can lose one or cut a connection. */
-async function relay({ delayMs = 0, loseFrame = -1, cutAtFrame = -1 } = {}) {
+/**
+ * Passes edits on after a known time, and cursor positions at once, like the room. `networkMs`
+ * delays both. It can lose a frame or cut a connection.
+ */
+async function relay({ delayMs = 0, networkMs = 0, loseFrame = -1, cutAtFrame = -1 } = {}) {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   let frames = 0;
   server.on('connection', (socket: any) => {
@@ -35,9 +38,12 @@ async function relay({ delayMs = 0, loseFrame = -1, cutAtFrame = -1 } = {}) {
       const number = frames++;
       if (number === cutAtFrame) return void socket.close(1013);
       if (number === loseFrame) return;
-      setTimeout(() => {
-        for (const other of server.clients) if (other !== socket) other.send(frame);
-      }, delayMs);
+      setTimeout(
+        () => {
+          for (const other of server.clients) if (other !== socket) other.send(frame);
+        },
+        networkMs + (frame[0] === 1 ? 0 : delayMs)
+      );
     });
   });
   await new Promise((resolve) => server.once('listening', resolve));
@@ -53,7 +59,8 @@ async function relay({ delayMs = 0, loseFrame = -1, cutAtFrame = -1 } = {}) {
 const measured = {
   missing: 0,
   closed: [] as number[],
-  firstDelivery: quantiles([100, 120]),
+  firstDelivery: quantiles([400, 420]),
+  waitAtMostMs: 220,
   scheduleDelay: quantiles([1]),
 };
 
@@ -70,8 +77,8 @@ describe('load test: its own measurement', () => {
   it('passes only a complete and punctual run below the limit', () => {
     const verdict = (change: object) => judge({ ...measured, ...change }).verdict;
     expect(verdict({})).toBe('pass');
-    expect(verdict({ firstDelivery: quantiles([298.9]) })).toBe('pass');
-    expect(verdict({ firstDelivery: quantiles([299]) })).toBe('not_conclusive');
+    expect(verdict({ waitAtMostMs: 298.9 })).toBe('pass');
+    expect(verdict({ waitAtMostMs: 299 })).toBe('not_conclusive');
     expect(verdict({ firstDelivery: quantiles([]) })).toBe('invalid');
     expect(verdict({ scheduleDelay: quantiles([21]) })).toBe('invalid');
     expect(verdict({ missing: 1 })).toBe('failed');
@@ -106,7 +113,16 @@ describe('load test: its own measurement', () => {
   it('does not pass a room that answers after the limit', async () => {
     const result = await relay({ delayMs: 320 });
     expect(result.firstDelivery.p50).toBeGreaterThanOrEqual(319);
+    expect(result.waitAtMostMs).toBeGreaterThanOrEqual(299);
     expect(result.verdict).not.toBe('pass');
+  });
+
+  it('does not count the network as waiting, and never makes the wait look shorter', async () => {
+    const result = await relay({ delayMs: 60, networkMs: 150 });
+    expect(result.networkMs).toBeGreaterThanOrEqual(149);
+    expect(result.networkMs).toBeLessThan(200);
+    expect(result.waitAtMostMs).toBeGreaterThanOrEqual(result.firstDelivery.p95 - 200);
+    expect(result.waitAtMostMs).toBeGreaterThanOrEqual(59);
   });
 
   it('fails if one edit is lost or one connection ends', async () => {
@@ -144,6 +160,10 @@ describe('SIMULATED: load test against the real room code', () => {
       const slow = await once(310);
       expect(slow.verdict).not.toBe('pass');
       expect(slow.runs[0].firstDelivery.p50).toBeGreaterThanOrEqual(309);
+      // A slow check must not hide in the figure for the network.
+      expect(slow.runs[0].networkMs).toBeGreaterThan(0);
+      expect(slow.runs[0].networkMs).toBeLessThan(150);
+      expect(slow.runs[0].waitAtMostMs).toBeGreaterThanOrEqual(300);
     } finally {
       await worker.stop();
     }

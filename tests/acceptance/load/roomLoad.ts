@@ -45,6 +45,13 @@ export interface LoadResult {
   reasons: string[];
   people: number;
   edits: number;
+  /**
+   * The fastest way of a cursor position to another person, in the quiet phase. The room passes it
+   * on without a new check, so this is the network alone. 0 if it was not measured.
+   */
+  networkMs: number;
+  /** p95 of the first delivery without the fastest network: no edit can have waited longer. */
+  waitAtMostMs: number;
   /** One edit alone: from sending until the first other person has it. */
   quiet: Quantiles;
   /** The same under load. It contains the whole permission wait, so it can never be shorter. */
@@ -77,12 +84,16 @@ export function quantiles(values: Iterable<number>): Quantiles {
   };
 }
 
-type Judged = Pick<LoadResult, 'missing' | 'closed' | 'firstDelivery' | 'scheduleDelay'>;
+type Judged = Pick<
+  LoadResult,
+  'missing' | 'closed' | 'firstDelivery' | 'scheduleDelay' | 'waitAtMostMs'
+>;
 
 /**
- * Every edit waits for its permission before the room sends it on. Its delivery is therefore never
- * shorter than that wait, and the p95 of delivery is never below the p95 of the wait. A fast
- * delivery proves a fast check. A slow one can also be the network, so it decides nothing.
+ * Every edit crosses the network and waits for its permission before the room sends it on. Its
+ * delivery is therefore never shorter than the fastest network plus that wait. What is left without
+ * the fastest network also contains saving and a slower network, so it can only be too high. A low
+ * value proves a fast check. A high one decides nothing.
  */
 export function judge(result: Judged): { verdict: Verdict; reasons: string[] } {
   const lost: string[] = [];
@@ -95,10 +106,12 @@ export function judge(result: Judged): { verdict: Verdict; reasons: string[] } {
       verdict: 'invalid',
       reasons: [`this computer was late by ${result.scheduleDelay.p99} ms at p99`],
     };
-  if (result.firstDelivery.p95 < TARGET_MS - ROUNDING_MS) return { verdict: 'pass', reasons: [] };
+  if (result.waitAtMostMs < TARGET_MS - ROUNDING_MS) return { verdict: 'pass', reasons: [] };
   return {
     verdict: 'not_conclusive',
-    reasons: [`delivery p95 is ${result.firstDelivery.p95} ms. The room's own wait is unknown`],
+    reasons: [
+      `p95 of the wait can be up to ${result.waitAtMostMs} ms. The room's own wait is unknown`,
+    ],
   };
 }
 
@@ -111,6 +124,13 @@ function readEdit(frame: Uint8Array): { client: number; clock: number } | null {
   if (decoding.readVarUint(update) !== 1) return null; // people in this update
   decoding.readVarUint(update); // items
   return { client: decoding.readVarUint(update), clock: decoding.readVarUint(update) };
+}
+
+/** The number of a measured cursor position, or 0. */
+function readPresence(frame: Uint8Array): number {
+  const decoder = decoding.createDecoder(frame);
+  if (decoding.readVarUint(decoder) !== MESSAGE_AWARENESS) return 0;
+  return decoding.readVarUint8Array(decoder)[0] ?? 0;
 }
 
 class Person {
@@ -148,10 +168,11 @@ class Person {
     if (this.socket.readyState === WebSocket.OPEN) this.socket.send(this.frame!);
   }
 
-  presence(): void {
+  /** A number above 0 marks a position whose way is measured. */
+  presence(number = 0): void {
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
-    encoding.writeVarUint8Array(encoder, new Uint8Array(60));
+    encoding.writeVarUint8Array(encoder, new Uint8Array(60).fill(number));
     if (this.socket.readyState === WebSocket.OPEN) this.socket.send(encoding.toUint8Array(encoder));
   }
 }
@@ -187,6 +208,8 @@ export async function runLoad(
   const delays: number[] = [];
   const every: number[] = [];
   let measuredFrom = Infinity;
+  const presenceSent: number[] = [];
+  const network: number[] = [];
   const closed = () => people.flatMap(({ closedWith }) => closedWith ?? []);
   try {
     for (let index = 0; index < plan.people; index++) {
@@ -196,6 +219,8 @@ export async function runLoad(
       person.socket.addEventListener('message', ({ data }) => {
         const now = performance.now();
         if (!(data instanceof ArrayBuffer)) return;
+        const position = readPresence(new Uint8Array(data));
+        if (position) network.push(now - presenceSent[position]);
         const edit = readEdit(new Uint8Array(data));
         const sender = edit && byClient.get(edit.client);
         // Each edit is one character, so its number is its clock.
@@ -215,7 +240,15 @@ export async function runLoad(
     }
 
     const quietFrom = performance.now();
-    await onSchedule(quietFrom, quietFrom + plan.quietMs, 1000, () => people[0].edit());
+    await Promise.all([
+      onSchedule(quietFrom, quietFrom + plan.quietMs, 1000, () => people[0].edit()),
+      // Between two edits, so that nothing else is on its way.
+      onSchedule(quietFrom + 500, quietFrom + Math.min(plan.quietMs, 200_000), 1000, () => {
+        const number = Math.max(1, presenceSent.length);
+        presenceSent[number] = performance.now();
+        people[0].presence(number);
+      }),
+    ]);
     await sleep(quietFrom + plan.quietMs - performance.now());
     const quietEdits = people[0].sentAt.length;
 
@@ -265,11 +298,16 @@ export async function runLoad(
         }
       })
     );
+    const firstDelivery = quantiles(first);
+    // Rounded down, so that rounding never makes the wait look shorter.
+    const networkMs = network.length ? Math.floor(Math.min(...network)) : 0;
     const measured = {
       people: plan.people,
       edits: people.reduce((sum, person) => sum + person.sentAt.length, 0),
+      networkMs,
+      waitAtMostMs: Math.round((firstDelivery.p95 - networkMs) * 10) / 10,
       quiet: quantiles(quiet),
-      firstDelivery: quantiles(first),
+      firstDelivery,
       everyDelivery: quantiles(every),
       slowestWindowP95: Math.max(...windows.filter(Boolean).map((part) => quantiles(part).p95)),
       scheduleDelay: quantiles(delays),

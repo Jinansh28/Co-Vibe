@@ -13,6 +13,7 @@ import {
 } from '@co-vibe/protocol';
 import { resolveJwtSecret, type Env } from '../middleware/auth.js';
 import { getProjectService } from '../services/projectService.js';
+import { roomObject } from '../services/roomObject.js';
 
 export const runtimePairingRoutes = new Hono<Env>();
 export const runtimePairingExchangeRoutes = new Hono<Env>();
@@ -26,10 +27,6 @@ export interface StoredPairing {
   publicKey: string;
   code: string;
   expiresAt: number;
-}
-
-function pairingStore(namespace: DurableObjectNamespace, workspaceId: string) {
-  return namespace.get(namespace.idFromName(workspaceId));
 }
 
 runtimePairingRoutes.post('/:workspaceId/runtime/pairing', async (c) => {
@@ -58,7 +55,7 @@ runtimePairingRoutes.post('/:workspaceId/runtime/pairing', async (c) => {
     .padStart(6, '0');
   const expiresAt = Date.now() + PAIRING_EXPIRY_MS;
   const pairing: StoredPairing = { ...identity.data, workspaceId, userId, code, expiresAt };
-  const stored = await pairingStore(room, workspaceId).fetch(
+  const stored = await roomObject(room, workspaceId, c.env).fetch(
     new Request(`https://room/internal/runtime-pairing/${challengeId}`, {
       method: 'PUT',
       body: JSON.stringify(pairing),
@@ -80,7 +77,7 @@ runtimePairingExchangeRoutes.post('/exchange', async (c) => {
   const secret = resolveJwtSecret('runtime', c.env);
   if (!room || !secret.ok) return c.json({ error: 'Runtime pairing unavailable' }, 500);
 
-  const result = await pairingStore(room, workspaceId).fetch(
+  const result = await roomObject(room, workspaceId, c.env).fetch(
     new Request(`https://room/internal/runtime-pairing/${challengeId}`, {
       method: 'POST',
       body: JSON.stringify(input.data),

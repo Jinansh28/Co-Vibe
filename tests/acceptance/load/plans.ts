@@ -32,6 +32,8 @@ export function describeRun(run: LoadRun): string {
     `  ${name.padEnd(22)} ${String(count).padStart(7)}  p50 ${p50}  p95 ${p95}  p99 ${p99}  max ${max}  300 ms or more: ${late}`;
   return [
     `${run.people} people, ${run.edits} edits: ${run.verdict.toUpperCase()}${run.reasons.length ? ` (${run.reasons.join('; ')})` : ''}`,
+    `  fastest network        ${run.networkMs} ms`,
+    `  permission wait, p95   at most ${run.waitAtMostMs} ms`,
     line('one edit alone', run.quiet),
     line('first other person', run.firstDelivery),
     line('every other person', run.everyDelivery),

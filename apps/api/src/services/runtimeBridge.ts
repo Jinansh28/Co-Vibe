@@ -1,5 +1,6 @@
 import type { RuntimeGrant, RuntimeRpcMethod } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
+import { roomObject } from './roomObject.js';
 import {
   RUNTIME_CALL_URL,
   RUNTIME_CONNECT_URL,
@@ -97,7 +98,7 @@ function connectionOwner(
     throw new RuntimeOfflineError(workspaceId);
   }
   // A failed stub stays broken, so each request gets its own.
-  return namespace.get(namespace.idFromName(`runtime:${workspaceId}:${userId}`));
+  return roomObject(namespace, `runtime:${workspaceId}:${userId}`, env);
 }
 
 /** Hands the runtime's WebSocket to its owner. The grant must already be verified. */

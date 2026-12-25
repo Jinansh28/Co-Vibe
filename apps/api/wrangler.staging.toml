@@ -21,6 +21,8 @@ SUPABASE_URL = "https://nygyfveaqipwnwsnsxsa.supabase.co"
 EXPECTED_SUPABASE_REF = "nygyfveaqipwnwsnsxsa"
 ALLOWED_ORIGINS = "https://co-vibe-web-staging.pages.dev"
 FRONTEND_URL = "https://co-vibe-web-staging.pages.dev"
+# New rooms are created in Asia, like the database in ap-south-1. Existing rooms stay where they are.
+ROOM_LOCATION_HINT = "apac"
 
 [[durable_objects.bindings]]
 name = "WORKSPACE_ROOM"
