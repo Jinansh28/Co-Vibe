@@ -44,7 +44,7 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          Gate 7 with two people on two computers. First publish `995d151` to staging: it adds the website's fix for [BUG-050](bugs.md#bug-050--an-editor-does-not-see-files-that-only-other-people-have), without which the second person cannot see the first person's files. That needs the owner's approval. Gate 6 [passed](staging/gate-6j-report.md) on 2026-12-25 with `d6a74e7`, which staging runs. Then gates 8 to 10 ([plan](staging/gate-7-to-10-plan.md)) and the remaining TASK-059 staged release checks. Member management is [built](#member-management-in-the-product--2026-12-25), and it is not on staging.
+Next Task:          Gate 7 with two people on two computers. First publish `b2d1eaf` to staging: it adds member management and the website's fix for [BUG-050](bugs.md#bug-050--an-editor-does-not-see-files-that-only-other-people-have), without which the second person cannot see the first person's files. That needs the owner's approval. Gate 6 [passed](staging/gate-6j-report.md) on 2026-12-25 with `d6a74e7`, which staging runs. Then gates 8 to 10 ([plan](staging/gate-7-to-10-plan.md)) and the remaining TASK-059 staged release checks. Member management is [built](#member-management-in-the-product--2026-12-25) and passed Linux CI.
 Blocked Tasks:      - Hosted tests: they need their own approval and a staging deployment from the commit under test. Production deployment is refused.
                     - TASK-061 is fixed locally only. Its acceptance test, `hosted-runtimes.spec.ts`, passed on staging on 2026-12-24 ([report](staging/gate-6e-report.md)). Gate 6 has passed. Gate 7 row 6 is still due.
                     - TASK-062 is built and tested locally only. No hosted test for it exists yet.
@@ -3000,5 +3000,6 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 - **Found on the way:** the collaboration code stayed valid after a removal, so a removed person could join again as an editor. A removal now replaces the code. New codes come from a cryptographic random source instead of `Math.random`.
 - **Tests:** `projectMembers.test.ts` (who may do what), `memberManagement.test.ts` (real Worker and room in the local engine, simulated database, with races and failures), `MembersDialog.test.tsx`.
+- **Linux CI for `b2d1eaf`:** 1,637 passed, 0 failed, 1 skipped (1,638 in 146 files). The three test files ran there with 11, 8 and 5 tests.
 - **Not included:** transferring ownership, leaving a project, and invitations by email.
 - **Acceptance:** rows 4 and 18 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers) with two people on staging.
