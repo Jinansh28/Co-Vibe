@@ -14,6 +14,7 @@ import {
   ServiceUnavailableError,
   WriteError,
 } from './serviceErrors.js';
+import { firstWorkspaceId, inOpeningOrder } from './firstWorkspace.js';
 import { databaseFetch, requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
 
 function generateUUID(): string {
@@ -42,7 +43,8 @@ export type GetProjectResult =
   | { status: 'forbidden' };
 
 export type CreateWorkspaceResult =
-  | { status: 'ok'; workspace: Workspace }
+  /** `created` is false if the project already had this workspace. */
+  | { status: 'ok'; workspace: Workspace; created: boolean }
   | { status: 'invalid_id' }
   | { status: 'not_found' }
   | { status: 'forbidden'; message?: string };
@@ -445,7 +447,10 @@ export class SupabaseProjectService implements IProjectService {
       return { status: 'forbidden' };
     }
 
-    const workspaces: Workspace[] = (projectRow.workspaces || []).map(mapWorkspace);
+    const workspaces = inOpeningOrder(
+      projectRow.id,
+      (projectRow.workspaces || []).map(mapWorkspace)
+    );
 
     return {
       status: 'ok',
@@ -503,13 +508,10 @@ export class SupabaseProjectService implements IProjectService {
       if (row.projects) {
         const rawProject = row.projects as any;
         const project = mapProject(rawProject);
-        const workspaces: Workspace[] = Array.isArray(rawProject.workspaces)
-          ? rawProject.workspaces
-              .map(mapWorkspace)
-              .sort((a: Workspace, b: Workspace) =>
-                (a.createdAt || '').localeCompare(b.createdAt || '')
-              )
-          : [];
+        const workspaces = inOpeningOrder(
+          project.id,
+          Array.isArray(rawProject.workspaces) ? rawProject.workspaces.map(mapWorkspace) : []
+        );
         result.push({
           ...project,
           role: row.role as ProjectMemberRole | undefined,
@@ -572,21 +574,40 @@ export class SupabaseProjectService implements IProjectService {
       return { status: 'forbidden', message: 'Viewer role cannot create workspaces' };
     }
 
+    const existing = await this.readWorkspaces(projectRow.id);
+    if (!existing) return this.fallback.createWorkspace(projectId, authUserId, input);
+    if (input.onlyIfNone && existing.length)
+      return { status: 'ok', workspace: existing[0], created: false };
+
     const now = new Date().toISOString();
-    const workspaceRow = {
-      project_id: projectId,
-      name: input.name,
-      active_branch: input.activeBranch || 'main',
-      created_at: now,
-      updated_at: now,
-    };
+    const insert = (id?: string) =>
+      this.client
+        .from('workspaces')
+        .insert({
+          ...(id ? { id } : {}),
+          project_id: projectRow.id,
+          name: input.name,
+          active_branch: input.activeBranch || 'main',
+          created_at: now,
+          updated_at: now,
+        })
+        .select('*')
+        .single();
 
-    const { data: wsData, error: wsErr } = await this.client
-      .from('workspaces')
-      .insert(workspaceRow)
-      .select('*')
-      .single();
+    // Another ID is used only after a saved workspace was seen. So the first one that is saved
+    // always has the fixed ID, and the database refuses a second one (BUG-049).
+    let answer = await insert(existing.length ? undefined : firstWorkspaceId(projectRow.id));
+    if (!existing.length && answer.error?.code === '23505') {
+      // Somebody else saved the first workspace since the list was read.
+      if (input.onlyIfNone) {
+        const [first] = (await this.readWorkspaces(projectRow.id)) ?? [];
+        if (!first) throw new WriteError('not_saved');
+        return { status: 'ok', workspace: first, created: false };
+      }
+      answer = await insert();
+    }
 
+    const { data: wsData, error: wsErr } = answer;
     if (this.tableMissing(wsErr)) {
       return this.fallback.createWorkspace(projectId, authUserId, input);
     }
@@ -595,7 +616,21 @@ export class SupabaseProjectService implements IProjectService {
       throw new Error(`Failed to create workspace: ${wsErr?.message}`);
     }
 
-    return { status: 'ok', workspace: mapWorkspace(wsData) };
+    return { status: 'ok', workspace: mapWorkspace(wsData), created: true };
+  }
+
+  /** All workspaces of a project in opening order, or null if the table does not exist. */
+  private async readWorkspaces(projectId: string): Promise<Workspace[] | null> {
+    const { data, error } = await this.client
+      .from('workspaces')
+      .select('*')
+      .eq('project_id', projectId)
+      .order('created_at')
+      .order('id');
+    if (this.tableMissing(error)) return null;
+    // An empty list lets a workspace be created, so a failure must not look like one.
+    assertQueryAvailable('list workspaces', error);
+    return inOpeningOrder(projectId, (data ?? []).map(mapWorkspace));
   }
 
   public async listWorkspaces(
@@ -644,22 +679,9 @@ export class SupabaseProjectService implements IProjectService {
       return { status: 'forbidden' };
     }
 
-    const { data: wsRows, error: wsErr } = await this.client
-      .from('workspaces')
-      .select('*')
-      .eq('project_id', projectId)
-      // The website opens the first one, so everybody must get the same order every time.
-      .order('created_at')
-      .order('id');
-
-    if (this.tableMissing(wsErr)) {
-      return this.fallback.listWorkspaces(projectId, authUserId);
-    }
-
-    // An empty list lets the dashboard create a workspace, so a failure must not look like one.
-    assertQueryAvailable('list workspaces', wsErr);
-
-    return { status: 'ok', workspaces: (wsRows ?? []).map(mapWorkspace) };
+    const workspaces = await this.readWorkspaces(projectRow.id);
+    if (!workspaces) return this.fallback.listWorkspaces(projectId, authUserId);
+    return { status: 'ok', workspaces };
   }
 
   public async checkWorkspaceMembership(
@@ -1007,12 +1029,7 @@ export class InMemoryProjectService implements IProjectService {
       }
     }
 
-    const workspaces: Workspace[] = [];
-    for (const ws of this.workspaces.values()) {
-      if (ws.projectId === projectId) {
-        workspaces.push(ws);
-      }
-    }
+    const workspaces = this.workspacesOf(projectId);
 
     return {
       status: 'ok',
@@ -1048,9 +1065,7 @@ export class InMemoryProjectService implements IProjectService {
     for (const [projectId, role] of accessibleMemberships.entries()) {
       const proj = this.projects.get(projectId);
       if (proj) {
-        const projectWorkspaces = Array.from(this.workspaces.values())
-          .filter((ws) => ws.projectId === projectId)
-          .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+        const projectWorkspaces = this.workspacesOf(projectId);
         result.push({
           ...proj,
           role,
@@ -1092,9 +1107,13 @@ export class InMemoryProjectService implements IProjectService {
       return { status: 'forbidden', message: 'Viewer role cannot create workspaces' };
     }
 
+    const existing = this.workspacesOf(projectId);
+    if (input.onlyIfNone && existing.length)
+      return { status: 'ok', workspace: existing[0], created: false };
+
     const now = new Date().toISOString();
     const workspace: Workspace = {
-      id: generateUUID(),
+      id: existing.length ? generateUUID() : firstWorkspaceId(projectId),
       projectId,
       name: input.name,
       activeBranch: input.activeBranch || 'main',
@@ -1103,7 +1122,14 @@ export class InMemoryProjectService implements IProjectService {
     };
 
     this.workspaces.set(workspace.id, workspace);
-    return { status: 'ok', workspace };
+    return { status: 'ok', workspace, created: true };
+  }
+
+  private workspacesOf(projectId: string): Workspace[] {
+    return inOpeningOrder(
+      projectId,
+      Array.from(this.workspaces.values()).filter((ws) => ws.projectId === projectId)
+    );
   }
 
   public async listWorkspaces(
@@ -1130,14 +1156,7 @@ export class InMemoryProjectService implements IProjectService {
       return { status: 'forbidden' };
     }
 
-    const result: Workspace[] = [];
-    for (const ws of this.workspaces.values()) {
-      if (ws.projectId === projectId) {
-        result.push(ws);
-      }
-    }
-
-    return { status: 'ok', workspaces: result };
+    return { status: 'ok', workspaces: this.workspacesOf(projectId) };
   }
 
   public async checkWorkspaceMembership(

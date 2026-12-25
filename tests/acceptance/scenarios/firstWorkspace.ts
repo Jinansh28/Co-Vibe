@@ -5,8 +5,8 @@ import type { Fixture, Identity } from '../fixture.ts';
 const WAIT = { timeout: 45_000 };
 
 /**
- * Two people open a new project for the first time at the same moment, in two browsers. Both must
- * work in one workspace, also after they open the project again (BUG-049).
+ * Two people open a new project for the first time at the same moment, in two browsers. The project
+ * must get one workspace, and both must work in it, also after they open the project again (BUG-049).
  */
 export async function firstWorkspaceScenario(
   fixture: Fixture,
@@ -72,19 +72,32 @@ export async function firstWorkspaceScenario(
   }
   const opened = await meet('First visit');
   const created = await fixture.rows('workspaces', { project_id: project.id });
-  assert.equal(created.length, 2, `${created.length} workspaces instead of 2 were created`);
-  const [oldest] = created.sort(
-    (x, y) =>
-      Date.parse(x.created_at) - Date.parse(y.created_at) || (String(x.id) < String(y.id) ? -1 : 1)
+  assert.equal(created.length, 1, `${created.length} workspaces instead of 1 were created`);
+  assert.equal(opened, created[0].id, 'They did not open the saved workspace');
+
+  // A browser that saw the empty list, and whose request arrives only now, gets the same one.
+  const late = await fixture.post(b.actor, `/api/v1/projects/${project.id}/workspaces`, {
+    name: 'Main Workspace',
+    onlyIfNone: true,
+  });
+  const answer = (await late.json()) as { workspace?: { id: string } };
+  assert.deepEqual(
+    [late.status, answer.workspace?.id],
+    [200, opened],
+    'A late first visit differs'
   );
-  assert.equal(opened, oldest.id, 'They did not open the older workspace');
+  assert.deepEqual(
+    await fixture.rows('workspaces', { project_id: project.id }),
+    created,
+    'A late first visit changed the saved workspaces'
+  );
 
   // The dashboard now knows a workspace. It must be the same one.
   await Promise.all(people.map(({ page }) => page.reload()));
   assert.equal(await meet('Second visit'), opened, 'The second visit opened another workspace');
   fixture.report(
     'FIRST_WORKSPACE',
-    'two first visits at the same moment created two workspaces, and both people opened the ' +
-      'older one, also after a reload'
+    'two first visits at the same moment created one workspace, and both people opened it, ' +
+      'also after a reload. A late first visit got the same one'
   );
 }

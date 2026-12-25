@@ -59,14 +59,19 @@ async function resolveProjectWorkspaceId(
     {
       method: 'POST',
       headers,
-      body: JSON.stringify({ name: 'Main Workspace', activeBranch: 'main' }),
+      body: JSON.stringify({
+        name: 'Main Workspace',
+        activeBranch: 'main',
+        // Somebody else may have created one since the list was read (BUG-049).
+        onlyIfNone: true,
+      }),
     }
   ).catch(() => null);
   if (createRes?.ok) {
     const createdData = await createRes.json().catch(() => ({}));
     const createdId = createdData?.workspace?.id;
     if (isValidUuid(createdId)) {
-      // Somebody else may have created one at the same moment. Both people must open the same one.
+      // The list decides which one is opened, so that everybody opens the same one.
       const current = await list();
       if (!current) return {};
       return current.length > 0 ? first(current) : { workspaceId: createdId, workspaceCount: 1 };

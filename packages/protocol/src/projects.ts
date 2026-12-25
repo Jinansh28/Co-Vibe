@@ -17,6 +17,8 @@ export type CreateProjectInput = z.infer<typeof CreateProjectSchema>;
 export const CreateWorkspaceSchema = z.object({
   name: z.string().trim().min(1, 'Workspace name is required'),
   activeBranch: z.string().optional(),
+  /** A first visit: if the project already has a workspace, answer with that one and add nothing. */
+  onlyIfNone: z.boolean().optional(),
 });
 export type CreateWorkspaceInput = z.infer<typeof CreateWorkspaceSchema>;
 

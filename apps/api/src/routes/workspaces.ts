@@ -72,7 +72,7 @@ workspaceRoutes.post('/:id/workspaces', async (c) => {
     {
       workspace: res.workspace,
     },
-    201
+    res.created ? 201 : 200
   );
 });
 

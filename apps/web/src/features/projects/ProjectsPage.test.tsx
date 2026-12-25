@@ -364,9 +364,11 @@ describe('ProjectsPage Component', () => {
       const mine = '22222222-2222-4333-8444-555555555555';
       const open = vi.fn();
       let created = false;
+      let body: unknown;
       const request = vi.spyOn(global, 'fetch').mockImplementation(async (_url, init) => {
         if (init?.method === 'POST') {
           created = true;
+          body = JSON.parse(String(init.body));
           return Response.json({ workspace: { id: mine } }, { status: 201 });
         }
         // The other person's workspace is saved after the first list, and before this one's.
@@ -389,6 +391,8 @@ describe('ProjectsPage Component', () => {
           fireEvent.click(screen.getByRole('button', { name: 'Open workspace for New project' }));
         });
         expect(created).toBe(true);
+        // Without this, a request that arrives late adds a second workspace.
+        expect(body).toMatchObject({ onlyIfNone: true });
         if (opens) expect(open.mock.calls[0]?.slice(0, 2)).toEqual([id, theirs]);
         else expect(open).not.toHaveBeenCalled();
       } finally {

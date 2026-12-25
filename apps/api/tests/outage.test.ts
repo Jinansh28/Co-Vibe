@@ -52,7 +52,7 @@ const protectedRoutes: Route[] = [
     'POST',
     `/api/v1/projects/${PROJECT_ID}/workspaces`,
     { name: 'New' },
-    ['projects', 'users', 'project_members'],
+    ['projects', ...membership],
   ],
   [
     'join project',

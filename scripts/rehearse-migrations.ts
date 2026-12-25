@@ -9,6 +9,7 @@ import {
   verifySchema,
   type DatabaseExecutor,
 } from './migrate.ts';
+import { firstWorkspaceId } from '../apps/api/src/services/firstWorkspace.ts';
 
 /**
  * Runs every migration against a throwaway local PostgreSQL that copies the limits of a new
@@ -201,6 +202,68 @@ async function checkOperations(
   expectation(count === 4, 'operations: every step of an operation is in the audit log');
 }
 
+/**
+ * BUG-049 needs the database itself to refuse a second first workspace. Each session is another
+ * request of the Worker, and none of them can see a workspace that is not committed yet.
+ */
+async function checkFirstWorkspace(connect: () => Promise<DatabaseExecutor>): Promise<void> {
+  const sessions = await Promise.all(Array.from({ length: 8 }, connect));
+  const [one, two] = sessions;
+  const rows = async (session: DatabaseExecutor, sql: string, params: unknown[]) =>
+    ((await session.query(sql, params)) as { rows: Array<{ id: string }> }).rows;
+  const [owner] = await rows(one, 'SELECT id FROM public.users LIMIT 1', []);
+  const newProject = async () =>
+    (
+      await rows(
+        one,
+        "INSERT INTO public.projects (owner_id, name) VALUES ($1, 'First visit') RETURNING id",
+        [owner.id]
+      )
+    )[0].id;
+  const saved = (session: DatabaseExecutor, project: string) =>
+    rows(session, 'SELECT id FROM public.workspaces WHERE project_id = $1', [project]);
+  const create = (session: DatabaseExecutor, project: string) =>
+    rows(
+      session,
+      "INSERT INTO public.workspaces (id, project_id, name) VALUES ($1, $2, 'Main') RETURNING id",
+      [firstWorkspaceId(project), project]
+    ).then(
+      () => 'created',
+      (err: { code?: string }) => err.code
+    );
+
+  for (const end of ['COMMIT', 'ROLLBACK'] as const) {
+    const project = await newProject();
+    await one.query('BEGIN');
+    await create(one, project);
+    const unseen = (await saved(two, project)).length === 0;
+    let answered = false;
+    const second = create(two, project).finally(() => (answered = true));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expectation(unseen && !answered, 'first workspace: a second visit waits for the first one');
+    await one.query(end);
+    const result = await second;
+    const found = await saved(two, project);
+    expectation(
+      found.length === 1 &&
+        found[0].id === firstWorkspaceId(project) &&
+        result === (end === 'COMMIT' ? '23505' : 'created'),
+      end === 'COMMIT'
+        ? 'first workspace: then it is refused, and finds the saved one'
+        : 'first workspace: it creates the workspace itself if the first one was not saved'
+    );
+  }
+
+  const project = await newProject();
+  const results = await Promise.all(sessions.map((session) => create(session, project)));
+  expectation(
+    results.filter((result) => result === 'created').length === 1 &&
+      results.filter((result) => result === '23505').length === sessions.length - 1 &&
+      (await saved(one, project)).length === 1,
+    `first workspace: ${sessions.length} visits at the same moment save one`
+  );
+}
+
 await runCommand(async () => {
   selectEnvironment(process.argv.slice(2), ['local']);
   const { Client } = (await import('pg')).default;
@@ -275,6 +338,7 @@ await runCommand(async () => {
           return { query: (sql: string, params?: unknown[]) => session.query(sql, params) };
         };
         await checkOperations(admin, await asServer(), asServer);
+        await checkFirstWorkspace(asServer);
         await client.end();
       }
       await admin.end();
