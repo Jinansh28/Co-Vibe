@@ -15,6 +15,7 @@ import {
 } from './lib/guard.ts';
 import { loadManifest, type StagingManifest } from './lib/manifest.ts';
 import { migrateStaging } from './staging/database.ts';
+import { loadPlanName, loadTarget, runLoadTest } from './staging/load.ts';
 import { loadRuntimeSettings, startRuntime } from './staging/runtime.ts';
 import {
   cleanUp,
@@ -88,7 +89,7 @@ async function waitForDeployment(check: () => Promise<void>): Promise<void> {
 }
 
 /** Options besides --target. Every other command refuses any option. */
-const OPTIONS: Record<string, string[]> = { 'test:cleanup': ['id'] };
+const OPTIONS: Record<string, string[]> = { 'test:cleanup': ['id'], load: ['plan'] };
 
 export const commands: Record<
   string,
@@ -208,6 +209,23 @@ export const commands: Record<
     });
     await confirmTarget(manifest.environment);
     runHostedTests(manifest, commit, process.env);
+  },
+
+  /** BUG-026: how long edits wait for their permission check while 5 or 20 people type. */
+  async load(manifest, args) {
+    const plan = loadPlanName(option(args, 'plan'));
+    const commit = requireCleanTree();
+    const target = loadTarget(manifest, process.env);
+    await checkWorkerHealth(manifest, commit);
+    showTarget('Hosted load test (this creates and deletes test accounts)', {
+      environment: manifest.environment,
+      database: manifest.supabase.projectRef,
+      worker: manifest.cloudflare.workerUrl,
+      plan,
+      commit,
+    });
+    await confirmTarget(manifest.environment);
+    await runLoadTest(target, plan, commit);
   },
 
   /** Lists only. Without a key it reads the local journal and contacts nothing. */

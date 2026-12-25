@@ -17,6 +17,7 @@ import { loadManifest, manifestChecksum, parseManifest } from './lib/manifest';
 import { hostedRequested, hostedTarget, resolveBaseURL } from '../tests/e2e/hostedTarget';
 import { commands } from './staging';
 import { resolveStagingDatabase } from './staging/database';
+import { LOAD_PLANS, loadTarget } from './staging/load';
 import { testEmail } from './staging/testResources';
 import { checkRuntimeSettings, refuseNearbyEnvFiles } from './staging/runtime';
 import {
@@ -740,6 +741,42 @@ describe('confirmation and output', () => {
   });
 });
 
+describe('load test', () => {
+  const env = {
+    STAGING_SUPABASE_SECRET_KEY: SECRET,
+    STAGING_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE,
+  };
+
+  it('takes every address from the manifest, and needs both keys', () => {
+    const manifest = loadManifest();
+    expect(loadTarget(manifest, env)).toMatchObject({
+      evidence: 'HOSTED',
+      api: manifest.cloudflare.workerUrl,
+      supabase: manifest.supabase.url,
+      projectRef: manifest.supabase.projectRef,
+    });
+    for (const name of Object.keys(env))
+      expect(() => loadTarget(manifest, { ...env, [name]: undefined })).toThrow(name);
+    const swapped = { ...env, STAGING_SUPABASE_PUBLISHABLE_KEY: env.STAGING_SUPABASE_SECRET_KEY };
+    expect(() => loadTarget(manifest, swapped)).toThrow(/public/);
+  });
+
+  it('knows exactly the planned runs, in a form that the command can load', () => {
+    // Node removes the types itself here, unlike Vitest, and refuses some TypeScript.
+    const code = `
+      const { PLANS } = await import('./tests/acceptance/load/plans.ts');
+      await import('./tests/acceptance/load/scenario.ts');
+      await import('./tests/acceptance/fixture.ts');
+      console.log(Object.keys(PLANS).join());`;
+    const result = spawnSync(
+      process.execPath,
+      ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', code],
+      { cwd: rootDir, encoding: 'utf8', env: childEnv({}) }
+    );
+    expect(result.stdout.trim() || result.stderr).toBe(LOAD_PLANS.join());
+  });
+});
+
 describe('commands as run from package.json', () => {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const run = (file: string, args: string[] = []) => {
@@ -781,6 +818,9 @@ describe('commands as run from package.json', () => {
     ['staging.ts', ['worker:deploy', '--target=production']],
     ['staging.ts', ['db:migrate', '--target=development']],
     ['staging.ts', ['worker:deploy', '--target=staging', '--force']],
+    ['staging.ts', ['load', '--target=staging']],
+    ['staging.ts', ['load', '--target=staging', '--plan=100']],
+    ['staging.ts', ['load', '--target=production', '--plan=probe']],
   ])('%s %j is refused', (file, args) => {
     const { code, output } = run(file, args);
     expect(code).toBe(EXIT.mismatch);

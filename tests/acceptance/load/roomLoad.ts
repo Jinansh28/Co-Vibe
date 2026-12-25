@@ -1,0 +1,286 @@
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { rootDir } from '../../../scripts/lib/guard.ts';
+
+// The same packages as the Worker, as in `roomClient.ts`.
+const api = createRequire(path.join(rootDir, 'apps/api/package.json'));
+const Y = api('yjs');
+const encoding = api('lib0/encoding');
+const decoding = api('lib0/decoding');
+
+/** The agreed limit for BUG-026. A measured 299 ms is already too close, because clocks round. */
+export const TARGET_MS = 300;
+const ROUNDING_MS = 1;
+/** Above this, the generator itself was late, so its figures say nothing about the room. */
+const MAX_SCHEDULE_DELAY_MS = 20;
+const FILE = 'src/shared.ts';
+const MESSAGE_SYNC = 0;
+const MESSAGE_AWARENESS = 1;
+const SYNC_UPDATE = 2;
+
+export interface LoadPlan {
+  people: number;
+  editsPerSecond: number;
+  quietMs: number;
+  warmupMs: number;
+  measuredMs: number;
+  /** How long edits may still arrive after the last one was sent. */
+  settleMs: number;
+  /** The slowest part of this length is reported, so a short bad period stays visible. */
+  windowMs: number;
+}
+export interface Quantiles {
+  count: number;
+  p50: number;
+  p95: number;
+  p99: number;
+  max: number;
+  /** How many took `TARGET_MS` or longer. */
+  late: number;
+}
+export type Verdict = 'pass' | 'not_conclusive' | 'failed' | 'invalid';
+export interface LoadResult {
+  verdict: Verdict;
+  reasons: string[];
+  people: number;
+  edits: number;
+  /** One edit alone: from sending until the first other person has it. */
+  quiet: Quantiles;
+  /** The same under load. It contains the whole permission wait, so it can never be shorter. */
+  firstDelivery: Quantiles;
+  /** From sending until each other person has it. */
+  everyDelivery: Quantiles;
+  slowestWindowP95: number;
+  scheduleDelay: Quantiles;
+  /** Edits that at least one person never received, in any phase. */
+  missing: number;
+  closed: number[];
+}
+
+/** The smallest value that at least this share of all values does not exceed. */
+export function quantile(sorted: ArrayLike<number>, share: number): number {
+  if (!sorted.length) return Number.NaN;
+  return sorted[Math.max(0, Math.ceil(share * sorted.length) - 1)];
+}
+
+export function quantiles(values: Iterable<number>): Quantiles {
+  const sorted = Float64Array.from(values).sort();
+  const round = (value: number) => Math.round(value * 10) / 10;
+  return {
+    count: sorted.length,
+    p50: round(quantile(sorted, 0.5)),
+    p95: round(quantile(sorted, 0.95)),
+    p99: round(quantile(sorted, 0.99)),
+    max: round(quantile(sorted, 1)),
+    late: sorted.filter((value) => value >= TARGET_MS).length,
+  };
+}
+
+type Judged = Pick<LoadResult, 'missing' | 'closed' | 'firstDelivery' | 'scheduleDelay'>;
+
+/**
+ * Every edit waits for its permission before the room sends it on. Its delivery is therefore never
+ * shorter than that wait, and the p95 of delivery is never below the p95 of the wait. A fast
+ * delivery proves a fast check. A slow one can also be the network, so it decides nothing.
+ */
+export function judge(result: Judged): { verdict: Verdict; reasons: string[] } {
+  const lost: string[] = [];
+  if (result.closed.length) lost.push(`connections closed with ${result.closed.join(', ')}`);
+  if (result.missing) lost.push(`${result.missing} edits did not reach everyone`);
+  if (lost.length) return { verdict: 'failed', reasons: lost };
+  if (!result.firstDelivery.count) return { verdict: 'invalid', reasons: ['nothing was measured'] };
+  if (result.scheduleDelay.p99 > MAX_SCHEDULE_DELAY_MS)
+    return {
+      verdict: 'invalid',
+      reasons: [`this computer was late by ${result.scheduleDelay.p99} ms at p99`],
+    };
+  if (result.firstDelivery.p95 < TARGET_MS - ROUNDING_MS) return { verdict: 'pass', reasons: [] };
+  return {
+    verdict: 'not_conclusive',
+    reasons: [`delivery p95 is ${result.firstDelivery.p95} ms. The room's own wait is unknown`],
+  };
+}
+
+/** Client and clock of the first item in an edit. The room passes on each frame unchanged. */
+function readEdit(frame: Uint8Array): { client: number; clock: number } | null {
+  const decoder = decoding.createDecoder(frame);
+  if (decoding.readVarUint(decoder) !== MESSAGE_SYNC) return null;
+  if (decoding.readVarUint(decoder) !== SYNC_UPDATE) return null;
+  const update = decoding.createDecoder(decoding.readVarUint8Array(decoder));
+  if (decoding.readVarUint(update) !== 1) return null; // people in this update
+  decoding.readVarUint(update); // items
+  return { client: decoding.readVarUint(update), clock: decoding.readVarUint(update) };
+}
+
+class Person {
+  readonly doc = new Y.Doc();
+  readonly sentAt: number[] = [];
+  /** How often each of this person's edits arrived, and when it arrived first. */
+  readonly arrivals: number[] = [];
+  readonly firstAt: number[] = [];
+  closedWith: number | undefined;
+  private frame: Uint8Array | undefined;
+
+  readonly socket: WebSocket;
+
+  constructor(socket: WebSocket) {
+    this.socket = socket;
+    socket.binaryType = 'arraybuffer';
+    socket.addEventListener('close', (event) => (this.closedWith ??= event.code));
+    this.doc.on('update', (update: Uint8Array) => {
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, MESSAGE_SYNC);
+      encoding.writeVarUint(encoder, SYNC_UPDATE);
+      encoding.writeVarUint8Array(encoder, update);
+      this.frame = encoding.toUint8Array(encoder);
+    });
+  }
+
+  /** Types one character after the person's own last one. */
+  edit(): void {
+    const text = this.doc.getText(FILE);
+    text.insert(text.length, 'x');
+    this.sentAt.push(performance.now());
+    this.arrivals.push(0);
+    this.firstAt.push(Number.NaN);
+    // A closed connection keeps its edits as missing. They are not left out.
+    if (this.socket.readyState === WebSocket.OPEN) this.socket.send(this.frame!);
+  }
+
+  presence(): void {
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
+    encoding.writeVarUint8Array(encoder, new Uint8Array(60));
+    if (this.socket.readyState === WebSocket.OPEN) this.socket.send(encoding.toUint8Array(encoder));
+  }
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+
+/** Calls `act` at fixed times. A slow room does not slow it down, as it would not slow people. */
+async function onSchedule(
+  from: number,
+  until: number,
+  everyMs: number,
+  act: () => void,
+  delays?: number[]
+): Promise<void> {
+  for (let next = from; next < until; next += everyMs) {
+    await sleep(next - performance.now());
+    delays?.push(performance.now() - next);
+    act();
+  }
+}
+
+/**
+ * Opens one connection for each person, types on a fixed schedule and measures how long every edit
+ * takes to reach the others. All people are in this process, so there is only one clock.
+ */
+export async function runLoad(
+  plan: LoadPlan,
+  connect: (index: number) => string | URL,
+  onProgress: (text: string) => void = () => {}
+): Promise<LoadResult> {
+  const people: Person[] = [];
+  const byClient = new Map<number, Person>();
+  const delays: number[] = [];
+  const every: number[] = [];
+  let measuredFrom = Infinity;
+  const closed = () => people.flatMap(({ closedWith }) => closedWith ?? []);
+  try {
+    for (let index = 0; index < plan.people; index++) {
+      const person = new Person(new WebSocket(connect(index)));
+      people.push(person);
+      byClient.set(person.doc.clientID, person);
+      person.socket.addEventListener('message', ({ data }) => {
+        const now = performance.now();
+        if (!(data instanceof ArrayBuffer)) return;
+        const edit = readEdit(new Uint8Array(data));
+        const sender = edit && byClient.get(edit.client);
+        // Each edit is one character, so its number is its clock.
+        if (!sender || sender.arrivals[edit.clock] === undefined) return;
+        if (sender.arrivals[edit.clock]++ === 0) sender.firstAt[edit.clock] = now;
+        const sentAt = sender.sentAt[edit.clock];
+        if (sentAt >= measuredFrom) every.push(now - sentAt);
+      });
+      await new Promise<void>((resolve, reject) => {
+        person.socket.addEventListener('open', () => resolve(), { once: true });
+        person.socket.addEventListener(
+          'error',
+          () => reject(new Error(`Person ${index + 1} could not connect`)),
+          { once: true }
+        );
+      });
+    }
+
+    const quietFrom = performance.now();
+    await onSchedule(quietFrom, quietFrom + plan.quietMs, 1000, () => people[0].edit());
+    await sleep(quietFrom + plan.quietMs - performance.now());
+    const quietEdits = people[0].sentAt.length;
+
+    const from = performance.now();
+    measuredFrom = from + plan.warmupMs;
+    const until = measuredFrom + plan.measuredMs;
+    const interval = 1000 / plan.editsPerSecond;
+    onProgress(`everyone edits for ${Math.round((until - from) / 1000)} s`);
+    // A lost connection already decides the result, so the rest would only cost requests.
+    const stopped = () => closed().length > 0;
+    await Promise.all(
+      people.flatMap((person) => {
+        const offset = Math.random() * interval;
+        return [
+          onSchedule(
+            from + offset,
+            until,
+            interval,
+            () => void (stopped() || person.edit()),
+            delays
+          ),
+          onSchedule(from + Math.random() * 1000, until, 1000, () => {
+            if (!stopped()) person.presence();
+          }),
+        ];
+      })
+    );
+
+    const complete = (person: Person) =>
+      person.arrivals.every((arrivals) => arrivals >= plan.people - 1);
+    const deadline = performance.now() + plan.settleMs;
+    while (!people.every(complete) && !stopped() && performance.now() < deadline) await sleep(50);
+
+    const quiet: number[] = [];
+    const first: number[] = [];
+    const windows: number[][] = [];
+    let missing = 0;
+    people.forEach((person, index) =>
+      person.sentAt.forEach((sentAt, number) => {
+        if (person.arrivals[number] < plan.people - 1) missing++;
+        const took = person.firstAt[number] - sentAt;
+        if (Number.isNaN(took)) return;
+        if (index === 0 && number < quietEdits) quiet.push(took);
+        else if (sentAt >= measuredFrom) {
+          first.push(took);
+          (windows[Math.floor((sentAt - measuredFrom) / plan.windowMs)] ??= []).push(took);
+        }
+      })
+    );
+    const measured = {
+      people: plan.people,
+      edits: people.reduce((sum, person) => sum + person.sentAt.length, 0),
+      quiet: quantiles(quiet),
+      firstDelivery: quantiles(first),
+      everyDelivery: quantiles(every),
+      slowestWindowP95: Math.max(...windows.filter(Boolean).map((part) => quantiles(part).p95)),
+      scheduleDelay: quantiles(delays),
+      missing,
+      closed: closed(),
+    };
+    return { ...measured, ...judge(measured) };
+  } finally {
+    for (const { socket, doc } of people) {
+      socket.close(1000);
+      doc.destroy();
+    }
+  }
+}
