@@ -4,7 +4,7 @@
 
 **Gate 6 passed on 2026-12-25** with `d6a74e7`, 11 of 11 hosted tests, see the [report](gate-6j-report.md). The status above is older.
 
-**Candidate:** `b2d1eaf0f1bf7aac6c4e3a89f1c4c5ba21b62259` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). It is **not published** and needs its own approval. Compared with `d6a74e7`, it adds [member management](../task.md#member-management-in-the-product--2026-12-25) (Worker and website) and the website's fix for [BUG-050](../bugs.md#bug-050--an-editor-does-not-see-files-that-only-other-people-have), which gate 7 needs. It contains `995d151`, which was approved and not published. No migration, dependency or setting changes. The way back is `d6a74e7`.
+**Candidate:** `13e1d90b63644bcdf5d4bfc86e82728d06c95e00` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). It is **not published**. Compared with `b2d1eaf`, which staging runs since 2026-12-25, it adds the messages of [BUG-051](../bugs.md#bug-051--the-site-does-not-say-why-files-access-or-agent-commands-are-missing) and one Worker setting, `ROOM_LOCATION_HINT`, that creates new rooms near the database. No migration and no dependency changes. The way back is `b2d1eaf`.
 
 **Staging now:** the Worker and the site run `d6a74e7` since 2026-12-25. The database has migrations 001 to 012.
 

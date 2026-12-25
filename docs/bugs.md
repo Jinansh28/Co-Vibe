@@ -333,7 +333,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-026** | An already-open collaboration socket retains its former editing role, or access after removal                                               | S1       | API Worker / Collaboration / AuthZ         | **OPEN**                            | 2026-12-22 | TASK-064. Staging checks due                                          |
 | **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED**                           | 2026-12-23 | TASK-063                                                              |
 | **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED**                           | 2026-12-23 | TASK-063                                                              |
-| **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-063                                                              |
+| **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **VERIFIED ON STAGING**             | 2026-12-23 | TASK-063                                                              |
 | **BUG-030** | The Worker reports success for database writes that failed                                                                                  | S1       | API Worker / Agent history / Workspaces    | **VERIFIED ON STAGING**             | 2026-12-23 | TASK-068                                                              |
 | **BUG-031** | CI fails on `main` because Git fixtures need a global Git identity                                                                          | S2       | CI / packages/git tests                    | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-032** | Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests                       | S1       | API Worker / Runtime                       | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
@@ -341,21 +341,25 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-034** | Migrations fail or lock the Worker out on a new Supabase project                                                                            | S1       | Database                                   | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-035** | Deployment, migration and hosted-test commands reach production or development by default                                                   | S1       | Scripts / CI                               | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-066                                                              |
-| **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-067                                                              |
+| **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **VERIFIED ON STAGING**             | 2026-12-23 | TASK-067                                                              |
 | **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-067                                                              |
-| **BUG-039** | Code in the sandbox can run a program on the host through Git settings, hooks and filters                                                   | S0       | Runtime / Git                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-062, before part 3                                               |
+| **BUG-039** | Code in the sandbox can run a program on the host through Git settings, hooks and filters                                                   | S0       | Runtime / Git                              | **VERIFIED ON STAGING**             | 2026-12-23 | TASK-062, before part 3                                               |
 | **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | Found in the test reliability work                                    |
-| **BUG-041** | A stopped or timed-out command leaves its child processes running in the sandbox                                                            | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the live tests of TASK-062                                   |
-| **BUG-042** | The approval card can hide the script that a command really starts                                                                          | S1       | Runtime / API Worker / Agent approval      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the review of the Zod upgrade                                |
+| **BUG-041** | A stopped or timed-out command leaves its child processes running in the sandbox                                                            | S2       | Runtime / Processes                        | **VERIFIED ON STAGING**             | 2026-12-24 | Found in the live tests of TASK-062                                   |
+| **BUG-042** | The approval card can hide the script that a command really starts                                                                          | S1       | Runtime / API Worker / Agent approval      | **VERIFIED ON STAGING**             | 2026-12-24 | Found in the review of the Zod upgrade                                |
 | **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the first Docker tests in CI                                 |
-| **BUG-044** | A stopped or timed-out command can be reported as if it ended by itself                                                                     | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by an unstable Docker test in CI                                |
+| **BUG-044** | A stopped or timed-out command can be reported as if it ended by itself                                                                     | S2       | Runtime / Processes                        | **VERIFIED ON STAGING**             | 2026-12-24 | Found by an unstable Docker test in CI                                |
 | **BUG-045** | The hosted tests cannot reach the local runtime                                                                                             | S2       | Tests / Staging                            | **VERIFIED ON STAGING**             | 2026-12-24 | Found in gate 5. The product is not affected. Blocks gate 6           |
 | **BUG-046** | A computer with a slightly slow clock cannot pair                                                                                           | S2       | Runtime / Pairing                          | **VERIFIED ON STAGING**             | 2026-12-24 | Found by the hosted tests. Pairing works on staging since `000f2e7`   |
 | **BUG-047** | A hosted test expects the former answer to a repeated approval                                                                              | S3       | Tests / Staging                            | **VERIFIED ON STAGING**             | 2026-12-24 | Found by the hosted tests. The product is not affected. Blocks gate 6 |
-| **BUG-048** | An unfinished AI answer is reported as a completed task                                                                                     | S2       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found by reading the failure handling, with Gemini's documentation    |
-| **BUG-049** | Two people can end up in different workspaces of one project                                                                                | S1       | API Worker / Dashboard                     | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found while following an open remark in BUG-023                       |
-| **BUG-050** | An editor does not see files that only other people have                                                                                    | S2       | Web / Explorer                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found while preparing gate 7 with two people                          |
+| **BUG-048** | An unfinished AI answer is reported as a completed task                                                                                     | S2       | Agent                                      | **VERIFIED ON STAGING**             | 2026-12-25 | Found by reading the failure handling, with Gemini's documentation    |
+| **BUG-049** | Two people can end up in different workspaces of one project                                                                                | S1       | API Worker / Dashboard                     | **VERIFIED ON STAGING**             | 2026-12-25 | Found while following an open remark in BUG-023                       |
+| **BUG-050** | An editor does not see files that only other people have                                                                                    | S2       | Web / Explorer                             | **VERIFIED ON STAGING**             | 2026-12-25 | Found while preparing gate 7 with two people                          |
 | **BUG-051** | The site does not say why files, access or agent commands are missing                                                                       | S2       | Web / Explorer, Runtime / Agent            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found while preparing gate 7 with two people                          |
+| **BUG-052** | The site shows a connected runtime after its pairing has ended                                                                              | S3       | Web / Runtime                              | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-053** | A cancelled command is saved as failed                                                                                                      | S3       | Runtime / Agent approval                   | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
+
+**Staging, 2026-12-26.** Staging runs `b2d1eaf`. [Gate 7](staging/gate-7-report.md) ran with two accounts on one Windows computer. It verifies BUG-029, 037, 039, 041, 042, 044, 048, 049 and 050 on staging, for BUG-039 on Windows only. BUG-026 stays open: its functions passed, its speed did not. The next paragraphs are the states before.
 
 **Staging, 2026-12-25.** Staging runs `d6a74e7`, and all 11 hosted tests [passed](staging/gate-6j-report.md). BUG-030, 045, 046 and 047 are verified there, because these tests were their acceptance. BUG-026 stays open until its speed is measured, and every other "staging pending" waits for gate 7. The next paragraph is the state before.
 
@@ -1095,7 +1099,7 @@ PostgreSQL compares UUIDs without case, so both spellings pass authorization. `w
 
 ## BUG-029 — Room documents above the hosted Durable Object value limit stop being saved, with only a server log
 
-**Status:** Fixed locally, staging pending. Not deployed.
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: Fixed locally, staging pending. Not deployed.
 
 **Severity:** S1 (High), potential loss of shared edits.
 
@@ -1290,7 +1294,7 @@ The site sent neither `X-Frame-Options` nor a `frame-ancestors` policy. Another 
 
 ## BUG-037 — The website cannot save the status of an agent task
 
-**Status:** Fixed locally on 2026-12-24, staging pending. Not deployed. Found on 2026-12-23 in TASK-067.
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: Fixed locally on 2026-12-24, staging pending. Not deployed. Found on 2026-12-23 in TASK-067.
 
 **Severity:** S2 (Medium). A finished or failed task keeps its earlier status on the server.
 
@@ -1333,7 +1337,7 @@ The room answered a close message only while the connection still counted as ope
 
 ## BUG-039 — Code in the sandbox can run a program on the host through Git
 
-**Status:** Fixed locally on 2026-12-23, staging pending. Not released, and not yet checked on Linux, macOS or staging. Found while the approval design of TASK-062 was prepared.
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. On Windows only: Linux and macOS are not checked with Docker. Before: Fixed locally on 2026-12-23, staging pending. Not released, and not yet checked on Linux, macOS or staging. Found while the approval design of TASK-062 was prepared.
 
 **Severity:** S0 (Critical). A cloned project or an AI-written file could leave the sandbox and act as the user who runs the runtime.
 
@@ -1404,7 +1408,7 @@ The client then stayed in `connecting` or `reconnecting` without a timer. The ea
 
 ## BUG-041 — A stopped command leaves its child processes running
 
-**Status:** Fixed locally, staging pending. The fix was verified in a real Docker container on Windows. It is not deployed.
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: Fixed locally, staging pending. The fix was verified in a real Docker container on Windows. It is not deployed.
 
 **Severity:** S2 (Medium). After a time limit or a manual stop, the runtime said that a command had ended while processes that it had started, such as the test runner behind `npm test`, continued in the project's sandbox. They used its limited memory and process slots, and could still change project files. The sandbox limits held. Commands of the agent are not affected, because each one has its own sandbox, which is removed.
 
@@ -1426,7 +1430,7 @@ The client then stayed in `connecting` or `reconnecting` without a timer. The ea
 
 ## BUG-042 — The approval card can hide the script that a command really starts
 
-**Status:** Fixed locally, staging pending. The approval system (TASK-062) was never deployed, so no released version had this defect.
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: Fixed locally, staging pending. The approval system (TASK-062) was never deployed, so no released version had this defect.
 
 **Severity:** S1 (High). A person could approve a command while the card named another script, or none. The sandbox limits held: no network, no secrets and only a disposable copy.
 
@@ -1489,7 +1493,7 @@ The sandbox always runs as user 10001. The project belongs to the account of the
 
 ## BUG-044 — A stopped or timed-out command can be reported as if it ended by itself
 
-**Status:** Fixed locally, staging pending. Not deployed. Found on 2026-12-24.
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: Fixed locally, staging pending. Not deployed. Found on 2026-12-24.
 
 **Severity:** S2 (Medium). The command was stopped, but its result was wrong. For an approved command of the agent, the saved result and the audit log could say `failed` with exit code 137 instead of `stopped`. In a terminal, the message about the time limit could be missing. Approval and the limits of the sandbox were not affected.
 
@@ -1606,7 +1610,7 @@ It failed closed: nobody got access through it.
 
 ## BUG-048 — An unfinished AI answer is reported as a completed task
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25, commit `52ec2a7`.
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Only the step limit occurred there. The other endings are covered by simulated answers. Before: FIXED LOCALLY — STAGING PENDING, 2026-12-25, commit `52ec2a7`.
 
 **Severity:** S2. Nobody's work is lost, but the person is told that a task succeeded when it did not.
 
@@ -1631,7 +1635,7 @@ It failed closed: nobody got access through it.
 
 ## BUG-049 — Two people can end up in different workspaces of one project
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25. The hosted test with two browsers [passed](staging/gate-6j-report.md) with `d6a74e7`. Two real people are still due.
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Two accounts on one computer opened a new project 19 ms apart. Before: FIXED LOCALLY — STAGING PENDING, 2026-12-25. The hosted test with two browsers [passed](staging/gate-6j-report.md) with `d6a74e7`. Two real people are still due.
 
 **Severity:** S1. Nothing is deleted, but people do not see each other, and work seems to be gone.
 
@@ -1676,7 +1680,7 @@ The three room tests fail with the former service, because two workspaces are sa
 
 ## BUG-050 — An editor does not see files that only other people have
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25. Staging does not have the fix.
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: FIXED LOCALLY — STAGING PENDING, 2026-12-25. Staging does not have the fix.
 
 **Severity:** S2. Nothing is lost, but the second person sees "Could not load files" or only their own files, so two people cannot start working together.
 
@@ -1716,3 +1720,25 @@ The three room tests fail with the former service, because two workspaces are sa
 **Regression.** `useFiles.test.ts` (both reasons), `AppLayout.room.test.tsx` (the notice after a removal, and none for a viewer), and `pairing.test.ts` (the reason in the progress, with and without Git).
 
 **Limits.** A browser reports a stopped runtime and a refused connection in the same way, so one message covers both. Co-Vibe does not create the Git repository itself.
+
+## BUG-052 — The site shows a connected runtime after its pairing has ended
+
+**Status:** OPEN, 2026-12-26. No release blocker.
+
+**Severity:** S3. Access ends as it should. Only the display is wrong.
+
+**Seen on staging:** B lost the editor role while B's runtime was connected, and got it back shortly after. The top bar still said "Runtime Connected", and the terminal worked. But the Worker answered every Git request with `RUNTIME_OFFLINE`, for several minutes, until B paired again. The site gave no hint. In a second try with a shorter loss of the role, Git kept working, but the site said "Runtime Disconnected".
+
+**Cause:** a lost role ends the connection to the Worker for good, on purpose. The site reads only the local pairing, not that connection. The exact order was not investigated.
+
+**Until then:** open the runtime connection and pair again.
+
+## BUG-053 — A cancelled command is saved as failed
+
+**Status:** OPEN, 2026-12-26. No release blocker.
+
+**Severity:** S3. The sandbox was removed after 2.6 seconds, the task is saved as `cancelled`, and no project file changed.
+
+**Seen on staging:** a person cancelled the task while an approved command ran. The command was saved as `failed` with exit code 137. The [design](architecture.md) says `stopped`.
+
+**Probable cause, not confirmed:** removing the sandbox ends the command, and its exit code arrives before the cancellation is looked at (`apps/runtime/src/server/operationGate.ts`).
