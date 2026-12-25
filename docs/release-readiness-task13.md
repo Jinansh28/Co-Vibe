@@ -166,3 +166,7 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 - Gates 7 to 10 have a [plan](staging/gate-7-to-10-plan.md). Gate 7 needs a second person and a Linux computer.
 - The dependency audit of the product shows 0 critical, 0 high, 7 moderate and 2 low findings. The moderate finding about skipped sign-in checks in Hono does not apply to the present routes: every protected route answered 401 for each unusual spelling. Updating Hono within version 4 is still recommended.
 - Not verified: macOS, Docker without root rights on a real Linux computer, and two people on two computers.
+
+## Update after gate 6, 2026-12-25
+
+**The recommendation remains NO-GO.** All 11 hosted tests passed on staging with `d6a74e7`, see the [report](staging/gate-6j-report.md). BUG-030, 045, 046 and 047 are verified there. Still due: gate 7 with two people, gate 8 with the speed of BUG-026, gates 9 and 10, and [BUG-050](bugs.md#bug-050--an-editor-does-not-see-files-that-only-other-people-have), which was found afterwards and is fixed locally only.

@@ -1,21 +1,23 @@
 # Gate 6 plan: hosted tests
 
+**Passed on 2026-12-25 with `d6a74e7`:** steps 6i and 6j are done, 11 of 11 tests passed, see the [report](gate-6j-report.md). Everything below is the plan and the history before that.
+
 **Status:** 2026-12-24. Step 6a was approved and is done: the defect of the tests, [BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime), is corrected in `84cfa9f`. Step 6b was approved, run and passed, see the [report](gate-6b-report.md): staging runs that commit. **Step 6c, the hosted tests, was approved and run, and did not pass:** 5 of 9 passed, see the [report](gate-6-report.md). Four failed while pairing, most likely because of [BUG-046](../bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair). It is fixed in `000f2e7`. **Step 6d was approved, run and passed**, see the [report](gate-6d-report.md): staging runs that commit. **Step 6e, all 9 tests again, was approved and run, and did not pass:** 6 passed, 1 failed because of an outdated line in the test ([BUG-047](../bugs.md#bug-047--a-hosted-test-expects-the-former-answer-to-a-repeated-approval)), and 2 did not run, see the [report](gate-6e-report.md). Every pairing succeeded. Step 6f was approved: the test is corrected, and its review steps now also run locally. **2026-12-25:** the owner chose `87a49a1` for step 6g instead of `279a12b`, and it was run and passed, see the [report](gate-6g-report.md). The owner then decided that no hosted test runs before BUG-049 is fixed completely and that version is on staging. So step 6h was never run, and steps 6i and 6j replace it, see [below](#steps-6i-and-6j-with-d6a74e7). Neither is approved.
 
 ## Order
 
-| Step | What happens                                                                                    | Changes something remote?                  | Approval    |
-| ---- | ----------------------------------------------------------------------------------------------- | ------------------------------------------ | ----------- |
-| 6a   | Correct the tests, run the local checks, push, and wait for Linux CI. This is the new candidate | Only the branch and the draft pull request | Done        |
-| 6b   | Publish the Worker and the site from the new candidate, with the steps of gates 3 and 4         | **Yes**                                    | Done        |
-| 6c   | `staging:test:leftovers`, then `staging:test`, then `staging:test:leftovers`                    | **Yes**, test data                         | Run, failed |
-| 6d   | Publish the Worker and the site from the commit with the fix for BUG-046                        | **Yes**                                    | Done        |
-| 6e   | Repeat 6c completely, with the runtime of the new commit                                        | **Yes**, test data                         | Run, failed |
-| 6f   | Correct the test and the stop rule of the helper, run the checks, push, and wait for Linux CI   | Only the branch and the draft pull request | Done        |
-| 6g   | Publish the Worker and the site from `87a49a1`, with BUG-048 and the first fix for BUG-049      | **Yes**                                    | Done        |
-| 6h   | Hosted tests with `87a49a1`                                                                     | –                                          | Replaced    |
-| 6i   | Publish the Worker and the site from `d6a74e7`, with the complete fix for BUG-049               | **Yes**                                    | **Needed**  |
-| 6j   | All 11 hosted tests                                                                             | **Yes**, test data                         | **Needed**  |
+| Step | What happens                                                                                    | Changes something remote?                  | Approval     |
+| ---- | ----------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------ |
+| 6a   | Correct the tests, run the local checks, push, and wait for Linux CI. This is the new candidate | Only the branch and the draft pull request | Done         |
+| 6b   | Publish the Worker and the site from the new candidate, with the steps of gates 3 and 4         | **Yes**                                    | Done         |
+| 6c   | `staging:test:leftovers`, then `staging:test`, then `staging:test:leftovers`                    | **Yes**, test data                         | Run, failed  |
+| 6d   | Publish the Worker and the site from the commit with the fix for BUG-046                        | **Yes**                                    | Done         |
+| 6e   | Repeat 6c completely, with the runtime of the new commit                                        | **Yes**, test data                         | Run, failed  |
+| 6f   | Correct the test and the stop rule of the helper, run the checks, push, and wait for Linux CI   | Only the branch and the draft pull request | Done         |
+| 6g   | Publish the Worker and the site from `87a49a1`, with BUG-048 and the first fix for BUG-049      | **Yes**                                    | Done         |
+| 6h   | Hosted tests with `87a49a1`                                                                     | –                                          | Replaced     |
+| 6i   | Publish the Worker and the site from `d6a74e7`, with the complete fix for BUG-049               | **Yes**                                    | Done         |
+| 6j   | All 11 hosted tests                                                                             | **Yes**, test data                         | Done, passed |
 
 ## Steps 6i and 6j with `d6a74e7`
 
@@ -52,9 +54,9 @@ So the exact check stayed, and the same product was published once more under th
 
 ## Needed from the owner
 
-- [ ] A staging-only Gemini key with a spending limit.
-- [ ] The `sb_secret_` key for tests, made on 2026-12-23. It is typed into a hidden prompt.
-- [ ] The word `staging`, typed when the target is shown.
+- [x] A staging-only Gemini key with a spending limit.
+- [x] The `sb_secret_` key for tests, made on 2026-12-23. It is typed into a hidden prompt.
+- [x] The word `staging`, typed when the target is shown.
 
 ## Passes when
 

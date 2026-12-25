@@ -1,6 +1,6 @@
 # Plan for gates 7 to 10
 
-**Status:** Prepared on 2026-12-25. **Nothing here has been approved or run.** Gate 6 comes first, and it has not passed. Each gate needs the owner's approval when it is reached. The order, the stop rules and the rollback table are in the [rollout plan](rollout-plan.md).
+**Status:** Prepared on 2026-12-25. **Nothing here has been approved or run.** Gate 6 [passed](gate-6j-report.md). Each gate needs the owner's approval when it is reached. The order, the stop rules and the rollback table are in the [rollout plan](rollout-plan.md).
 
 ## Record for every check by hand
 
@@ -50,13 +50,15 @@ Order: first the rows that need no agent, then the agent, then the attack on Git
 
 **Still missing for gate 7:** the second person and the Linux computer.
 
+**Row 4 by hand:** no page of the website and no address of the Worker changes a role or removes a member. The owner does it in the table `project_members` of the staging project in the Supabase dashboard. The product document promises it to project owners, so this is a gap of the product.
+
 ## Gate 8: BUG-026 under load
 
 The [load-test design](load-test-design.md#12-what-is-built) describes what the command measures. It is built and tested locally. It never ran against staging.
 
 **Needed first:**
 
-1. A deployed candidate that contains the command. `87a49a1` does and is on staging, and so does the next candidate `d6a74e7`. The command refuses a Worker from another commit.
+1. A deployed candidate that contains the command. `d6a74e7` does and is on staging. The command refuses a Worker from another commit.
 2. The secret and the publishable key of the staging project, entered at the prompt.
 3. The owner's approval for the probe. Each later step needs its own.
 

@@ -1434,3 +1434,8 @@ For `d6a74e7`. Run on Windows, one after the other, except the last row. **Nothi
 
 - The first run of the three room tests with the former service failed because of an invalid name in the tests, not because of the bug. The names were corrected, and only the second run counts.
 - **Not run:** the published website of `87a49a1` with the new Worker, and on this computer the complete suites and a production build. It was too hot.
+
+## Hosted tests and BUG-050 — 2026-12-25
+
+- **Hosted, `d6a74e7`:** 11 of 11 passed on staging, see the [report](staging/gate-6j-report.md).
+- **BUG-050, unit tests on Windows, simulated room:** 161 passed in 21 files (editor, collaboration and layout). Afterwards one more test was added to `AppLayout.room.test.tsx`, and all 5 tests of that file passed. Without the fix, three of the four new tests fail. The fourth shows that opening from the room already worked. No hosted test covers this bug.

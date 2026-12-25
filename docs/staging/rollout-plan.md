@@ -2,9 +2,11 @@
 
 **Status:** 2026-12-24. **Gates [0](gate-0-report.md), [1](gate-1-report.md), [2](gate-2-report.md), [3](gate-3-report.md), [4](gate-4-report.md) and [5](gate-5-report.md) were approved, run and passed. For [gate 6](gate-6-plan.md), the defect of the tests ([BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime)) was corrected first, in a commit with the same product ([step 6b](gate-6b-report.md)). The hosted tests were approved and run, and **gate 6 did not pass**: 5 of 9 passed, see the [report](gate-6-report.md). [BUG-046](../bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair) is fixed in a new candidate, and [staging runs it](gate-6d-report.md). The tests were [repeated](gate-6e-report.md): every pairing worked, 6 of 9 passed, 1 failed because of the test itself ([BUG-047](../bugs.md#bug-047--a-hosted-test-expects-the-former-answer-to-a-repeated-approval)), and 2 did not run. **Gate 6 still has not passed.** No later gate has been approved or run.** Each gate needs the owner's approval when it is reached. Approval of one gate is not approval of the next. Production stays NO-GO, also if every gate passes.
 
-**Candidate:** `d6a74e74f6f206aa6eb2b02fbf5de314edbbdfb1` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). It is prepared and **not published**. Use only this commit, from its clean folder. The scripts refuse uncommitted changes, and the hosted tests refuse a Worker or site from another commit. Compared with `87a49a1`, it adds the complete fix for [BUG-049](../bugs.md#bug-049--two-people-can-end-up-in-different-workspaces-of-one-project). It has no migration and no new setting. The way back is `87a49a1`. Details are in the [gate 6 plan](gate-6-plan.md#steps-6i-and-6j-with-d6a74e7).
+**Gate 6 passed on 2026-12-25** with `d6a74e7`, 11 of 11 hosted tests, see the [report](gate-6j-report.md). The status above is older.
 
-**Staging now:** the Worker and the site run `87a49a1` since 2026-12-25, see the [report](gate-6g-report.md). It has the fixes for BUG-046 and [BUG-048](../bugs.md#bug-048--an-unfinished-ai-answer-is-reported-as-a-completed-task), the first fix for BUG-049, and `staging:load`, which gate 8 needs. No hosted test ran with it. The database has migrations 001 to 012. Gates 0 to 5 were done with `31c2316`. The last hosted tests ran with `000f2e7`: 6 of 9 passed.
+**Candidate:** `995d1510b275409dfaf844bf96dae84dabd754eb` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). It is **not published** and needs its own approval. Compared with `d6a74e7`, it only adds the website's fix for [BUG-050](../bugs.md#bug-050--an-editor-does-not-see-files-that-only-other-people-have), which gate 7 needs. The Worker's code, the database, the runtime and the settings are the same. The way back is `d6a74e7`.
+
+**Staging now:** the Worker and the site run `d6a74e7` since 2026-12-25. The database has migrations 001 to 012.
 
 ## What changes on staging
 
@@ -28,7 +30,7 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 | 3 ✓  | `staging:worker:deploy`                                                                                   | **Yes**                   | Health reports `staging`, `ok` and the candidate commit                                          |
 | 4 ✓  | `staging:web:build`, `staging:web:deploy`                                                                 | **Yes**                   | The published build record is the candidate, and the site sends its new headers                  |
 | 5 ✓  | Remove old `covibe-sandbox-…` containers, create one test account, then `staging:runtime` and one pairing | Pairs one computer        | The runtime is shown as connected                                                                |
-| 6    | New candidate for BUG-045 ✓, gates 3 and 4 again for it ✓, then `staging:test`, all 11 hosted tests       | **Yes**, test data        | 11 of 11 pass, none is skipped, and cleanup leaves nothing                                       |
+| 6 ✓  | New candidate for BUG-045 ✓, gates 3 and 4 again for it ✓, then `staging:test`, all 11 hosted tests       | **Yes**, test data        | 11 of 11 pass, none is skipped, and cleanup leaves nothing                                       |
 | 7    | The checks by hand below, with two people on two computers                                                | **Yes**, test data        | Every row has recorded evidence                                                                  |
 | 8    | BUG-026 latency: a probe with 20 people, then six runs                                                    | **Yes**, test data        | p95 is below 300 ms in each of the six runs                                                      |
 | 9    | Recovery drill: roll the Worker back while two people edit, then forward again                            | **Yes**                   | Everyone reconnects, and no text is lost after rolling forward                                   |
@@ -38,8 +40,8 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 
 - [x] Linux CI is green on the candidate commit. It includes a migration rehearsal and all Docker tests.
 - [x] The candidate is checked out in a clean folder, and `pnpm build` passed there.
-- [ ] A staging-only key for the AI provider exists, with a spending limit. `staging:test` stops without it.
-- [x] A new, empty workspace folder and the staging runtime file exist outside the repository. The file names a free local model. The AI key is still missing.
+- [x] A staging-only key for the AI provider exists, with a spending limit. `staging:test` stops without it.
+- [x] A new, empty workspace folder and the staging runtime file exist outside the repository. The file names a free local model.
 - [x] Docker runs on the test computer and has `node:22-bookworm-slim`. The report records its digest.
 - [x] The Supabase project is not paused.
 - [x] The Cloudflare token has not expired. It is valid until 2027-03-23, read in gate 1.

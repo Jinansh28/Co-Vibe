@@ -334,7 +334,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED**                           | 2026-12-23 | TASK-063                                                              |
 | **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED**                           | 2026-12-23 | TASK-063                                                              |
 | **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-063                                                              |
-| **BUG-030** | The Worker reports success for database writes that failed                                                                                  | S1       | API Worker / Agent history / Workspaces    | **OPEN**                            | 2026-12-23 | TASK-068. Staging check due                                           |
+| **BUG-030** | The Worker reports success for database writes that failed                                                                                  | S1       | API Worker / Agent history / Workspaces    | **VERIFIED ON STAGING**             | 2026-12-23 | TASK-068                                                              |
 | **BUG-031** | CI fails on `main` because Git fixtures need a global Git identity                                                                          | S2       | CI / packages/git tests                    | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-032** | Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests                       | S1       | API Worker / Runtime                       | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-033** | A Worker without a working database serves from memory and reports healthy                                                                  | S1       | API Worker                                 | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
@@ -349,12 +349,14 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-042** | The approval card can hide the script that a command really starts                                                                          | S1       | Runtime / API Worker / Agent approval      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in the review of the Zod upgrade                                |
 | **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the first Docker tests in CI                                 |
 | **BUG-044** | A stopped or timed-out command can be reported as if it ended by itself                                                                     | S2       | Runtime / Processes                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by an unstable Docker test in CI                                |
-| **BUG-045** | The hosted tests cannot reach the local runtime                                                                                             | S2       | Tests / Staging                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in gate 5. The product is not affected. Blocks gate 6           |
-| **BUG-046** | A computer with a slightly slow clock cannot pair                                                                                           | S2       | Runtime / Pairing                          | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the hosted tests. Pairing works on staging since `000f2e7`   |
-| **BUG-047** | A hosted test expects the former answer to a repeated approval                                                                              | S3       | Tests / Staging                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the hosted tests. The product is not affected. Blocks gate 6 |
+| **BUG-045** | The hosted tests cannot reach the local runtime                                                                                             | S2       | Tests / Staging                            | **VERIFIED ON STAGING**             | 2026-12-24 | Found in gate 5. The product is not affected. Blocks gate 6           |
+| **BUG-046** | A computer with a slightly slow clock cannot pair                                                                                           | S2       | Runtime / Pairing                          | **VERIFIED ON STAGING**             | 2026-12-24 | Found by the hosted tests. Pairing works on staging since `000f2e7`   |
+| **BUG-047** | A hosted test expects the former answer to a repeated approval                                                                              | S3       | Tests / Staging                            | **VERIFIED ON STAGING**             | 2026-12-24 | Found by the hosted tests. The product is not affected. Blocks gate 6 |
 | **BUG-048** | An unfinished AI answer is reported as a completed task                                                                                     | S2       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found by reading the failure handling, with Gemini's documentation    |
 | **BUG-049** | Two people can end up in different workspaces of one project                                                                                | S1       | API Worker / Dashboard                     | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found while following an open remark in BUG-023                       |
 | **BUG-050** | An editor does not see files that only other people have                                                                                    | S2       | Web / Explorer                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found while preparing gate 7 with two people                          |
+
+**Staging, 2026-12-25.** Staging runs `d6a74e7`, and all 11 hosted tests [passed](staging/gate-6j-report.md). BUG-030, 045, 046 and 047 are verified there, because these tests were their acceptance. BUG-026 stays open until its speed is measured, and every other "staging pending" waits for gate 7. The next paragraph is the state before.
 
 **Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix. Since 2026-12-25, staging runs `87a49a1` ([report](staging/gate-6g-report.md)), and no hosted test ran with it. In [gate 6](staging/gate-6-report.md), 5 of 9 hosted tests passed. Among them are the hosted tests for BUG-029 and BUG-030, and two of the checks for BUG-026. **No status in this table changed**, because gate 6 did not pass: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
 
@@ -1126,7 +1128,7 @@ The room stored the complete document as one value under `docState`. Cloudflare 
 
 ## BUG-030 — The Worker reports success for database writes that failed
 
-**Status:** Open. Fixed and tested locally in TASK-068. The staging check is still due.
+**Status:** VERIFIED ON STAGING, 2026-12-25, with `d6a74e7`: all 11 hosted tests passed ([report](staging/gate-6j-report.md)). Not proven for production.
 
 **Severity:** S1 (High). Work is lost while the person is told that it was saved.
 
@@ -1526,7 +1528,7 @@ Everything else ends with `STOP_UNCONFIRMED` and the text "It may still be runni
 
 ## BUG-045 — The hosted tests cannot reach the local runtime
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-24. A defect of the tests, not of the product. No hosted test has run.
+**Status:** VERIFIED ON STAGING, 2026-12-25, with `d6a74e7`: all 11 hosted tests passed ([report](staging/gate-6j-report.md)). Not proven for production.
 
 **Problem.** Two things would have made `hosted identities, real Worker room and local runtime pairing` fail in `tests/e2e/hosted-release.spec.ts`:
 
@@ -1552,7 +1554,7 @@ The digest is not in the staging manifest, because the published site records th
 
 ## BUG-046 — A computer with a slightly slow clock cannot pair
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-24. The fix is in `000f2e7`, and staging runs that commit since 2026-12-24. **On staging, every pairing of the [second hosted run](staging/gate-6e-report.md) succeeded, on a computer that was 0.8 to 0.9 seconds behind.** The status changes when the acceptance below is met.
+**Status:** VERIFIED ON STAGING, 2026-12-25, with `d6a74e7`: all 11 hosted tests passed ([report](staging/gate-6j-report.md)). Not proven for production.
 
 **Problem.** After the Worker accepts a pairing code, it sends a grant with the time of issue. The runtime checked `iat <= now` with **its own clock**. If that clock was behind, the grant seemed to come from the future. The runtime refused it, although the Worker answered 200 and the code was used up. The person read only "Pairing declined, invalid or expired". With a difference of about one second it depended on the moment. With a larger one, pairing never worked.
 
@@ -1577,7 +1579,7 @@ It failed closed: nobody got access through it.
 
 ## BUG-047 — A hosted test expects the former answer to a repeated approval
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25. Only tests changed.
+**Status:** VERIFIED ON STAGING, 2026-12-25, with `d6a74e7`: all 11 hosted tests passed ([report](staging/gate-6j-report.md)). Not proven for production.
 
 **Problem.** `hosted identities, real Worker room and local runtime pairing` approves a change as person A and again as person B, and expects 404 for the second approval. The runtime answers 200. The line is from before `0455582`, which decided that a repeated approval gets the known result and is never applied twice ([ADR-017](architecture.md)). `apps/runtime/tests/pairing.test.ts` already expects 200. The hosted test had never got this far before.
 
@@ -1628,7 +1630,7 @@ It failed closed: nobody got access through it.
 
 ## BUG-049 — Two people can end up in different workspaces of one project
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25. Staging runs only the first of the two fixes, with a small gap.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25. The hosted test with two browsers [passed](staging/gate-6j-report.md) with `d6a74e7`. Two real people are still due.
 
 **Severity:** S1. Nothing is deleted, but people do not see each other, and work seems to be gone.
 
@@ -1657,7 +1659,7 @@ It failed closed: nobody got access through it.
 | `pnpm db:rehearse`, on real PostgreSQL          | A second visit waits for the first and is then refused. If the first was not saved, the second creates the workspace. Of 8 visits at the same moment, one is saved |
 | `tests/acceptance/local/firstWorkspace.test.ts` | Real local Worker and room, simulated database: at the same moment, with a slow save, and with a late request, both people share one document                      |
 | `tests/acceptance/local/workspaceOrder.test.ts` | 12 visits at once, older projects, equal and whole-second times, viewers, failures and a lost answer                                                               |
-| `hosted-first-workspace.spec.ts`, test 10 of 11 | Two browsers open one workspace. Rehearsed on this computer, not run on staging                                                                                    |
+| `hosted-first-workspace.spec.ts`, test 10 of 11 | Two browsers open one workspace. Passed on staging with `d6a74e7`                                                                                                  |
 
 The three room tests fail with the former service, because two workspaces are saved.
 
