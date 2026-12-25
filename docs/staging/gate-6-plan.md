@@ -4,16 +4,16 @@
 
 ## Order
 
-| Step | What happens                                                                                    | Changes something remote?                  | Approval    |
-| ---- | ----------------------------------------------------------------------------------------------- | ------------------------------------------ | ----------- |
-| 6a   | Correct the tests, run the local checks, push, and wait for Linux CI. This is the new candidate | Only the branch and the draft pull request | Done        |
-| 6b   | Publish the Worker and the site from the new candidate, with the steps of gates 3 and 4         | **Yes**                                    | Done        |
-| 6c   | `staging:test:leftovers`, then `staging:test`, then `staging:test:leftovers`                    | **Yes**, test data                         | Run, failed |
-| 6d   | Publish the Worker and the site from the commit with the fix for BUG-046                        | **Yes**                                    | Done        |
-| 6e   | Repeat 6c completely, with the runtime of the new commit                                        | **Yes**, test data                         | Run, failed |
-| 6f   | Correct the test and the stop rule of the helper, run the checks, push, and wait for Linux CI   | Only the branch and the draft pull request | Done        |
-| 6g   | Publish the Worker and the site from that commit, with the same product                         | **Yes**                                    | **Needed**  |
-| 6h   | Repeat all 9 tests                                                                              | **Yes**, test data                         | **Needed**  |
+| Step | What happens                                                                                    | Changes something remote?                  | Approval       |
+| ---- | ----------------------------------------------------------------------------------------------- | ------------------------------------------ | -------------- |
+| 6a   | Correct the tests, run the local checks, push, and wait for Linux CI. This is the new candidate | Only the branch and the draft pull request | Done           |
+| 6b   | Publish the Worker and the site from the new candidate, with the steps of gates 3 and 4         | **Yes**                                    | Done           |
+| 6c   | `staging:test:leftovers`, then `staging:test`, then `staging:test:leftovers`                    | **Yes**, test data                         | Run, failed    |
+| 6d   | Publish the Worker and the site from the commit with the fix for BUG-046                        | **Yes**                                    | Done           |
+| 6e   | Repeat 6c completely, with the runtime of the new commit                                        | **Yes**, test data                         | Run, failed    |
+| 6f   | Correct the test and the stop rule of the helper, run the checks, push, and wait for Linux CI   | Only the branch and the draft pull request | Done           |
+| 6g   | Publish the Worker and the site from that commit, with the same product                         | **Yes**                                    | Given, not run |
+| 6h   | Repeat all 9 tests                                                                              | **Yes**, test data                         | **Needed**     |
 
 ## Why 6b was needed
 

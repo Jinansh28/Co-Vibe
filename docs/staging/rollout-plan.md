@@ -4,6 +4,8 @@
 
 **Candidate:** `000f2e79a6bde28d84d2ff0b77260c641d98fcf5` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). Use only this commit, from its clean folder. A code change needs a new candidate and a new gate 0. The scripts refuse uncommitted changes, and the hosted tests refuse a Worker or site from another commit.
 
+**Next candidate, the owner decides.** `279a12b` is approved for staging and prepared, but not published. It has the product of `000f2e7`. Since then, the branch got the fix for [BUG-048](../bugs.md#bug-048--an-unfinished-ai-answer-is-reported-as-a-completed-task) and `staging:load`, which gates 7 and 8 need. Publishing the newer commit instead saves one deployment and a second run of the hosted tests, but it needs its own approval and a clean folder.
+
 **Staging now:** the Worker and the site run the candidate `000f2e7`. Gates 0 to 5 were done with `31c2316`, and the hosted tests ran with `84cfa9f`, which has the same product as `31c2316` and is the version to go back to. The candidate adds only the fix for BUG-046. The database has migrations 001 to 012. One runtime was paired in gate 5. With the candidate, 6 of 9 hosted tests passed.
 
 ## What changes on staging
@@ -30,7 +32,7 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 | 5 ✓  | Remove old `covibe-sandbox-…` containers, create one test account, then `staging:runtime` and one pairing | Pairs one computer        | The runtime is shown as connected                                                                |
 | 6    | New candidate for BUG-045 ✓, gates 3 and 4 again for it ✓, then `staging:test`, all 9 hosted tests        | **Yes**, test data        | 9 of 9 pass, none is skipped, and cleanup leaves nothing                                         |
 | 7    | The checks by hand below, with two people on two computers                                                | **Yes**, test data        | Every row has recorded evidence                                                                  |
-| 8    | BUG-026 latency: code for the measurement, then a probe with 20 people, then six runs                     | **Yes**, test data        | p95 of the authorization wait is below 300 ms in each of the six runs                            |
+| 8    | BUG-026 latency: a probe with 20 people, then six runs                                                    | **Yes**, test data        | p95 is below 300 ms in each of the six runs                                                      |
 | 9    | Recovery drill: roll the Worker back while two people edit, then forward again                            | **Yes**                   | Everyone reconnects, and no text is lost after rolling forward                                   |
 | 10   | `staging:test:leftovers`, exact cleanup if needed, and the report                                         | Only the cleanup          | No test account, project or workspace is left, and the report names commit, results and approver |
 
@@ -81,7 +83,7 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 
 ## Before gate 8
 
-`staging:load` does not exist. The [design](load-test-design.md) adds a recorder to the live collaboration code, so it needs its own approval, review, tests and a new candidate commit. Gates 3, 4 and 6 then have to be repeated for that commit.
+`staging:load` exists since `7ef3b5c`, and has not run on staging. It leaves the live collaboration code alone, see the [design](load-test-design.md#12-what-is-built). It refuses a Worker from another commit, so the deployed candidate must contain it. The [plan for gates 7 to 10](gate-7-to-10-plan.md) has every step.
 
 The probe comes first, because Cloudflare may count all queries of a busy room as one request. If it does, the room closes its connections under load, and the queue needs a change before any measurement.
 

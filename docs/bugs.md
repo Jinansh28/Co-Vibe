@@ -352,6 +352,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-045** | The hosted tests cannot reach the local runtime                                                                                             | S2       | Tests / Staging                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found in gate 5. The product is not affected. Blocks gate 6           |
 | **BUG-046** | A computer with a slightly slow clock cannot pair                                                                                           | S2       | Runtime / Pairing                          | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the hosted tests. Pairing works on staging since `000f2e7`   |
 | **BUG-047** | A hosted test expects the former answer to a repeated approval                                                                              | S3       | Tests / Staging                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the hosted tests. The product is not affected. Blocks gate 6 |
+| **BUG-048** | An unfinished AI answer is reported as a completed task                                                                                     | S2       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-25 | Found by reading the failure handling, with Gemini's documentation    |
 
 **Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix. In [gate 6](staging/gate-6-report.md), 5 of 9 hosted tests passed. Among them are the hosted tests for BUG-029 and BUG-030, and two of the checks for BUG-026. **No status in this table changed**, because gate 6 did not pass: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
 
@@ -517,6 +518,8 @@ When a user refreshed the browser page, any recent code edits they made (but had
 
 ### Regression Test
 
+**Added on 2026-12-25:** `collaboration/reload.test.ts` fails when this fault is put back. Until then, no test did.
+
 `apps/web/src/App.test.tsx` and all collaboration-related UI tests pass (36/36) confirming no breakage in the editor rendering pipeline.
 
 ### Verification
@@ -616,6 +619,8 @@ Passed `workspaceId` to `useFiles(workspaceId)` inside `EditorPane.tsx` so that 
 
 ### Regression Test
 
+**Added on 2026-12-25:** `editor/useFiles.test.ts` and `EditorPane.test.tsx` fail when this fault is put back. Until then, no test did.
+
 All tests in `@co-vibe/web` pass successfully.
 
 ### Verification
@@ -647,6 +652,8 @@ Refactored `EditorPane.tsx` to use `saveHandlerRef` and a dynamic `performSave` 
 
 ### Regression Test
 
+**Added on 2026-12-25:** `components/layout/EditorPane.test.tsx` fails when this fault is put back. Until then, no test did.
+
 All 37 test suites in `@co-vibe/web` pass.
 
 ### Verification
@@ -677,6 +684,8 @@ On page refresh or initial load, the Monaco editor failed to bind to the Yjs col
 Added `synced` and `workspaceId` to the dependency array on `useEffect` in `useCollaboration.ts`. Also dynamically resolved WebSocket URL scheme (`wss:` vs `ws:`) using `VITE_WS_URL` or `window.location.protocol`.
 
 ### Regression Test
+
+**Added on 2026-12-25:** `collaboration/reload.test.ts` fails when this fault is put back. Until then, no test did.
 
 `@co-vibe/collaboration` and `@co-vibe/web` test suites pass (180/180).
 
@@ -738,6 +747,8 @@ When opening the workspace playground with offline or placeholder Supabase crede
 4. Configured `AppLayout.tsx` to automatically open `'src/App.tsx'` upon workspace initialization.
 
 ### Regression Test
+
+**Added on 2026-12-25:** `auth/startup.test.tsx` fails when this fault is put back. Until then, no test did.
 
 `pnpm --filter web test` (all 8 test files, 36 tests pass).
 
@@ -1040,6 +1051,8 @@ The unchanged hosted regression fails on commit `6997de0` and passes on this cha
 **Acceptance tests, TASK-067, 2026-12-23.** `hosted-member-removal.spec.ts` removes an editor while they type. Its local rehearsal passes on Cloudflare's local engine, and so do simulated outages. It has not run on staging. The [load-test design](staging/load-test-design.md) also names a risk to check first: under constant editing the room may reach Cloudflare's limit of requests for one invocation, which would disconnect everyone. This has not been observed.
 
 **Second audit, 2026-12-24.** Every path that uses a role was traced again: the connection, joins, document requests, writes, updates sent to others, presence, the 30-second check, and the runtime's pairing, connection and requests. None of them decides about a document or a runtime request with an earlier role. Presence, which is only who is online and where their cursor is, may use a check that is up to five seconds old, as ADR-015 allows. No product code changed. New tests cover several tabs, different roles in one batch, a role change during a check, switching the workspace, invented identities, and a runtime after a demotion. With the old flaw put back, where a room remembers the first role, 3 of the 6 new tests with the real local Worker and 17 of the 34 room unit tests fail. The status does not change: staging must still show the p95 and pass the acceptance tests.
+
+**Load test ready, 2026-12-25.** `pnpm staging:load` measures the time from an edit to its first delivery, which contains the whole permission check. It is tested locally and has not run on staging. The live collaboration code did not change. See the [design](staging/load-test-design.md#12-what-is-built) and [gate 8](staging/gate-7-to-10-plan.md#gate-8-bug-026-under-load). The bug stays open.
 
 ## BUG-027 — Database and authentication outages are reported as access denials, missing records or empty lists
 
@@ -1585,3 +1598,26 @@ It failed closed: nobody got access through it.
 **Also outdated.** The table of the endpoints in [testing.md](testing.md) named `409 STALE` for a second approval. It now names the decided answer.
 
 **Acceptance.** The corrected test passes on staging, together with the other 8.
+
+## BUG-048 — An unfinished AI answer is reported as a completed task
+
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-25, commit `52ec2a7`.
+
+**Severity:** S2. Nobody's work is lost, but the person is told that a task succeeded when it did not.
+
+**Component:** `packages/agent/src/model/gemini.ts`, `orchestrator.ts`, `repair.ts`, and the new `answer.ts`.
+
+**Problem.** Gemini also answers with HTTP 200 when it blocks a request, gives no answer, stops for safety reasons, or writes an invalid tool call. The agent treated all of these as an empty, finished answer and reported "Task executed successfully". Two more cases looked like success: a task that reached its limit of 5 steps showed the raw output of the last tool as its answer, and an answer that was cut off at the length limit did not say so.
+
+**Fix.**
+
+- A blocked, missing, broken-off or invalid answer fails the task with its reason. None of the tools in such an answer runs.
+- An empty answer without any earlier tool fails too. Silence after a tool is still accepted.
+- At the step limit or the length limit, the answer and the progress message say that the task may be unfinished.
+- Changes that were proposed before stay available for review. Approval rules did not change.
+
+**Regression.** `packages/agent/tests/unfinishedAnswer.test.ts` has 8 tests with answers written after that documentation. 7 of them failed before the fix.
+
+**Limits.** No real blocked or invalid answer was seen, and no AI request was made for this fix.
+
+**Acceptance.** On staging, no run ends as completed without an answer or a tool, and a run at its step limit says so. This is row 12 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).

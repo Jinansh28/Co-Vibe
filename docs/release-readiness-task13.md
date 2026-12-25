@@ -154,3 +154,14 @@ Gate 5 passed: one person signed in on staging and paired one computer. Files, a
 ## 22. Addendum — hosted tests, 2026-12-24
 
 The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a runtime, see the [report](staging/gate-6-report.md). A removed member and a member with a reduced role could no longer write, refused database writes were reported, and a large document was restored. The failures very likely come from [BUG-046](bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair), a new defect that also affects real users. It is fixed since then, and staging runs the fix (`000f2e7`, see the [report](staging/gate-6d-report.md)), and the tests ran [again](staging/gate-6e-report.md). Every pairing worked and 6 of 9 tests passed, among them the acceptance test of TASK-061. One failed because of an outdated line in the test (BUG-047, corrected since, not repeated on staging), and 2 did not run. Gate 6 did not pass, no bug changes its status, and BUG-026 still has no p95. The recommendation remains **NO-GO**.
+
+## Update, 2026-12-25
+
+**The recommendation remains NO-GO.** Nothing was deployed, and nothing hosted ran.
+
+- BUG-048 was found and fixed locally: an unfinished answer of the AI was reported as a completed task.
+- The load test for BUG-026 is built and tested locally. The bug stays open until gates 6 to 8 pass.
+- Five older bugs got the regression tests that they lacked. Every bug now has its [criterion and tests](bug-traceability.md).
+- Gates 7 to 10 have a [plan](staging/gate-7-to-10-plan.md). Gate 7 needs a second person and a Linux computer.
+- The dependency audit of the product shows 0 critical, 0 high, 7 moderate and 2 low findings. The moderate finding about skipped sign-in checks in Hono does not apply to the present routes: every protected route answered 401 for each unusual spelling. Updating Hono within version 4 is still recommended.
+- Not verified: macOS, Docker without root rights on a real Linux computer, and two people on two computers.

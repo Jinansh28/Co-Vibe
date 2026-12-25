@@ -1381,3 +1381,20 @@ Run on Windows with one worker, one group after the other. **No hosted test ran 
 
 - `independentRuntimes` first ran together with the group above it. A limit of 280 seconds, set for the command, ended that run during its last test, which was then reported as failed. Alone, all 3 passed.
 - **Not run locally:** the complete suites, the browser tests and real Docker, because of the temperature of the computer. The result of Linux CI is in the draft pull request.
+
+## Autonomous session — 2026-12-25
+
+Run on Windows with one worker, one group after the other. **Nothing hosted ran, and no AI request was made.** Every row is a separate run, so do not add them up.
+
+| Group                                                       | Passed | Failed | Realism                                                             |
+| ----------------------------------------------------------- | ------ | ------ | ------------------------------------------------------------------- |
+| The 9 hosted browser tests, unchanged, on this computer     | 9      | 0      | **Rehearsal:** simulated database, sign-in and AI. No staging proof |
+| `roomLoad`                                                  | 8      | 0      | Real local Worker for the runs, simulated database                  |
+| `scripts/staging` and `verify-staging`                      | 97     | 0      | Unit                                                                |
+| `packages/agent`, complete                                  | 65     | 0      | Unit. AI answers written after Gemini's documentation               |
+| `reload`, `startup`, `EditorPane`, `useFiles` in `apps/web` | 19     | 0      | Unit. `reload` uses the real editor and the real binding            |
+
+- Linux CI passed for `52ec2a7`: 1,578 passed, 0 failed, 1 skipped, in 138 files ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/51701423554)). It includes real Docker and the migrations.
+- **Not completed:** the rehearsal with failing AI answers in the browser. The computer reached 94 °C twice, so it was stopped and not repeated. The unit tests of BUG-048 cover the agent's part, not the browser's.
+- The web tests now use the same Monaco alias as the build. Without it, the real editor binding could not be loaded, and tests had to use an empty one.
+- The [traceability table](bug-traceability.md) names the tests of every bug.

@@ -1,6 +1,6 @@
 # Authorization load test: design proposal
 
-**Status:** Proposal from TASK 17, 2026-12-23. Nothing here is built. `WorkspaceRoom.ts` and `roomAuthorization.ts` are unchanged. Implementation, deployment and each hosted run need separate approval.
+**Status:** 2026-12-25. A smaller version that needs no change to the live collaboration code is built and tested locally, see [section 12](#12-what-is-built). **It has not run on staging.** Sections 3, 4 and 10 describe a recorder inside the room. It is not built, and is needed only if the smaller version gives no clear answer. Each hosted run needs its own approval.
 
 **Question it answers:** with 5 and with 20 people editing one document on staging, does an edit wait less than 300 ms at p95 for its permission check, including time spent in the queue? BUG-026 stays open until it does.
 
@@ -160,7 +160,7 @@ The probe and the 5-person runs fit in Free. For the final 20-person runs, Cloud
 
 ## 9. Command and safety
 
-`pnpm staging:load --people=<5|20>` would follow the same rules as `staging:test`: a named staging target, addresses from the manifest, a clean commit that matches the deployed Worker, a typed confirmation, and journaled accounts. It would refuse development and production, and would never run in CI, because a runner is not in India.
+`pnpm staging:load --plan=<probe|five|twenty>` follows the same rules as `staging:test`: a named staging target, addresses from the manifest, a clean commit that matches the deployed Worker, a typed confirmation, and journaled accounts. It refuses development and production, and never runs in CI, because a runner is not in India.
 
 ## 10. Work after approval
 
@@ -178,3 +178,27 @@ The probe and the 5-person runs fit in Free. For the final 20-person runs, Cloud
 | 2   | Measure on staging always, or only in a special deployment? | Always. The tested version is then the normal one |
 | 3   | What if only the room's own figure is below 300 ms?         | Treat it as not conclusive, as in section 3       |
 | 4   | Free or Paid for the final runs?                            | Free for the probe and 5 people. Paid for 20      |
+
+## 12. What is built
+
+**The idea.** The room sends an edit to others only after its permission check. So the time from sending an edit until somebody else receives it is never shorter than the authorization wait of that edit. If p95 of this delivery time is below 300 ms, p95 of the authorization wait is too. One clock measures both ends, because all simulated people run in one program.
+
+**What it cannot do.** Delivery also contains the network. At 300 ms or more, the result is `not_conclusive`: the check may still be fast enough. Only then is the recorder worth its risk.
+
+| Plan     | People | Runs | Each run                                 | Decides BUG-026 |
+| -------- | ------ | ---- | ---------------------------------------- | --------------- |
+| `probe`  | 20     | 1    | 30 s quiet, 10 s warm-up, 110 s measured | Never           |
+| `five`   | 5      | 3    | 30 s quiet, 60 s warm-up, 300 s measured | Yes             |
+| `twenty` | 20     | 3    | 30 s quiet, 60 s warm-up, 300 s measured | Yes             |
+
+- Everybody sends 5 edits per second. The worst run decides, and runs are never averaged.
+- The first delivery of each edit counts. Later ones are reported too.
+- An edit that is lost, closed connections, or a person who joins afterwards and does not get every edit make the run `failed`.
+- If the program sends more than 1 % of its edits over 20 ms late, the run is `invalid`.
+- The report in `staging-results/` holds numbers only. Accounts are journaled, and removed by exact ID.
+
+**Tested locally only.** A run with 20 people against a simulated database that answers in 50 ms gave a p95 of 152 ms, with all 1,805 edits delivered and saved. This shows that the program works. **It says nothing about staging.** The tests also check that 299 ms does not pass by rounding, and that lost edits, closed connections and late sending are noticed.
+
+**Answers to section 11.** 1 and 2: not needed unless a run is `not_conclusive`. 3: unchanged. 4: still the owner's decision, after the probe.
+
+The steps are in the [plan for gate 8](gate-7-to-10-plan.md#gate-8-bug-026-under-load).
