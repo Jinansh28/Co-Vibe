@@ -1,0 +1,52 @@
+name: Staging build
+
+# Builds one approved commit for staging, so that the owner's computer does not have to. It deploys nothing and has no
+# secret. The owner downloads the files, and the guarded commands compare them with the commit before they are published.
+# To build another commit, change COMMIT below and push.
+on:
+  push:
+    branches: [integration/bug039-bug040]
+    paths: [.github/workflows/staging-build.yml]
+
+permissions:
+  contents: read
+
+env:
+  COMMIT: d6a74e74f6f206aa6eb2b02fbf5de314edbbdfb1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r --filter=!@co-vibe/web --filter=!@co-vibe/api run build
+      # The publishable key is public. It is read from the staging site that is online, and compared again after the download.
+      - run: |
+          site=$(node -p "require('./config/staging.manifest.json').web.origin")
+          key=$(curl -fsS "$site/" | grep -oE 'assets/[A-Za-z0-9_.-]+\.js' | sort -u \
+            | while read -r file; do curl -fsS "$site/$file"; done \
+            | grep -oE 'sb_publishable_[A-Za-z0-9_-]{10,}' | sort -u)
+          test "$(printf '%s\n' "$key" | grep -c .)" = 1
+          STAGING_SUPABASE_PUBLISHABLE_KEY="$key" pnpm run staging:web:build
+      - run: |
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          test -z "$(git status --porcelain)"
+          cat apps/web/dist-staging/covibe-build.json
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: staging-build-${{ env.COMMIT }}
+          path: |
+            apps/web/dist-staging
+            apps/runtime/dist
+            packages/*/dist
+          if-no-files-found: error
+          retention-days: 14
