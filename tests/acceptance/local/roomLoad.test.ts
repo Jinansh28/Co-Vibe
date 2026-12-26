@@ -26,30 +26,42 @@ const wranglerRequire = createRequire(
 );
 const { WebSocketServer } = createRequire(wranglerRequire.resolve('miniflare'))('ws');
 
+/** Timers on Windows can be 16 ms late, which is too much for a delay that has to be known. */
+function after(ms: number, act: () => void): void {
+  const due = performance.now() + ms;
+  const check = () => void (performance.now() >= due ? act() : setImmediate(check));
+  setTimeout(check, ms - 20);
+}
+
 /**
  * Passes edits on after a known time, and cursor positions at once, like the room. `networkMs`
- * delays both. It can lose a frame or cut a connection.
+ * delays both. It can lose an edit or cut a connection.
  */
-async function relay({ delayMs = 0, networkMs = 0, loseFrame = -1, cutAtFrame = -1 } = {}) {
+async function relay({
+  delayMs = 0,
+  networkMs = 0,
+  loseEdit = -1,
+  cutAtFrame = -1,
+  quietMs = plan.quietMs,
+} = {}) {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   let frames = 0;
+  let edits = 0;
   server.on('connection', (socket: any) => {
     socket.on('message', (frame: Buffer) => {
       const number = frames++;
       if (number === cutAtFrame) return void socket.close(1013);
-      if (number === loseFrame) return;
-      setTimeout(
-        () => {
-          for (const other of server.clients) if (other !== socket) other.send(frame);
-        },
-        networkMs + (frame[0] === 1 ? 0 : delayMs)
-      );
+      // Cursor positions are left out here, because losing one of them is not a lost edit.
+      if (frame[0] === 0 && edits++ === loseEdit) return;
+      after(networkMs + (frame[0] === 1 ? 0 : delayMs), () => {
+        for (const other of server.clients) if (other !== socket) other.send(frame);
+      });
     });
   });
   await new Promise((resolve) => server.once('listening', resolve));
   const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
-    return await runLoad(plan, () => url);
+    return await runLoad({ ...plan, quietMs }, () => url);
   } finally {
     for (const socket of server.clients) socket.terminate();
     await new Promise((resolve) => server.close(resolve));
@@ -118,7 +130,8 @@ describe('load test: its own measurement', () => {
   });
 
   it('does not count the network as waiting, and never makes the wait look shorter', async () => {
-    const result = await relay({ delayMs: 60, networkMs: 150 });
+    // Three positions, so that one slow trip does not decide what the network needs.
+    const result = await relay({ delayMs: 60, networkMs: 150, quietMs: 3_000 });
     expect(result.networkMs).toBeGreaterThanOrEqual(149);
     expect(result.networkMs).toBeLessThan(200);
     expect(result.waitAtMostMs).toBeGreaterThanOrEqual(result.firstDelivery.p95 - 200);
@@ -126,7 +139,7 @@ describe('load test: its own measurement', () => {
   });
 
   it('fails if one edit is lost or one connection ends', async () => {
-    const lost = await relay({ loseFrame: 30 });
+    const lost = await relay({ loseEdit: 30 });
     expect(lost.verdict).toBe('failed');
     expect(lost.missing).toBe(1);
     const cut = await relay({ cutAtFrame: 30 });
