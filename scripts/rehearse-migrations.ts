@@ -1,6 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { GuardError, missing, runCommand, selectEnvironment } from './lib/guard.ts';
+import { GuardError, runCommand, selectEnvironment } from './lib/guard.ts';
+import { withThrowawayServer } from './lib/throwawayDatabase.ts';
 import {
   loadMigrationFiles,
   migrationsDir,
@@ -9,33 +8,13 @@ import {
   verifySchema,
   type DatabaseExecutor,
 } from './migrate.ts';
+import {
+  readDatabase,
+  restoreDatabase,
+  type Database,
+  type SavedDatabase,
+} from './operate/backupDatabase.ts';
 import { firstWorkspaceId } from '../apps/api/src/services/firstWorkspace.ts';
-
-/**
- * Runs every migration against a throwaway local PostgreSQL that copies the limits of a new
- * Supabase project: the auth schema belongs to another role, and public tables get no grants.
- */
-const SUPABASE_LIKE = `
-  CREATE ROLE anon NOLOGIN;
-  CREATE ROLE authenticated NOLOGIN;
-  CREATE ROLE service_role NOLOGIN BYPASSRLS;
-  CREATE ROLE supabase_auth_admin NOLOGIN;
-  CREATE ROLE migrator LOGIN PASSWORD '{{password}}' CREATEROLE;
-  CREATE SCHEMA auth AUTHORIZATION supabase_auth_admin;
-  SET ROLE supabase_auth_admin;
-  CREATE TABLE auth.users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT);
-  RESET ROLE;
-  GRANT USAGE ON SCHEMA auth TO migrator;
-  GRANT SELECT, REFERENCES ON auth.users TO migrator;
-  GRANT ALL ON SCHEMA public TO migrator WITH GRANT OPTION;
-  GRANT USAGE ON SCHEMA public TO anon, authenticated;
-`;
-
-function docker(args: string[]): string {
-  const result = spawnSync('docker', args, { encoding: 'utf8', timeout: 120_000 });
-  if (result.status !== 0) throw missing('Docker is not available for the migration rehearsal');
-  return result.stdout.trim();
-}
 
 function expectation(ok: boolean, message: string): void {
   if (!ok) throw new GuardError('failed', message);
@@ -264,40 +243,40 @@ async function checkFirstWorkspace(connect: () => Promise<DatabaseExecutor>): Pr
   );
 }
 
+/** The backup of the owner, with every kind of row that the checks above left behind. */
+async function checkBackup(source: Database, target: Database): Promise<void> {
+  const saved = await readDatabase(source);
+  const refused = (message: string) =>
+    restoreDatabase(target, saved).then(
+      () => expectation(false, message),
+      () => expectation(true, message)
+    );
+  await refused('backup: a restore needs the migrations first');
+  await runMigrations(target, migrationsDir);
+  const rows = await restoreDatabase(target, saved);
+  const again = await readDatabase(target);
+  expectation(
+    rows > 10 && isSame(saved, again),
+    `backup: all ${rows} rows come back unchanged, with sign-in accounts and audit records`
+  );
+  await refused('backup: a restore never writes into a database that is in use');
+}
+
+const isSame = (one: SavedDatabase, two: SavedDatabase) =>
+  Object.keys(one.tables).length === Object.keys(two.tables).length &&
+  Object.entries(one.tables).every(
+    ([name, { rows, fingerprint }]) =>
+      two.tables[name]?.rows === rows && two.tables[name].fingerprint === fingerprint
+  );
+
 await runCommand(async () => {
   selectEnvironment(process.argv.slice(2), ['local']);
-  const { Client } = (await import('pg')).default;
-  const password = randomBytes(16).toString('hex');
-  const id = docker([
-    ...['run', '--detach', '--rm', '--publish', '127.0.0.1::5432'],
-    ...['--tmpfs', '/var/lib/postgresql/data', '--env', `POSTGRES_PASSWORD=${password}`],
-    'postgres:17-alpine',
-  ]);
-  const clients: Array<{ end(): Promise<void> }> = [];
-  try {
-    const port = Number(docker(['port', id, '5432/tcp']).split('\n')[0].split(':').pop());
-    const connect = async (user: string, database: string) => {
-      for (let attempt = 0; ; attempt++) {
-        const client = new Client({ host: '127.0.0.1', port, user, password, database });
-        try {
-          await client.connect();
-          clients.push(client);
-          return client;
-        } catch (err) {
-          if (attempt >= 60) throw err;
-          await new Promise((resolve) => setTimeout(resolve, 500));
-        }
-      }
-    };
+  await withThrowawayServer(async ({ connect, create }) => {
     const files = loadMigrationFiles(migrationsDir);
 
     // Roles are shared by the whole server, so the plain database must come before they exist.
     for (const kind of ['plain', 'supabase'] as const) {
-      const setup = await connect('postgres', 'postgres');
-      await setup.query(`CREATE DATABASE ${kind}`);
-      await setup.end();
-      const admin = await connect('postgres', kind);
-      if (kind === 'supabase') await admin.query(SUPABASE_LIKE.replace('{{password}}', password));
+      const admin = await create(kind, kind);
       const client = kind === 'supabase' ? await connect('migrator', kind) : admin;
       const db: DatabaseExecutor = { query: (sql, params) => client.query(sql, params) };
 
@@ -339,12 +318,10 @@ await runCommand(async () => {
         };
         await checkOperations(admin, await asServer(), asServer);
         await checkFirstWorkspace(asServer);
+        await checkBackup(admin, await create('restored', 'supabase'));
         await client.end();
       }
       await admin.end();
     }
-  } finally {
-    await Promise.allSettled(clients.map((client) => client.end()));
-    docker(['stop', '--time', '1', id]);
-  }
+  });
 });
