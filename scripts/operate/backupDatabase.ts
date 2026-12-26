@@ -1,5 +1,14 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { mismatch } from '../lib/guard.ts';
-import { loadMigrationFiles, migrationsDir, planMigrations, verifySchema } from '../migrate.ts';
+import {
+  loadMigrationFiles,
+  migrationsDir,
+  planMigrations,
+  runMigrations,
+  verifySchema,
+} from '../migrate.ts';
 
 export interface Database {
   query(sql: string, params?: unknown[]): Promise<{ rows: any[] }>;
@@ -10,9 +19,17 @@ export interface SavedTable {
   json: string;
   fingerprint: string;
 }
+interface Column {
+  name: string;
+  type: string;
+  /** How the database computes the column itself, or null. */
+  computed: string | null;
+}
 export interface SavedDatabase {
   migrations: string[];
   tables: Record<string, SavedTable>;
+  /** The form of the account tables. Supabase owns them, so no migration describes them. */
+  accounts: Record<string, Column[]>;
 }
 
 const LEDGER = 'public.schema_migrations';
@@ -43,6 +60,17 @@ async function readTable(db: Database, table: string): Promise<SavedTable> {
   return rows[0];
 }
 
+async function columnsOf(db: Database, table: string): Promise<Column[]> {
+  const { rows } = await db.query(
+    `SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
+       CASE WHEN a.attgenerated <> '' THEN pg_get_expr(d.adbin, d.adrelid) END AS computed
+     FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+     WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum`,
+    [quote(table)]
+  );
+  return rows;
+}
+
 /** Reads all tables at one moment. The transaction cannot write. */
 export async function readDatabase(db: Database): Promise<SavedDatabase> {
   await db.query("SET TIME ZONE 'UTC'");
@@ -52,10 +80,22 @@ export async function readDatabase(db: Database): Promise<SavedDatabase> {
     const tables: Record<string, SavedTable> = {};
     for (const table of await existingTables(db)) tables[table] = await readTable(db, table);
     if (!tables['auth.users']) throw mismatch('This database has no sign-in accounts to save');
-    return { migrations: rows.map(({ name }) => name), tables };
+    const accounts: SavedDatabase['accounts'] = {};
+    for (const table of ACCOUNTS) if (tables[table]) accounts[table] = await columnsOf(db, table);
+    return { migrations: rows.map(({ name }) => name), tables, accounts };
   } finally {
     await db.query('ROLLBACK');
   }
+}
+
+/** True if every saved value is there. The new project may have more columns, in another order. */
+function sameAccounts(saved: string, restored: string): boolean {
+  const byId = new Map(JSON.parse(restored).map((row: any) => [row.id, row]));
+  return JSON.parse(saved).every((row: any) =>
+    Object.entries(row).every(
+      ([name, value]) => JSON.stringify((byId.get(row.id) as any)?.[name]) === JSON.stringify(value)
+    )
+  );
 }
 
 /**
@@ -85,23 +125,25 @@ export async function restoreDatabase(db: Database, saved: SavedDatabase): Promi
     await db.query('SET LOCAL session_replication_role = replica');
     let count = 0;
     for (const table of tables) {
-      const { rows: expected = 0, json, fingerprint } = saved.tables[table] ?? {};
+      const { rows: expected = 0, json = '[]', fingerprint } = saved.tables[table] ?? {};
       if (!expected) continue;
-      // Supabase computes some columns of its accounts itself, and may have added others.
-      const { rows: columns } = await db.query(
-        `SELECT quote_ident(column_name) AS name FROM information_schema.columns
-         WHERE table_schema || '.' || table_name = $1 AND is_generated = 'NEVER'
-           AND column_name IN (SELECT json_object_keys($2::json -> 0))`,
-        [table, json]
-      );
-      const names = columns.map(({ name }) => name).join(', ');
+      const columns = await columnsOf(db, table);
+      const inBackup = Object.keys(JSON.parse(json)[0]);
+      const lost = inBackup.filter((name) => !columns.some((column) => column.name === name));
+      if (lost.length) throw mismatch(`${table} has no column ${lost.join(', ')}`);
+      const names = columns
+        .filter(({ name, computed }) => !computed && inBackup.includes(name))
+        .map(({ name }) => `"${name.replaceAll('"', '""')}"`)
+        .join(', ');
       await db.query(
         `INSERT INTO ${quote(table)} (${names})
          SELECT ${names} FROM json_populate_recordset(NULL::${quote(table)}, $1::json)`,
         [json]
       );
       const restored = await readTable(db, table);
-      const same = ACCOUNTS.includes(table) || restored.fingerprint === fingerprint;
+      const same = ACCOUNTS.includes(table)
+        ? sameAccounts(json, restored.json)
+        : restored.fingerprint === fingerprint;
       if (restored.rows !== expected || !same)
         throw mismatch(`${table} was not restored completely. Nothing was changed`);
       count += restored.rows;
@@ -116,4 +158,30 @@ export async function restoreDatabase(db: Database, saved: SavedDatabase): Promi
     await db.query('ROLLBACK').catch(() => {});
     throw err;
   }
+}
+
+/** Restores into an empty throwaway database that gets the same account tables and migrations. */
+export async function restoreForCheck(db: Database, saved: SavedDatabase): Promise<number> {
+  await db.query('DROP TABLE auth.users');
+  for (const [table, columns] of Object.entries(saved.accounts)) {
+    const lines = columns.map(
+      ({ name, type, computed }) =>
+        `"${name.replaceAll('"', '""')}" ${type}` +
+        (computed ? ` GENERATED ALWAYS AS (${computed}) STORED` : '')
+    );
+    await db.query(`CREATE TABLE ${quote(table)} (${lines.join(', ')}, PRIMARY KEY (id))`);
+  }
+  // An older backup needs exactly the migrations that it had.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'covibe-migrations-'));
+  try {
+    for (const name of saved.migrations) {
+      if (!fs.existsSync(path.join(migrationsDir, path.basename(name))))
+        throw mismatch(`This version of the code does not have the migration ${name}`);
+      fs.copyFileSync(path.join(migrationsDir, path.basename(name)), path.join(dir, name));
+    }
+    await runMigrations(db, dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return restoreDatabase(db, saved);
 }

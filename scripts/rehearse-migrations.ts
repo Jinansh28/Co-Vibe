@@ -11,6 +11,7 @@ import {
 import {
   readDatabase,
   restoreDatabase,
+  restoreForCheck,
   type Database,
   type SavedDatabase,
 } from './operate/backupDatabase.ts';
@@ -244,7 +245,17 @@ async function checkFirstWorkspace(connect: () => Promise<DatabaseExecutor>): Pr
 }
 
 /** The backup of the owner, with every kind of row that the checks above left behind. */
-async function checkBackup(source: Database, target: Database): Promise<void> {
+async function checkBackup(source: Database, target: Database, local: Database): Promise<void> {
+  // Supabase has more account columns, some of them computed, and a second table.
+  await source.query(`
+    ALTER TABLE auth.users ADD COLUMN encrypted_password varchar(255), ADD COLUMN email_confirmed_at timestamptz,
+      ADD COLUMN phone_confirmed_at timestamptz, ADD COLUMN raw_app_meta_data jsonb,
+      ADD COLUMN confirmed_at timestamptz GENERATED ALWAYS AS (LEAST(email_confirmed_at, phone_confirmed_at)) STORED;
+    UPDATE auth.users SET encrypted_password = 'made-up hash', email_confirmed_at = now(),
+      raw_app_meta_data = '{"provider": "email"}';
+    CREATE TABLE auth.identities (provider_id text, user_id uuid, identity_data jsonb, id uuid PRIMARY KEY,
+      email text GENERATED ALWAYS AS (lower(identity_data ->> 'email')) STORED);
+    INSERT INTO auth.identities SELECT id::text, id, json_build_object('email', email), id FROM auth.users`);
   const saved = await readDatabase(source);
   const refused = (message: string) =>
     restoreDatabase(target, saved).then(
@@ -252,21 +263,36 @@ async function checkBackup(source: Database, target: Database): Promise<void> {
       () => expectation(true, message)
     );
   await refused('backup: a restore needs the migrations first');
+  const checked = await restoreForCheck(local, saved);
+  expectation(
+    isSame(saved, await readDatabase(local)),
+    `backup: the check restores ${checked} rows`
+  );
   await runMigrations(target, migrationsDir);
+  await refused('backup: a database that lacks columns of the accounts is refused');
+  await target.query('DROP TABLE auth.users CASCADE');
+  await target.query(`
+    CREATE TABLE auth.users (email text, id uuid PRIMARY KEY, added_later text, raw_app_meta_data jsonb,
+      encrypted_password varchar(255), email_confirmed_at timestamptz, phone_confirmed_at timestamptz,
+      confirmed_at timestamptz GENERATED ALWAYS AS (LEAST(email_confirmed_at, phone_confirmed_at)) STORED);
+    CREATE TABLE auth.identities (provider_id text, user_id uuid, identity_data jsonb, id uuid PRIMARY KEY,
+      email text GENERATED ALWAYS AS (lower(identity_data ->> 'email')) STORED)`);
   const rows = await restoreDatabase(target, saved);
   const again = await readDatabase(target);
   expectation(
-    rows > 10 && isSame(saved, again),
+    rows > 10 && isSame(saved, again, 'auth.users'),
     `backup: all ${rows} rows come back unchanged, with sign-in accounts and audit records`
   );
   await refused('backup: a restore never writes into a database that is in use');
 }
 
-const isSame = (one: SavedDatabase, two: SavedDatabase) =>
+/** The restore itself compares `other`, whose columns are in another order there. */
+const isSame = (one: SavedDatabase, two: SavedDatabase, other?: string) =>
   Object.keys(one.tables).length === Object.keys(two.tables).length &&
   Object.entries(one.tables).every(
     ([name, { rows, fingerprint }]) =>
-      two.tables[name]?.rows === rows && two.tables[name].fingerprint === fingerprint
+      two.tables[name]?.rows === rows &&
+      (name === other || two.tables[name].fingerprint === fingerprint)
   );
 
 await runCommand(async () => {
@@ -318,7 +344,11 @@ await runCommand(async () => {
         };
         await checkOperations(admin, await asServer(), asServer);
         await checkFirstWorkspace(asServer);
-        await checkBackup(admin, await create('restored', 'supabase'));
+        await checkBackup(
+          admin,
+          await create('restored', 'supabase'),
+          await create('checked', 'supabase')
+        );
         await client.end();
       }
       await admin.end();

@@ -15,9 +15,14 @@ import {
 } from './lib/guard.ts';
 import { loadManifest, type StagingManifest } from './lib/manifest.ts';
 import { withThrowawayServer } from './lib/throwawayDatabase.ts';
-import { migrationsDir, runMigrations } from './migrate.ts';
+import { isSupabaseProject, parseDatabaseUrl, type DatabaseTarget } from './migrate.ts';
 import { createAccount, passwordLink, type AuthProject } from './operate/accounts.ts';
-import { readDatabase, restoreDatabase, type Database } from './operate/backupDatabase.ts';
+import {
+  readDatabase,
+  restoreDatabase,
+  restoreForCheck,
+  type Database,
+} from './operate/backupDatabase.ts';
 import {
   describeDocument,
   readDocument,
@@ -39,9 +44,9 @@ import { checkPublishableKey } from './staging/web.ts';
 type Vars = Record<string, string | undefined>;
 
 /** The two or more folders of the backups, separated by `;`. One of them should be elsewhere. */
-function backupFolders(env: Vars): string[] {
-  const dirs = requireVar(env, 'STAGING_BACKUP_FOLDERS').split(';').filter(Boolean);
-  if (new Set(dirs).size < 2) throw missing('STAGING_BACKUP_FOLDERS needs two folders');
+function backupFolders(env: Vars, prefix = 'STAGING'): string[] {
+  const dirs = requireVar(env, `${prefix}_BACKUP_FOLDERS`).split(';').filter(Boolean);
+  if (new Set(dirs).size < 2) throw missing(`${prefix}_BACKUP_FOLDERS needs two folders`);
   return dirs;
 }
 
@@ -50,9 +55,18 @@ async function withDatabase<T>(
   env: Vars,
   work: (db: Database) => Promise<T>
 ): Promise<T> {
-  const target = resolveStagingDatabase(manifest, env);
-  const caFile = requireVar(env, 'STAGING_DATABASE_CA_FILE');
-  if (!fs.existsSync(caFile)) throw missing('STAGING_DATABASE_CA_FILE does not exist');
+  return connected(resolveStagingDatabase(manifest, env), env, 'STAGING', work);
+}
+
+/** The certificate is always checked. */
+async function connected<T>(
+  target: DatabaseTarget,
+  env: Vars,
+  prefix: string,
+  work: (db: Database) => Promise<T>
+): Promise<T> {
+  const caFile = requireVar(env, `${prefix}_DATABASE_CA_FILE`);
+  if (!fs.existsSync(caFile)) throw missing(`${prefix}_DATABASE_CA_FILE does not exist`);
   const { Client } = (await import('pg')).default;
   const client = new Client({
     ...target,
@@ -68,7 +82,10 @@ async function withDatabase<T>(
 }
 
 /** Signs in like a person on the site, so the rooms apply the roles of this account. */
-async function signIn(manifest: StagingManifest, env: Vars): Promise<RoomAccess> {
+async function signIn(
+  manifest: StagingManifest,
+  env: Vars
+): Promise<RoomAccess & { user: string }> {
   const response = await fetch(`${manifest.supabase.url}/auth/v1/token?grant_type=password`, {
     method: 'POST',
     headers: {
@@ -81,13 +98,13 @@ async function signIn(manifest: StagingManifest, env: Vars): Promise<RoomAccess>
     }),
     signal: AbortSignal.timeout(30_000),
   });
-  const { access_token: token } = (await response.json().catch(() => ({}))) as any;
-  if (!response.ok || !token)
+  const { access_token: token, user } = (await response.json().catch(() => ({}))) as any;
+  if (!response.ok || !token || !user?.id)
     throw new GuardError(
       'failed',
       `The backup account could not sign in (HTTP ${response.status})`
     );
-  return { api: manifest.cloudflare.workerUrl, token };
+  return { api: manifest.cloudflare.workerUrl, token, user: user.id };
 }
 
 /** Asks one room after the other. A failure is reported at the end and hides no other room. */
@@ -103,6 +120,40 @@ export async function collectDocuments(access: RoomAccess, workspaces: string[])
     }
   }
   return { documents, unread };
+}
+
+/** Projects where the backup account could do more than read. */
+export function writableProjects(database: Backup['database'], account: string): string[] {
+  const table = (name: string): any[] => JSON.parse(database.tables[name].json);
+  const person = table('public.users').find((row) => row.auth_user_id === account);
+  return table('public.project_members')
+    .filter((row) => row.user_id === person?.id && row.role !== 'viewer')
+    .map((row) => row.project_id);
+}
+
+/**
+ * Development has no hosted rooms, so its backup is the database only. Its reference is not in
+ * this public repository and must be typed.
+ */
+async function backUpDevelopment(args: string[], env: Vars): Promise<void> {
+  const ref = option(args, 'project-ref');
+  if (!ref || !/^[a-z]{20}$/.test(ref)) throw missing('Add --project-ref=<development project>');
+  if (ref === loadManifest().supabase.projectRef) throw mismatch('This is the staging project');
+  const target = parseDatabaseUrl(requireVar(env, 'DEVELOPMENT_DATABASE_URL'));
+  if (!isSupabaseProject(target, ref, /^aws-\d+-[a-z0-9-]+\.pooler\.supabase\.com$/))
+    throw mismatch('DEVELOPMENT_DATABASE_URL does not belong to the project in --project-ref');
+  const dirs = backupFolders(env, 'DEVELOPMENT');
+  const backup: Backup = {
+    createdAt: new Date().toISOString(),
+    environment: 'development',
+    project: ref,
+    commit: currentCommit(),
+    database: await connected(target, env, 'DEVELOPMENT', readDatabase),
+    documents: {},
+    unread: [],
+  };
+  const name = writeBackup(dirs, backup, requireVar(env, 'DEVELOPMENT_BACKUP_PASSPHRASE'));
+  console.log(`${name}: the database only, ${dirs.length} copies. Now run backup:verify`);
 }
 
 async function backUp(manifest: StagingManifest, env: Vars): Promise<void> {
@@ -138,20 +189,26 @@ async function backUp(manifest: StagingManifest, env: Vars): Promise<void> {
         `not be a member of their projects: ${rooms.unread.join(', ')}. No old backup was deleted`
     );
   for (const dir of dirs) removeOldBackups(dir, manifest.environment);
+  const writable = writableProjects(database, access.user);
+  if (writable.length)
+    throw new GuardError(
+      'failed',
+      `The backup is complete, but the backup account may write. Set it to Viewer in these ` +
+        `projects: ${writable.join(', ')}`
+    );
 }
 
-function openBackup(args: string[], env: Vars): Backup {
+function openBackup(args: string[], env: Vars, prefix = 'STAGING'): Backup {
   const file = option(args, 'file');
   if (!file) throw missing('Choose the backup with --file=<path>');
-  return decryptBackup(fs.readFileSync(file), requireVar(env, 'STAGING_BACKUP_PASSPHRASE'));
+  return decryptBackup(fs.readFileSync(file), requireVar(env, `${prefix}_BACKUP_PASSPHRASE`));
 }
 
 /** Restores into a database on this computer, which is removed afterwards. */
 export async function verifyBackup(backup: Backup): Promise<void> {
   const rows = await withThrowawayServer(async ({ create }) => {
     const db = await create('restored', 'supabase');
-    await runMigrations(db, migrationsDir);
-    return restoreDatabase(db, backup.database);
+    return restoreForCheck(db, backup.database);
   });
   const documents = Object.values(backup.documents);
   for (const { state, fingerprint } of documents)
@@ -259,7 +316,12 @@ async function account(manifest: StagingManifest, env: Vars, create: boolean): P
 export async function operate(args: string[], env: Vars = process.env): Promise<void> {
   const [command] = args;
   // Production is refused here until it has a reviewed manifest.
-  selectEnvironment(args, ['staging']);
+  const readOnly = command === 'backup' || command === 'backup:verify';
+  const environment = selectEnvironment(args, readOnly ? ['staging', 'development'] : ['staging']);
+  if (environment === 'development')
+    return command === 'backup'
+      ? backUpDevelopment(args, env)
+      : verifyBackup(openBackup(args, env, 'DEVELOPMENT'));
   const manifest = loadManifest();
   switch (command) {
     case 'backup':

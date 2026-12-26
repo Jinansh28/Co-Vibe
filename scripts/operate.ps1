@@ -5,7 +5,8 @@ param(
   [Parameter(Mandatory)][string]$Target,
   [switch]$Save,
   [Parameter(Position = 0)][string]$Command,
-  [string]$File
+  [string]$File,
+  [string]$ProjectRef
 )
 $ErrorActionPreference = 'Stop'
 if ($Target -notmatch '^[a-z]+$') { throw 'The target is not a name' }
@@ -45,6 +46,11 @@ try {
   }
   $options = @($Command, "--target=$Target")
   if ($File) { $options += "--file=$File" }
+  if ($ProjectRef) { $options += "--project-ref=$ProjectRef" }
+  if ($Command -eq 'backup' -and [Environment]::GetEnvironmentVariable("${prefix}_BACKUP_FOLDERS") -match 'OneDrive' -and
+    -not (Get-Process OneDrive -ErrorAction SilentlyContinue)) {
+    Write-Warning 'OneDrive is not running. The second copy stays on this computer until it is.'
+  }
   Push-Location $root
   & node --experimental-strip-types --no-warnings scripts/operate.ts @options
   $code = $LASTEXITCODE

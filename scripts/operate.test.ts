@@ -12,7 +12,7 @@ import {
   type Backup,
 } from './operate/backupFile.ts';
 import { readCloudflare, readHealth, reportUsage } from './operate/usage.ts';
-import { operate } from './operate.ts';
+import { operate, writableProjects } from './operate.ts';
 
 const PASSPHRASE = 'made-up passphrase for a test';
 const backup = (day: number, unread: string[] = []): Backup => ({
@@ -23,6 +23,7 @@ const backup = (day: number, unread: string[] = []): Backup => ({
   database: {
     migrations: ['001.sql'],
     tables: { 'public.users': { rows: 1, json: '[{"note":"private text"}]', fingerprint: 'f' } },
+    accounts: {},
   },
   documents: {},
   unread,
@@ -164,6 +165,42 @@ describe('usage', () => {
     );
     expect(await readHealth('https://api.test', failing)).toBe('no answer');
   });
+});
+
+it('finds projects where the backup account may write', () => {
+  const table = (rows: object[]) => ({
+    rows: rows.length,
+    json: JSON.stringify(rows),
+    fingerprint: '',
+  });
+  const database = {
+    ...backup(1).database,
+    tables: {
+      'public.users': table([
+        { id: 'u1', auth_user_id: 'a1' },
+        { id: 'u2', auth_user_id: 'a2' },
+      ]),
+      'public.project_members': table([
+        { project_id: 'p1', user_id: 'u1', role: 'viewer' },
+        { project_id: 'p2', user_id: 'u1', role: 'editor' },
+        { project_id: 'p3', user_id: 'u2', role: 'owner' },
+      ]),
+    },
+  };
+  expect(writableProjects(database, 'a1')).toEqual(['p2']);
+});
+
+it('development can only be saved, and never under the name of staging', async () => {
+  for (const command of ['restore:database', 'restore:documents', 'account:create', 'usage'])
+    await expect(operate([command, '--target=development'], {})).rejects.toThrow('not support');
+  const save = (ref: string, env = {}) =>
+    operate(['backup', '--target=development', `--project-ref=${ref}`], env);
+  await expect(save('')).rejects.toThrow('project-ref');
+  await expect(save('nygyfveaqipwnwsnsxsa')).rejects.toThrow('staging project');
+  const other = 'postgresql://postgres:x@db.abcdefghijklmnopqrst.supabase.co:5432/postgres';
+  await expect(save('zyxwvutsrqponmlkjihg', { DEVELOPMENT_DATABASE_URL: other })).rejects.toThrow(
+    'does not belong'
+  );
 });
 
 it.each(['backup', 'restore:database', 'account:create', 'usage'])(
