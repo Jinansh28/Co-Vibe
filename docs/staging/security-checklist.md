@@ -78,7 +78,7 @@
 - [ ] A write after a downgrade is not delivered and is not saved after a room restart.
 - [ ] A removed member receives nothing after the removal is recognized.
 - [ ] Reconnecting does not restore access.
-- [ ] A promoted viewer can write.
+- [x] A promoted viewer can write. See the [gate 9 report](gate-9-report.md).
 - [ ] Two people connected through different networks share one room.
 - [ ] An outage gives a retry, not a denial.
 - [x] p95 authorization wait is below 300 ms with 5 and with 20 people. See the [gate 8 report](gate-8-report.md).
