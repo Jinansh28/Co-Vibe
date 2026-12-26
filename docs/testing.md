@@ -1470,4 +1470,15 @@ Run on Windows, one file after the other. **Production was not contacted**, and 
 
 - **Trial without upload:** Wrangler bundled the Worker with the production file (390 KB compressed), and `production:web:build` made a site with a made-up public key and passed its scan. That site was deleted.
 - `operate.test.ts` expected before that backups and accounts always refuse production. They now accept it with its own settings, and changes stay locked. This is the approved plan, not a weaker test.
+
+### Registration with e-mail and password, 2026-12-26
+
+| Check, local                                                                                                               | Result                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Sign-in, sign-up, reset and used links (`apps/web/src/features/auth`, `App.test.tsx`), Supabase and Turnstile replaced     | 27 passed                                                                                   |
+| `scripts/production.test.ts` and `scripts/operate.test.ts`: no site without a real bot check, backup account in production | 31 and 18 passed                                                                            |
+| Built-in browser with the real Turnstile script and its public test keys, Supabase answers made up                         | Sign-up and reset send a token, a second attempt sends a new one, and the box fits the page |
+
+- Changed on purpose: the site asks for 12 characters instead of 6 for a new password. Signing in accepts a shorter, older one.
+- **Not tested:** a real e-mail, a real site key, and whether Supabase refuses a request without a token.
 - A first run matched every test of the repository by mistake and was stopped at 96 °C. Its result does not count.

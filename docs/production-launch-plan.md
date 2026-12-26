@@ -2,18 +2,18 @@
 
 **Status:** PROPOSAL, 2026-12-26. It replaces the earlier proposal with paid plans. Only the empty Supabase project exists. Nothing was bought or deployed. Production is **NO-GO** until section 8 is complete and the owner approves the launch.
 
-The owner decided: no recurring costs, a separate Supabase Free project, Cloudflare Workers and Pages Free, SQLite rooms, the default Cloudflare addresses, Gemini Free or local Ollama, 5 to 10 trusted people, accounts made by hand, and automatic backups on storage that exists already.
+The owner decided: no recurring costs, a separate Supabase Free project, Cloudflare Workers and Pages Free, SQLite rooms, the default Cloudflare addresses, Gemini Free or local Ollama, and automatic backups on storage that exists already. **Changed by the owner on 2026-12-26:** instead of accounts made by hand, everybody can register with e-mail and password, and Brevo Free sends the e-mails.
 
 ## 1. Architecture
 
-| Part           | Choice                                                              | Kept apart from staging by                                                     |
-| -------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Database       | Supabase Free project `co-vibe-production` in `ap-south-1`          | Own project, keys and password. The Worker is unhealthy with any other project |
-| Sign-in        | Supabase, public sign-up off, accounts made by the owner            | Own accounts                                                                   |
-| API and rooms  | Worker `co-vibe-api-production`, Durable Objects with SQLite        | Own Worker, rooms and secrets                                                  |
-| Site           | Pages project `co-vibe-web` on `pages.dev`                          | Own address, the only one that the API accepts                                 |
-| Runtime and AI | Each person's own computer with Docker, and their own key or Ollama | A request reaches only the runtime of the person who sent it                   |
-| Backups        | Encrypted files on the owner's computer and in a cloud folder       | Name and content say which environment they are from                           |
+| Part           | Choice                                                                                                           | Kept apart from staging by                                                     |
+| -------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Database       | Supabase Free project `co-vibe-production` in `ap-south-1`                                                       | Own project, keys and password. The Worker is unhealthy with any other project |
+| Sign-in        | Supabase with e-mail and password, confirmed by e-mail. Brevo Free sends it, Cloudflare Turnstile keeps bots out | Own accounts, own Brevo key, own Turnstile widget                              |
+| API and rooms  | Worker `co-vibe-api-production`, Durable Objects with SQLite                                                     | Own Worker, rooms and secrets                                                  |
+| Site           | Pages project `co-vibe-web` on `pages.dev`                                                                       | Own address, the only one that the API accepts                                 |
+| Runtime and AI | Each person's own computer with Docker, and their own key or Ollama                                              | A request reaches only the runtime of the person who sent it                   |
+| Backups        | Encrypted files on the owner's computer and in a cloud folder                                                    | Name and content say which environment they are from                           |
 
 Nothing in the product changes for this, except that the health check becomes stricter (section 6).
 
@@ -68,15 +68,30 @@ Read on 2026-12-26 from the pages of [Supabase](https://supabase.com/pricing), [
 - **Confidential code: Ollama only.** The runtime uses Ollama when no `GEMINI_API_KEY` is set, so such a person sets none. The AI panel names the provider. Check it before the first request.
 - **Gemini Free:** Google may use what is sent to improve its products, and people may read it. Users must be 18 or older. It may not serve users in the European Economic Area, Switzerland or the United Kingdom. Google does not publish fixed request limits for it. Each person uses an own key in the own runtime, so the Worker never sees one.
 
-## 4. Accounts by hand
+## 4. Registration
 
-1. In Supabase, turn off **Allow new users to sign up**, set the shortest password to 12 characters, and allow only `<site>/reset-password` as a redirect address.
-2. For each person, the owner runs `account:create`. It makes an account with a random password that nobody sees, and prints a link that works once.
-3. The owner sends the link over a private channel. The person opens it and chooses the password. **Whoever has the link can take the account**, so it goes to nobody else. Some chat apps open links for a preview and use them up. Then make a new one.
-4. A forgotten password: `account:link` makes a new link. The button on the site cannot send e-mail to outsiders without an e-mail service.
-5. To remove a person, delete the account in the Supabase dashboard. **This also deletes the projects that the person owns**, so make a backup first.
+**Sign-up stays off until an e-mail has reached an address outside the Supabase team.** Without an own mail server, Supabase sends only to its team and only two e-mails an hour.
 
-The server key is typed for each of these commands and never saved.
+| Protection                                          | Setting in `co-vibe-production`         | State                                            |
+| --------------------------------------------------- | --------------------------------------- | ------------------------------------------------ |
+| Public sign-up                                      | Off, turned on as the last step         | **Set and checked on 2026-12-26**                |
+| Confirm the e-mail address before the first sign-in | On                                      | **Checked on 2026-12-26**                        |
+| Shortest password                                   | 12 characters, and the site says so     | **Set and checked on 2026-12-26**                |
+| Sign-ups and reset e-mails from one address         | 10 in 5 minutes each. The default is 30 | **Set and checked on 2026-12-26**                |
+| Sign-ins and renewals from one address              | 60 in 5 minutes. The default is 150     | **Set and checked on 2026-12-26**                |
+| E-mails to one person                               | One a minute                            | Default. It counts only with an own mail server  |
+| E-mails of the project                              | 30 an hour                              | Supabase sets this when Brevo is entered         |
+| Bot check for sign-up, sign-in and reset            | Turnstile, checked by Supabase          | Built in the site. The widget does not exist yet |
+
+- **Turnstile is free** without a limit on checks. The site build for production stops without a real site key. Its secret key goes only into Supabase. Development and staging have no bot check.
+- **Brevo Free** sends [300 e-mails a day](https://www.brevo.com/pricing/) after Brevo has approved the account. At the limit, sign-up and reset stop until the next day, and nothing is charged.
+- **No own domain:** Brevo [replaces a Gmail sender](https://help.brevo.com/hc/en-us/articles/14925263522578) with an address of its own, and calls this a stopgap. E-mails can land in spam, so test Gmail and Outlook before sign-up is turned on.
+- **Links work once.** A mail program that opens links to scan them can use one up. The site then says so. For a confirmation, signing in works anyway. A reset needs a new link.
+- **Not covered:** nobody limits how many projects one person creates, or how much one person types. One careless or hostile account can use up the free limits of the day for everybody. Then work stops until 05:30, and nothing is charged. Delete such an account in the dashboard.
+- To remove a person, delete the account in the Supabase dashboard. **This also deletes the projects that the person owns**, so make a backup first.
+- `account:create` and `account:link` still work when no e-mail arrives. The server key is typed for each of these two.
+
+**Order:** Brevo account and sender, Brevo key into Supabase, test e-mail to two outside addresses, site with Turnstile, bot check on in Supabase, sign-up on, one complete registration and reset.
 
 ## 5. Backups
 
@@ -84,6 +99,8 @@ The server key is typed for each of these commands and never saved.
 
 - **Documents without a new way in.** The Worker gets no export route and no master key. A normal account, for example "Backup", is a member with the role **Viewer** and reads each room like a browser. Its access follows the same rules as everybody's.
 - **People must agree to it.** The owner of each project gives the join code to the owner of the backups, and then sets the role to Viewer. Tell everybody that this account can read their files. A project without it is **not saved completely**: the command names it, fails, and deletes no older backup.
+- **Open since registration is public:** strangers will not add this account, so the text in their rooms is not in the backup, only their rows in the database. The owner must decide before sign-up is turned on: tell people so, or have a way to save every room reviewed.
+- **Server key:** the bot check stops programs that sign in with a password. In production, the backup therefore also needs a server key. Make one for backups only, so that it can be revoked alone.
 - **Automatic:** Windows Task Scheduler runs it each day at 06:00, or as soon as the computer is on again. A day without the computer has no backup.
 - **A second copy outside this laptop.** A folder of OneDrive counts only while OneDrive is signed in and has uploaded the file. The command warns if it is not running, but it cannot see the upload. So open the cloud on a phone after the first backup and once a week, and look for the newest file. Protect that cloud account with two-step sign-in. The file is encrypted before it gets there. A USB drive that is kept elsewhere also works, but then somebody must do it by hand.
 - **The backup account stays restricted.** If it could write in a project, the command names the project and fails until the role is Viewer again.
@@ -111,6 +128,7 @@ If only a room was lost, step 3 is enough. Nobody may open the workspace before,
 | `apps/api/wrangler.production.toml`                                                           | Built, compared with the manifest. `wrangler.toml` is now for local work only. The other name of the Worker stops a deployment of that file from replacing production |
 | `pnpm production:…`: check, plan and carry out migrations, Worker and site, start the runtime | Built, tested locally. They use the code and guards of staging. No commands for tests, load or cleanup                                                                |
 | **Lock**                                                                                      | `changesApproved` is `false`. Every command that changes production stops before it asks for the name. A reviewed commit must set it to `true`                        |
+| Registration: 12 characters, bot check, clear messages for limits and used links              | Built, tested locally, also in a browser with the public test keys of Turnstile. No e-mail was sent yet                                                               |
 | Task in the Task Scheduler                                                                    | Waits for approval                                                                                                                                                    |
 
 The storage of the rooms cannot be changed later without losing them.
@@ -140,14 +158,15 @@ The storage of the rooms cannot be changed later without losing them.
 | 4    | Claude        | Parts of section 6 written, in PR #3. After the review and the approval, one commit removes the lock                                                                                                                                                                                                                                                    | Review, green CI on the exact commit                                      | Close the pull request                                   |
 | 5    | Owner         | Type new secrets into hidden prompts. **Reuse nothing** from development or staging                                                                                                                                                                                                                                                                     | The three names exist on the Worker                                       | Replace them                                             |
 | 6    | Owner         | Migrations 001 to 012 on the empty project                                                                                                                                                                                                                                                                                                              | Ledger and final check are correct                                        | Delete the empty project                                 |
-| 7    | Owner         | Create the empty Pages project `co-vibe-web` first and check that its address is exactly `co-vibe-web.pages.dev`. Then the Worker, then the site                                                                                                                                                                                                        | `/health` is `ok` with the commit, and a request without sign-in gets 401 | Remove both. No user exists yet                          |
+| 7    | Owner         | Create the empty Pages project `co-vibe-web` first and check that its address is exactly `co-vibe-web.pages.dev`. Set it in Supabase as the site address, with `/reset-password` as an allowed redirect, and make the Turnstile widget for it. Then the Worker, then the site                                                                           | `/health` is `ok` with the commit, and a request without sign-in gets 401 | Remove both. No user exists yet                          |
 | 8    | Owner, Claude | Short check with two own accounts, below                                                                                                                                                                                                                                                                                                                | Every line passes                                                         | Invite nobody                                            |
-| 9    | Owner         | Start the daily backup and look at the usage. Invite the first five                                                                                                                                                                                                                                                                                     | One complete backup was checked                                           | [Return to the version before](staging/gate-9-report.md) |
+| 9    | Owner         | Start the daily backup and look at the usage. Turn sign-up on, and invite the first five                                                                                                                                                                                                                                                                | One complete backup was checked                                           | [Return to the version before](staging/gate-9-report.md) |
 
 **Short check (step 8):**
 
-- A public sign-up is refused, and `account:create` still works. Whether Supabase allows this with sign-up off was **not found in its documentation**.
-- The link sets a password once. A second use fails.
+- A new person registers with an address outside the team, gets the e-mail, confirms it, signs in and signs out.
+- Before the confirmation, signing in is refused. A password with 11 characters and a request without the bot check are refused by Supabase, not only by the site.
+- A reset e-mail arrives. Its link sets a password once, and a second use fails.
 - Two people edit one file from two networks, and the text is there after a reload.
 - A removed member cannot edit any more.
 - The AI asks before a command, and the command runs once after an approval.
@@ -161,6 +180,7 @@ The storage of the rooms cannot be changed later without losing them.
 - [ ] The decisions in section 2 are made, and no older Worker with rooms exists.
 - [ ] CI is green on the exact commit, and the waiting parts are reviewed and merged.
 - [ ] Production shares no database, key or address with staging, and no account has a card.
+- [ ] E-mails reached Gmail and Outlook, the bot check is on, and the owner decided about the rooms of strangers (section 5).
 - [ ] The short check passed, with the restored backup.
 - [ ] The newest backup is visible in the cloud from another device.
 - [ ] The passphrase is in a password manager, and the test keys of staging are revoked.
