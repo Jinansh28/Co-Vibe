@@ -330,7 +330,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-023** | Opening a project could create a workspace after an unsuccessful list request                                                               | S1       | Frontend / Projects                        | **FIXED**                   | 2026-12-16 | None                                                                  |
 | **BUG-024** | Dashboard project cache carries data across accounts on a shared browser                                                                    | S1       | Frontend / Privacy                         | **FIXED**                   | 2026-12-22 | Task 12, Task 13                                                      |
 | **BUG-025** | Previously paired runtime grant retained access after a membership downgrade                                                                | S1       | API Worker / Runtime / AuthZ               | **FIXED**                   | 2026-12-22 | Task 13                                                               |
-| **BUG-026** | An already-open collaboration socket retains its former editing role, or access after removal                                               | S1       | API Worker / Collaboration / AuthZ         | **OPEN**                    | 2026-12-22 | TASK-064. Staging checks due                                          |
+| **BUG-026** | An already-open collaboration socket retains its former editing role, or access after removal                                               | S1       | API Worker / Collaboration / AuthZ         | **VERIFIED ON STAGING**     | 2026-12-22 | TASK-064. Limit: outage tested locally                                |
 | **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED**                   | 2026-12-23 | TASK-063                                                              |
 | **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED**                   | 2026-12-23 | TASK-063                                                              |
 | **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **VERIFIED ON STAGING**     | 2026-12-23 | TASK-063                                                              |
@@ -1045,7 +1045,7 @@ The mandatory same-browser acceptance also passed using actual hosted Supabase A
 
 ## BUG-026 — An already-open collaboration socket retains its former editing role
 
-**Status:** Open, release blocker. Implemented by TASK-064. The hosted tests and the staging latency passed. Two computers on one network passed on 2026-12-26. Two computers in different networks are outstanding.
+**Status:** VERIFIED ON STAGING, 2026-12-26. Implemented by TASK-064. The hosted tests passed in gate 6, the latency in [gate 8](staging/gate-8-report.md), and two computers in two networks in [gate 7](staging/gate-7-report.md). A database outage was tested locally only, which the owner accepted.
 
 **Severity:** S1 (High)
 

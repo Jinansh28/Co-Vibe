@@ -1,6 +1,6 @@
 # Gate 8 report: BUG-026 under load
 
-**Result:** passed on 2026-12-26. In each of the six deciding runs, p95 of the permission wait was below 300 ms, with 5 and with 20 people. No edit was lost and nobody was disconnected. **BUG-026 stays open** for the two checks listed below, and production stays **NO-GO**.
+**Result:** passed on 2026-12-26. In each of the six deciding runs, p95 of the permission wait was below 300 ms, with 5 and with 20 people. No edit was lost and nobody was disconnected. The two checks of BUG-026 that were open then are settled since, see [gate 7](gate-7-report.md). Production stays **NO-GO**.
 
 ## Setup
 

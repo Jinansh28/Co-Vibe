@@ -174,3 +174,7 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 ## Update after gate 8, 2026-12-26
 
 **The recommendation remains NO-GO.** Staging ran `13e1d90`. [Gate 7](staging/gate-7-report.md) passed as far as one Windows computer can show, and [gate 8](staging/gate-8-report.md) passed: the permission wait is below 300 ms at p95 with 5 and with 20 people. The open parts of gate 7, among them the approval of commands, passed later with `f8caa8c`. Still due: two computers in different networks, and gate 10. The owner accepted the Linux results of CI for BUG-043. A Linux runtime connected to staging was not verified. Later that day the owner replaced the secrets of the staging Worker and published `f8caa8c`. BUG-054 and BUG-055 are verified with it. [Gate 9](staging/gate-9-report.md) passed: staging went back one version and returned while two people typed, and no text was lost.
+
+## Update after gate 7, 2026-12-26
+
+**The recommendation remains NO-GO.** [Gate 7](staging/gate-7-report.md) passed. The last check used two computers in two networks. BUG-026, BUG-038, TASK-061 and TASK-062 are verified on staging with `f8caa8c`. Gates 0 to 9 have passed. Still due: gate 10, which deletes the test data, and then the owner's decision. Not verified: a real outage of the hosted database, a Linux runtime connected to staging, and macOS.

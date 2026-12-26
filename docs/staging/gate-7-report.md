@@ -1,11 +1,11 @@
-# Gate 7 report: two people on staging, one computer
+# Gate 7 report: two people on staging
 
-**Result:** every check that one computer can cover has passed or was accepted, on 2026-12-25 and 2026-12-26. **Gate 7 is not complete**, because two computers on two networks are still missing. Production stays **NO-GO**.
+**Result: passed**, 2026-12-26. Two people on two computers in two networks worked in one room, and the other checks passed on one computer. Row 10 was accepted with the Linux results of CI. Production stays **NO-GO**, because [gate 10](gate-7-to-10-plan.md#gate-10-clean-up-and-report) and the owner's decision are still due.
 
 ## Setup
 
 - **Staging:** Worker and site of `b2d1eaf`, published by the owner on 2026-12-25. Database with migrations 001 to 012.
-- **People:** two real accounts in two isolated browser sessions on **one** Windows computer. This does not replace two computers.
+- **People:** two real accounts in two isolated browser sessions on **one** Windows computer. Only row 5 used two computers.
 - **Runtime:** `b2d1eaf` on 2026-12-25. From 2026-12-26 on, `13e1d90` with the same Worker. The last checks, named below, ran with `f8caa8c` everywhere. The runtime of `13e1d90` differs only in the messages of [BUG-051](../bugs.md#bug-051--the-site-does-not-say-why-files-access-or-agent-commands-are-missing).
 - **AI:** 24 of at most 45 Gemini requests, with `gemini-3.5-flash-lite`.
 
@@ -19,7 +19,7 @@ The numbers are those of the [plan](gate-7-to-10-plan.md#gate-7-two-people-two-c
 | 2    | BUG-029  | **Passed.** 142,999 bytes were identical for both, and complete after 125 seconds without anybody in the room                                                                                                                                                                                                                                  |
 | 3    | BUG-038  | **Passed** with `f8caa8c`. The room answered three ways of closing in at most 382 ms, each time with the expected code                                                                                                                                                                                                                         |
 | 4    | BUG-026  | **Passed, functions only.** A changed role and a removal worked at once. The old join code was refused, the new one worked, and an outsider was refused everywhere. The speed is gate 8                                                                                                                                                        |
-| 5    | BUG-026  | **Open.** Needs two computers on two networks. On 2026-12-26 the owner used two computers on **one** network: both showed the same text, also after a reload                                                                                                                                                                                   |
+| 5    | BUG-026  | **Passed** with `f8caa8c`. The owner used two computers in two different networks: both people were in one room, saw each other's edits, and had the same text after a reload. The networks and the reload are the owner's statement. A screenshot shows both people and the text                                                              |
 | 6    | TASK-061 | **Passed, on one computer.** With only B's runtime connected, A got `RUNTIME_OFFLINE` 12 of 12 times, and B got the right answer 12 of 12 times. With `f8caa8c` and only A's runtime connected, five reloads each cut off a Git request of A. A then got the answer of A's own computer 5 of 5 times, and B got `RUNTIME_OFFLINE` 7 of 7 times |
 | 7    | BUG-040  | **Passed**, see below. The network was cut for the programs only. With `f8caa8c`, a removed member's runtime says why it stops                                                                                                                                                                                                                 |
 | 8    | BUG-041  | **Passed.** Stopping a program in the terminal also ended its two children                                                                                                                                                                                                                                                                     |
@@ -72,7 +72,8 @@ With the Worker, the site and the runtime of `13e1d90`. The network was cut for 
 - [BUG-054](../bugs.md#bug-054--a-person-who-is-alone-in-a-room-is-reconnected-about-every-33-seconds): fixed, and passed on staging with `f8caa8c`.
 - [BUG-055](../bugs.md#bug-055--the-runtime-of-a-removed-member-stops-without-saying-why): fixed, and passed on staging with `f8caa8c`.
 
+One letter was missing in the shared file between two screenshots of the owner. The owner said that it was deleted by hand. In the code, no path was found that removes a single letter by itself.
+
 ## Still needed
 
-1. Row 5 with two computers on two networks.
-2. Gate 10 deletes the test accounts and projects. It comes after this check. Gates [8](gate-8-report.md) and [9](gate-9-report.md) passed.
+Gate 10 deletes the test accounts and projects. Gates [8](gate-8-report.md) and [9](gate-9-report.md) passed.
