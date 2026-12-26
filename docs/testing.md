@@ -1480,5 +1480,6 @@ Run on Windows, one file after the other. **Production was not contacted**, and 
 | Built-in browser with the real Turnstile script and its public test keys, Supabase answers made up                         | Sign-up and reset send a token, a second attempt sends a new one, and the box fits the page |
 
 - Changed on purpose: the site asks for 12 characters instead of 6 for a new password. Signing in accepts a shorter, older one.
-- **Not tested:** a real e-mail, a real site key, and whether Supabase refuses a request without a token.
+- **Hosted, production Supabase, 2026-12-26:** two invitations through Brevo were delivered to outside addresses, one of them into spam. One link was opened and confirmed its account.
+- **Not tested:** the registration and reset e-mails, a real site key, and whether Supabase refuses a request without a token.
 - A first run matched every test of the repository by mistake and was stopped at 96 °C. Its result does not count.

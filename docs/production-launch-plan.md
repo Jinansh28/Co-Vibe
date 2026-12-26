@@ -70,7 +70,7 @@ Read on 2026-12-26 from the pages of [Supabase](https://supabase.com/pricing), [
 
 ## 4. Registration
 
-**Sign-up stays off until an e-mail has reached an address outside the Supabase team.** Without an own mail server, Supabase sends only to its team and only two e-mails an hour.
+**Sign-up stays off until the real registration e-mail was tested.** Without an own mail server, Supabase sends only to its team and only two e-mails an hour.
 
 | Protection                                          | Setting in `co-vibe-production`         | State                                            |
 | --------------------------------------------------- | --------------------------------------- | ------------------------------------------------ |
@@ -80,12 +80,14 @@ Read on 2026-12-26 from the pages of [Supabase](https://supabase.com/pricing), [
 | Sign-ups and reset e-mails from one address         | 10 in 5 minutes each. The default is 30 | **Set and checked on 2026-12-26**                |
 | Sign-ins and renewals from one address              | 60 in 5 minutes. The default is 150     | **Set and checked on 2026-12-26**                |
 | E-mails to one person                               | One a minute                            | Default. It counts only with an own mail server  |
-| E-mails of the project                              | 30 an hour                              | Supabase sets this when Brevo is entered         |
+| E-mails of the project                              | 30 an hour                              | **Set by Supabase on 2026-12-26**, with Brevo    |
 | Bot check for sign-up, sign-in and reset            | Turnstile, checked by Supabase          | Built in the site. The widget does not exist yet |
 
 - **Turnstile is free** without a limit on checks. The site build for production stops without a real site key. Its secret key goes only into Supabase. Development and staging have no bot check.
 - **Brevo Free** sends [300 e-mails a day](https://www.brevo.com/pricing/) after Brevo has approved the account. At the limit, sign-up and reset stop until the next day, and nothing is charged.
 - **No own domain:** Brevo [replaces a Gmail sender](https://help.brevo.com/hc/en-us/articles/14925263522578) with an address of its own, and calls this a stopgap. E-mails can land in spam, so test Gmail and Outlook before sign-up is turned on.
+- **First delivery test, 2026-12-26:** two invitations went through Brevo to a Gmail and a Hotmail address outside the Supabase team. Brevo reports both as delivered, and **one landed in spam**. That e-mail had the default text of Supabase, did not name Co-Vibe, and its link contained `localhost`. So test again with the final text and the real site before sign-up is turned on.
+- **If it stays in spam:** Gmail itself can send, free of charge, [up to 500 e-mails a day](https://support.google.com/mail/answer/22839). It needs an [app password](https://support.google.com/accounts/answer/185833), which gives access to that whole mailbox, so only a separate account may be used for it.
 - **Links work once.** A mail program that opens links to scan them can use one up. The site then says so. For a confirmation, signing in works anyway. A reset needs a new link.
 - **Not covered:** nobody limits how many projects one person creates, or how much one person types. One careless or hostile account can use up the free limits of the day for everybody. Then work stops until 05:30, and nothing is charged. Delete such an account in the dashboard.
 - To remove a person, delete the account in the Supabase dashboard. **This also deletes the projects that the person owns**, so make a backup first.
@@ -128,7 +130,7 @@ If only a room was lost, step 3 is enough. Nobody may open the workspace before,
 | `apps/api/wrangler.production.toml`                                                           | Built, compared with the manifest. `wrangler.toml` is now for local work only. The other name of the Worker stops a deployment of that file from replacing production |
 | `pnpm production:…`: check, plan and carry out migrations, Worker and site, start the runtime | Built, tested locally. They use the code and guards of staging. No commands for tests, load or cleanup                                                                |
 | **Lock**                                                                                      | `changesApproved` is `false`. Every command that changes production stops before it asks for the name. A reviewed commit must set it to `true`                        |
-| Registration: 12 characters, bot check, clear messages for limits and used links              | Built, tested locally, also in a browser with the public test keys of Turnstile. No e-mail was sent yet                                                               |
+| Registration: 12 characters, bot check, clear messages for limits and used links              | Built, tested locally, also in a browser with the public test keys of Turnstile. Brevo delivers, but one of two test e-mails was in spam                              |
 | Task in the Task Scheduler                                                                    | Waits for approval                                                                                                                                                    |
 
 The storage of the rooms cannot be changed later without losing them.
