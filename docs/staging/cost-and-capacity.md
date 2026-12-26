@@ -1,6 +1,6 @@
 # Staging cost and capacity
 
-**Status:** Estimate from TASK 15 Phase B, 2026-12-23. The load test it describes is not built yet. Prices and limits were read from public pages on that date, in US dollars before tax. Load figures are calculations, not measurements. No account has been checked.
+**Status:** Estimate from TASK 15 Phase B, 2026-12-23. The load test it describes is not built yet. Prices and limits were read from public pages on that date, in US dollars before tax. Load figures are calculations. The [launch plan](../production-launch-plan.md#3-free-limits) has the numbers measured on 2026-12-26.
 
 ## Summary
 
@@ -105,7 +105,7 @@ Each save writes the whole document. That still counts as one row, but takes lon
 - [ ] Mumbai is offered for a new free project.
 - [ ] Which kind of signing key and API keys the new project has.
 - [ ] A new Cloudflare account can use Workers, Durable Objects and Pages without a payment card.
-- [ ] How many rows one save writes.
+- [x] Rows written by the load tests: 32,550 for 162,270 edits in 54 minutes, on 2026-12-26.
 - [ ] Whether 10 ms of CPU is enough for a request that verifies a token.
 - [ ] Whether the limit of 50 outside requests applies to each message or to a longer chain of checks in one room. A busy room could reach it in a long chain.
 - [ ] Where rooms are created when opened from India.
