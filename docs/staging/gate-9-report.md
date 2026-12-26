@@ -30,5 +30,5 @@
 
 ## What this does not show
 
-- **Neither connection was cut** when the Worker changed. So it is not known whether the open room itself changed its version at once, and reconnecting after a sudden loss was not seen here. Turning the network off (BUG-040, row 7 of gate 7) is still open.
+- **Neither connection was cut** when the Worker changed. So it is not known whether the open room itself changed its version at once, and reconnecting after a sudden loss was not seen here. It was checked separately afterwards, see [gate 7](gate-7-report.md#without-network-2026-12-26).
 - The older version is close to the candidate. A return from a much older one was not tried.

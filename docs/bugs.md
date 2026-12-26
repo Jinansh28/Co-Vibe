@@ -340,11 +340,11 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-033** | A Worker without a working database serves from memory and reports healthy                                                                  | S1       | API Worker                                 | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-034** | Migrations fail or lock the Worker out on a new Supabase project                                                                            | S1       | Database                                   | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
 | **BUG-035** | Deployment, migration and hosted-test commands reach production or development by default                                                   | S1       | Scripts / CI                               | **FIXED**                           | 2026-12-23 | TASK-065                                                              |
-| **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-066                                                              |
+| **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **VERIFIED ON STAGING**             | 2026-12-23 | TASK-066                                                              |
 | **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **VERIFIED ON STAGING**             | 2026-12-23 | TASK-067                                                              |
 | **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | TASK-067                                                              |
 | **BUG-039** | Code in the sandbox can run a program on the host through Git settings, hooks and filters                                                   | S0       | Runtime / Git                              | **VERIFIED ON STAGING**             | 2026-12-23 | TASK-062, before part 3                                               |
-| **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-23 | Found in the test reliability work                                    |
+| **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **VERIFIED ON STAGING**             | 2026-12-23 | Found in the test reliability work                                    |
 | **BUG-041** | A stopped or timed-out command leaves its child processes running in the sandbox                                                            | S2       | Runtime / Processes                        | **VERIFIED ON STAGING**             | 2026-12-24 | Found in the live tests of TASK-062                                   |
 | **BUG-042** | The approval card can hide the script that a command really starts                                                                          | S1       | Runtime / API Worker / Agent approval      | **VERIFIED ON STAGING**             | 2026-12-24 | Found in the review of the Zod upgrade                                |
 | **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the first Docker tests in CI                                 |
@@ -355,11 +355,13 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-048** | An unfinished AI answer is reported as a completed task                                                                                     | S2       | Agent                                      | **VERIFIED ON STAGING**             | 2026-12-25 | Found by reading the failure handling, with Gemini's documentation    |
 | **BUG-049** | Two people can end up in different workspaces of one project                                                                                | S1       | API Worker / Dashboard                     | **VERIFIED ON STAGING**             | 2026-12-25 | Found while following an open remark in BUG-023                       |
 | **BUG-050** | An editor does not see files that only other people have                                                                                    | S2       | Web / Explorer                             | **VERIFIED ON STAGING**             | 2026-12-25 | Found while preparing gate 7 with two people                          |
-| **BUG-051** | The site does not say why files, access or agent commands are missing                                                                       | S2       | Web / Explorer, Runtime / Agent            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found while preparing gate 7 with two people                          |
+| **BUG-051** | The site does not say why files, access or agent commands are missing                                                                       | S2       | Web / Explorer, Runtime / Agent            | **VERIFIED ON STAGING**             | 2026-12-26 | Found while preparing gate 7 with two people                          |
 | **BUG-052** | The site shows a connected runtime after its pairing has ended                                                                              | S3       | Web / Runtime                              | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
 | **BUG-053** | A cancelled command is saved as failed                                                                                                      | S3       | Runtime / Agent approval                   | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-054** | A person who is alone in a room is disconnected and connected again about every 33 seconds                                                  | S2       | API Worker / Collaboration                 | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-055** | The runtime of a removed member stops without saying why                                                                                    | S3       | Runtime                                    | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
 
-**Staging, later on 2026-12-26.** Staging runs `13e1d90`. [Gate 8](staging/gate-8-report.md) passed: with 5 and 20 people, p95 of the permission wait was below 300 ms in each of the six runs. BUG-026 stays open for two checks: two computers in different networks, and the owner's decision about the outage test. BUG-051 is published but not checked there.
+**Staging, later on 2026-12-26.** Staging runs `13e1d90`. [Gate 8](staging/gate-8-report.md) passed: with 5 and 20 people, p95 of the permission wait was below 300 ms in each of the six runs. BUG-026 stays open for two checks: two computers in different networks, and the owner's decision about the outage test. BUG-036, BUG-040 and BUG-051 are verified there by the last checks of [gate 7](staging/gate-7-report.md), which also found BUG-054 and BUG-055.
 
 **Staging, 2026-12-26.** Staging ran `b2d1eaf`. [Gate 7](staging/gate-7-report.md) ran with two accounts on one Windows computer. It verifies BUG-029, 037, 039, 041, 042, 044, 048, 049 and 050 on staging, for BUG-039 on Windows only. BUG-026 stays open: its functions passed, its speed did not. The next paragraphs are the states before.
 
@@ -1275,7 +1277,7 @@ New projects do not allow tables in the `auth` schema and no longer grant table 
 
 ## BUG-036 — Other sites can embed the web app in a frame
 
-**Status:** Fixed locally, staging pending. Not deployed. Found on 2026-12-23 on the deployed staging site.
+**Status:** VERIFIED ON STAGING, 2026-12-26, with `13e1d90`: both headers are sent, and a local page that shows the site in a frame stayed empty.
 
 **Severity:** S3 (Low). The attack needs a signed-in user to visit a hostile page and click on it, and most current browsers would show it signed out.
 
@@ -1382,7 +1384,7 @@ Git starts programs that the settings of a repository name. The sandbox mounted 
 
 ## BUG-040 — A runtime stops reconnecting after one failed attempt
 
-**Status:** Fixed locally, staging pending. The fix is committed locally (`cafeed0`) and was verified on Windows with Node 22.13.0. It is not deployed, a check on staging is still needed, and production release is not approved.
+**Status:** VERIFIED ON STAGING, 2026-12-26, with `13e1d90` on Windows. The runtime alone had no network for two minutes. The Worker reported it as offline all that time, and it answered again by itself 4.3 seconds after the network was back. The runtime of a removed member stopped for good, but without a reason, see BUG-055. The fix is `cafeed0`. Production release is not approved.
 
 **Severity:** S1 (High). The runtime stayed offline until a person acted, after any outage that was longer than the first retry delay of one second.
 
@@ -1707,7 +1709,7 @@ The three room tests fail with the former service, because two workspaces are sa
 
 ## BUG-051 — The site does not say why files, access or agent commands are missing
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-26. Staging has the fix since `13e1d90`, but it was not checked there.
+**Status:** VERIFIED ON STAGING, 2026-12-26, with `13e1d90`: both reasons in the Explorer, the notice after a removal, and the reason for a refused command of the agent.
 
 **Severity:** S2. Nothing is lost and nothing is allowed that should not be. But a person cannot continue without help: it stopped the owner at the start of gate 7.
 
@@ -1746,3 +1748,29 @@ The three room tests fail with the former service, because two workspaces are sa
 **Seen on staging:** a person cancelled the task while an approved command ran. The command was saved as `failed` with exit code 137. The [design](architecture.md) says `stopped`.
 
 **Probable cause, not confirmed:** removing the sandbox ends the command, and its exit code arrives before the cancellation is looked at (`apps/runtime/src/server/operationGate.ts`).
+
+## BUG-054 — A person who is alone in a room is reconnected about every 33 seconds
+
+**Status:** OPEN, 2026-12-26.
+
+**Severity:** S2. It affects everybody who works alone, all the time. Access is still checked on every new connection. The editor keeps its text and sends it again after a reconnection, so a loss is not expected.
+
+**Component:** `apps/api/src/durable-objects/WorkspaceRoom.ts`.
+
+**Seen on staging with `13e1d90`.** After the other person had left, the connection of the remaining person was lost and opened again after 19, 52 and 85 seconds. With two people in the room, both connections stayed open for 12 minutes.
+
+**Cause, read in the code.** `y-websocket` closes a connection on which nothing arrived for 30 seconds. It expects at least its own presence back, which it renews every 15 seconds. The room sends presence and edits to everybody except the sender. Somebody who is alone therefore receives nothing.
+
+**Proposed fix, not built.** The room also returns presence to its sender. The permission check for presence does not change. It needs a regression test and a new version of the Worker on staging.
+
+**Not checked.** Typing alone during such a reconnection, and what the person sees then.
+
+## BUG-055 — The runtime of a removed member stops without saying why
+
+**Status:** OPEN, 2026-12-26.
+
+**Severity:** S3. The access is right: requests got 403 within one second, and the runtime stayed disconnected even after the person was a member again.
+
+**Component:** `apps/runtime/src/server/workerClient.ts`, `stopIfRevoked`.
+
+**Problem.** The runtime prints nothing when it stops for good. The person cannot tell why, or that a new pairing is needed. Seen on staging with `13e1d90` during 75 seconds after the removal.
