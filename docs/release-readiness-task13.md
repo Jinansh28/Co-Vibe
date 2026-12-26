@@ -177,4 +177,4 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 
 ## Update after gate 7, 2026-12-26
 
-**The recommendation remains NO-GO.** [Gate 7](staging/gate-7-report.md) passed. The last check used two computers in two networks. BUG-026, BUG-038, TASK-061 and TASK-062 are verified on staging with `f8caa8c`. Gates 0 to 9 have passed. Still due: gate 10, which deletes the test data, and then the owner's decision. Not verified: a real outage of the hosted database, a Linux runtime connected to staging, and macOS.
+**The recommendation remains NO-GO.** [Gate 7](staging/gate-7-report.md) passed. The last check used two computers in two networks. BUG-026, BUG-038, TASK-061 and TASK-062 are verified on staging with `f8caa8c`. Gates 0 to 9 have passed. [Gate 10](staging/gate-10-report.md) passed later that day, and its report is the final one. Production has no environment yet, and that is why it stays NO-GO. Not verified: a real outage of the hosted database, a Linux runtime connected to staging, and macOS.

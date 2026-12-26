@@ -1,6 +1,6 @@
 # Gate 7 report: two people on staging
 
-**Result: passed**, 2026-12-26. Two people on two computers in two networks worked in one room, and the other checks passed on one computer. Row 10 was accepted with the Linux results of CI. Production stays **NO-GO**, because [gate 10](gate-7-to-10-plan.md#gate-10-clean-up-and-report) and the owner's decision are still due.
+**Result: passed**, 2026-12-26. Two people on two computers in two networks worked in one room, and the other checks passed on one computer. Row 10 was accepted with the Linux results of CI. Production stays **NO-GO**, see the [final report](gate-10-report.md).
 
 ## Setup
 
@@ -76,4 +76,4 @@ One letter was missing in the shared file between two screenshots of the owner. 
 
 ## Still needed
 
-Gate 10 deletes the test accounts and projects. Gates [8](gate-8-report.md) and [9](gate-9-report.md) passed.
+Nothing. [Gate 10](gate-10-report.md) deleted the test accounts and projects on 2026-12-26.

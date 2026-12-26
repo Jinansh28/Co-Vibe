@@ -1,6 +1,6 @@
 # Staging rollout and acceptance plan
 
-**Status:** 2026-12-24. **Gates [0](gate-0-report.md), [1](gate-1-report.md), [2](gate-2-report.md), [3](gate-3-report.md), [4](gate-4-report.md) and [5](gate-5-report.md) were approved, run and passed. For [gate 6](gate-6-plan.md), the defect of the tests ([BUG-045](../bugs.md#bug-045--the-hosted-tests-cannot-reach-the-local-runtime)) was corrected first, in a commit with the same product ([step 6b](gate-6b-report.md)). The hosted tests were approved and run, and **gate 6 did not pass**: 5 of 9 passed, see the [report](gate-6-report.md). [BUG-046](../bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair) is fixed in a new candidate, and [staging runs it](gate-6d-report.md). The tests were [repeated](gate-6e-report.md): every pairing worked, 6 of 9 passed, 1 failed because of the test itself ([BUG-047](../bugs.md#bug-047--a-hosted-test-expects-the-former-answer-to-a-repeated-approval)), and 2 did not run. **Gate 6 still has not passed.** No later gate has been approved or run.** Each gate needs the owner's approval when it is reached. Approval of one gate is not approval of the next. Production stays NO-GO, also if every gate passes.
+**Status:** all gates from 0 to 10 passed, the last one on 2026-12-26, see the [final report](gate-10-report.md). Production stays NO-GO, because it has no environment yet.
 
 **Gate 6 passed on 2026-12-25** with `d6a74e7`, 11 of 11 hosted tests, see the [report](gate-6j-report.md). The status above is older.
 
