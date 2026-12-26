@@ -1816,7 +1816,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 ## BUG-056 — A forgotten tab asks its room all night
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-26.
+**Status:** FIXED, tested locally only. In production since 2026-12-27 with `a949efd`. Not measured there, and not on staging.
 
 **Severity:** S2 on the free plan. Security and data are not affected: the Worker refused every request, and the text stays in the tab.
 

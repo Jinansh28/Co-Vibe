@@ -118,7 +118,7 @@ The command shows the target and the pending migrations, and asks before it chan
 
 ### Staging
 
-Staging has its own commands, all named `staging:*`. See the [staging deployment runbook](docs/staging/deployment-runbook.md). `pnpm deploy:api` and `pnpm deploy:web` refuse to run, because production is not approved.
+Staging has its own commands, all named `staging:*`. See the [staging deployment runbook](docs/staging/deployment-runbook.md). `pnpm deploy:api` and `pnpm deploy:web` refuse to run. Production has its own commands, all named `production:*`, and each change needs approval. See the [launch plan](docs/production-launch-plan.md).
 
 ## Execution Commands
 

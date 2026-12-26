@@ -1,7 +1,7 @@
 # Co-Vibe — Claude Code Handoff and Release Recovery Plan
 
 **Handoff date:** 2026-12-22  
-**Current release decision:** **NO-GO for production**  
+**Release decision at that date:** **NO-GO for production**. Newer: public beta since 2026-12-27, see the [final status](production-launch-plan.md#10-final-status-of-the-launch-phase)  
 **Purpose:** Continue from the completed Codex work without repeating the UI refactor or losing release-audit context.
 
 ## 1. Product and implementation state
