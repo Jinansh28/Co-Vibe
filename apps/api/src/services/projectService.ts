@@ -133,6 +133,8 @@ export interface IProjectService {
     authUserIds: string[],
     signal?: AbortSignal
   ): Promise<Map<string, ProjectMemberRole>>;
+  /** The ID of the person who owns the project of this workspace, or null if there is none. */
+  getWorkspaceOwner(workspaceId: string, signal?: AbortSignal): Promise<string | null>;
   updateWorkspaceBranch(workspaceId: string, branchName: string): Promise<void>;
   addMember(
     projectId: string,
@@ -298,8 +300,8 @@ function mapWorkspace(row: any): Workspace {
 /** The free limits are shared by everybody, so one person can own only this many projects. */
 export const MAX_OWNED_PROJECTS = 5;
 /**
- * For all projects of one owner together. Each workspace has a room with its own daily limits, so
- * this number times those limits is the most that one account can use. The site needs one each.
+ * For all projects of one owner together. Each workspace can add its own agent records every day,
+ * so this limits what one account can add. The site needs one for each project.
  */
 export const MAX_OWNED_WORKSPACES = MAX_OWNED_PROJECTS;
 
@@ -918,6 +920,25 @@ export class SupabaseProjectService implements IProjectService {
     return roles;
   }
 
+  public async getWorkspaceOwner(
+    requestedId: string,
+    signal?: AbortSignal
+  ): Promise<string | null> {
+    const workspaceId = canonicalWorkspaceId(requestedId);
+    if (!workspaceId) return null;
+    let query = this.client
+      .from('workspaces')
+      .select('projects!inner(owner_id)')
+      .eq('id', workspaceId)
+      .retry(false);
+    if (signal) query = query.abortSignal(signal);
+    const { data, error } = await query.maybeSingle();
+    if (this.tableMissing(error)) return this.fallback.getWorkspaceOwner(workspaceId);
+    assertQueryAvailable('read workspace owner', error);
+    const project: any = data?.projects;
+    return (Array.isArray(project) ? project[0] : project)?.owner_id ?? null;
+  }
+
   public async updateWorkspaceBranch(requestedId: string, branchName: string): Promise<void> {
     const workspaceId = canonicalWorkspaceId(requestedId);
     if (!workspaceId) throw new WriteError('refused');
@@ -1439,6 +1460,11 @@ export class InMemoryProjectService implements IProjectService {
       if (member.status === 'ok') roles.set(userId, member.role);
     }
     return roles;
+  }
+
+  public async getWorkspaceOwner(workspaceId: string): Promise<string | null> {
+    const workspace = this.workspaces.get(workspaceId);
+    return (workspace && this.projects.get(workspace.projectId)?.ownerId) ?? null;
   }
 
   public async updateWorkspaceBranch(workspaceId: string, branchName: string): Promise<void> {

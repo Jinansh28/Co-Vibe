@@ -1,6 +1,6 @@
 /**
- * Counts what one room uses in a day. The free limits of Cloudflare are shared by all rooms and
- * start again at 00:00 UTC, so one room must not be able to use them up for everybody.
+ * Counts what one workspace or one owner uses in a day. The free limits of Cloudflare are shared by
+ * everybody and start again at 00:00 UTC, so nobody must be able to use them up alone.
  *
  * The saved value runs ahead of the real use by up to one step. So the count survives when the
  * room leaves the memory, and only one write per step is needed.
@@ -24,7 +24,7 @@ export class DailyBudget {
     this.used = this.counted = saved.counted;
   }
 
-  /** What was used today, for a room that slows down before the limit. */
+  /** What was used today. */
   usedToday(): number {
     return this.day === today() ? this.used : 0;
   }

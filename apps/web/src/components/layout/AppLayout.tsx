@@ -43,6 +43,7 @@ import {
 import { signedInName } from '../../features/collaboration/PresencePanel.js';
 import { normalizeWorkspaceId } from '@co-vibe/protocol';
 import { useWorkspaceAccess } from '../../features/collaboration/useWorkspaceAccess.js';
+import { nextReset } from '../../features/collaboration/unsavedCopy.js';
 
 const DEFAULT_SIDEBAR_WIDTH = 240;
 const SIDEBAR_MIN_WIDTH = 180;
@@ -279,15 +280,21 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
   const notify = notificationContext?.showNotification;
   const dismissNotice = notificationContext?.dismissNotification;
   const saveFailed = Boolean(collaboration.saveFailed);
+  const { saveLimit, copyKept } = collaboration;
   useEffect(() => {
-    if (!saveFailed || !notify) return;
-    const id = notify(
-      'Recent shared edits are not saved on the server. Keep this workspace open, and save your files to keep a local copy.',
-      'error',
-      0
-    );
+    if ((!saveFailed && !saveLimit) || !notify) return;
+    const time = nextReset().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const message = !saveFailed
+      ? `Shared edits can soon no longer be saved today: most of the daily limit of the project owner is used. They are saved every few seconds until then. The limit starts again at ${time}.`
+      : (saveLimit === 'reached'
+          ? `New shared edits are not saved on the server, because the daily limit of the project owner is reached. It starts again at ${time}. `
+          : 'Recent shared edits are not saved on the server. ') +
+        (copyKept
+          ? 'This browser keeps a copy and sends it when saving works again and this workspace is open. Do not clear the browser data until then.'
+          : 'Keep this workspace open, and save your files to keep a local copy.');
+    const id = notify(message, saveFailed ? 'error' : 'warning', 0);
     return () => dismissNotice?.(id);
-  }, [saveFailed, notify, dismissNotice]);
+  }, [saveFailed, saveLimit, copyKept, notify, dismissNotice]);
   const noAccess = Boolean(projectId && session) && access.state === 'denied';
   useEffect(() => {
     if (!noAccess || !notify) return;

@@ -17,6 +17,17 @@ import {
   type CollaborationState,
   type PresenceProfile,
 } from './presence.js';
+import {
+  applyUnsavedCopy,
+  dropUnsavedCopy,
+  hasUnsavedCopy,
+  keepUnsavedCopy,
+  nextReset,
+} from './unsavedCopy.js';
+
+/** The room reports a failed save much sooner than this, also when it saves less often. */
+const COPY_ARRIVED_MS = 30_000;
+const COPY_INTERVAL_MS = 1000;
 
 export function useCollaboration(
   workspaceId: string,
@@ -90,6 +101,10 @@ export function useCollaboration(
 
     const doc = new Y.Doc();
     docRef.current = doc;
+    // A viewer has no edits of their own, and the room would not accept a copy from them.
+    const copyOwner = readOnly ? undefined : userState.userId;
+    let hasCopy = Boolean(copyOwner) && hasUnsavedCopy(copyOwner!, workspaceId);
+    if (hasCopy) applyUnsavedCopy(copyOwner!, workspaceId, doc);
     const provider = new WebsocketProvider(
       `${getWsBaseUrl()}/api/v1/workspaces`,
       `${workspaceId}/room`,
@@ -111,6 +126,10 @@ export function useCollaboration(
     let synchronized = false;
     let hasSynced = false;
     let saveFailed = false;
+    let saveLimit: CollaborationSnapshot['saveLimit'];
+    let copyTimer: ReturnType<typeof setTimeout> | undefined;
+    let arrivedTimer: ReturnType<typeof setTimeout> | undefined;
+    let resetTimer: ReturnType<typeof setTimeout> | undefined;
     let accessDenied = false;
     let lastSignature = '';
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -131,6 +150,8 @@ export function useCollaboration(
         participants,
         sharedFiles,
         ...(saveFailed && { saveFailed }),
+        ...(saveLimit && { saveLimit }),
+        ...(saveFailed && hasCopy && { copyKept: true }),
         ...(accessDenied && { accessDenied }),
       };
       const signature = JSON.stringify(next);
@@ -172,21 +193,68 @@ export function useCollaboration(
       if (discovered && awareness.getLocalState()) updateProfile();
       publish();
     }
-    provider.messageHandlers[ROOM_SAVE_STATUS_MESSAGE] = (_reply, message) => {
-      saveFailed = message.arr[message.pos] === 0;
+    /** Near the limit too, because the room may refuse a save after this page was closed. */
+    const atRisk = () => saveFailed || saveLimit !== undefined;
+    function keepCopy() {
+      clearTimeout(copyTimer);
+      copyTimer = undefined;
+      if (!atRisk() || !copyOwner) return;
+      hasCopy = keepUnsavedCopy(copyOwner, workspaceId, doc);
       publish();
+    }
+    function copySoon() {
+      if (atRisk()) copyTimer ??= setTimeout(keepCopy, COPY_INTERVAL_MS);
+    }
+    /** After a full synchronization, no news about a failed save means that the room has it all. */
+    function awaitArrival() {
+      clearTimeout(arrivedTimer);
+      if (!hasCopy || atRisk() || !transport || !synchronized) return;
+      arrivedTimer = setTimeout(() => {
+        hasCopy = false;
+        dropUnsavedCopy(copyOwner!, workspaceId);
+      }, COPY_ARRIVED_MS);
+    }
+    provider.messageHandlers[ROOM_SAVE_STATUS_MESSAGE] = (_reply, message) => {
+      const [saved, limit] = message.arr.subarray(message.pos);
+      const wasAtRisk = atRisk();
+      saveFailed = saved === 0;
+      saveLimit = limit === 2 ? 'reached' : limit === 1 ? 'near' : undefined;
+      clearTimeout(resetTimer);
+      if (atRisk()) {
+        clearTimeout(arrivedTimer);
+        keepCopy();
+      }
+      if (saveFailed) {
+        // Not everybody in the same second.
+        const wait = nextReset().getTime() - Date.now() + Math.random() * 60_000;
+        resetTimer = setTimeout(() => reconnectRoom.current(), wait);
+      }
+      publish();
+      // The room may have left the memory since, so compare the whole document once more.
+      if (wasAtRisk && !atRisk() && hasCopy) reconnectRoom.current();
     };
+    /** The browser asks before it closes a page whose edits are saved nowhere. */
+    function askBeforeClosing(event: BeforeUnloadEvent) {
+      keepCopy();
+      if (saveFailed && copyOwner && !hasCopy) event.preventDefault();
+    }
     awareness.on('change', presenceChanged);
     doc.on('update', publish);
+    doc.on('update', copySoon);
+    window.addEventListener('pagehide', keepCopy);
+    window.addEventListener('beforeunload', askBeforeClosing);
     provider.on('status', (event: { status: string }) => {
       const wasConnected = transport;
       transport = event.status === 'connected';
       if (transport && !wasConnected) {
         // The room repeats the warning on connect, or after the resync, if it still applies.
+        keepCopy();
         saveFailed = false;
+        saveLimit = undefined;
         awareness.setLocalStateField('connectionEpoch', ++connectionEpoch);
       }
       if (!transport) synchronized = false;
+      awaitArrival();
       if (offline) {
         change('offline');
         return;
@@ -200,6 +268,7 @@ export function useCollaboration(
     });
     provider.on('sync', (isSynced: boolean) => {
       synchronized = isSynced;
+      awaitArrival();
       if (isSynced) {
         hasSynced = true;
         clearTimeout(timeout);
@@ -251,12 +320,19 @@ export function useCollaboration(
     else connect();
 
     return () => {
+      keepCopy();
       disposed = true;
       clearTimeout(timeout);
+      clearTimeout(copyTimer);
+      clearTimeout(arrivedTimer);
+      clearTimeout(resetTimer);
+      window.removeEventListener('pagehide', keepCopy);
+      window.removeEventListener('beforeunload', askBeforeClosing);
       window.removeEventListener('offline', wentOffline);
       window.removeEventListener('online', wentOnline);
       awareness.off('change', presenceChanged);
       doc.off('update', publish);
+      doc.off('update', copySoon);
       bindingRef.current?.destroy();
       bindingRef.current = null;
       provider.destroy();

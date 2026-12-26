@@ -3090,7 +3090,7 @@ The `message` for each case:
 
 For every request except Git status and diff, the timeout and connection-lost messages continue with `It may still have finished. Check the result before you repeat it.`
 
-Workspace UUIDs are lowercased before they are used as a room, grant or runtime key. A room reports failed document saves to its clients with message type 64 (`ROOM_SAVE_STATUS_MESSAGE`).
+Workspace UUIDs are lowercased before they are used as a room, grant or runtime key. A room reports failed document saves to its clients with message type 64 (`ROOM_SAVE_STATUS_MESSAGE`). A second number in it tells that the daily limit of the project owner is close (1) or refused the save (2).
 
 A collaboration room closes with 4403 when current membership does not permit the operation. The client reads its role again before it reconnects. The room closes with 1013 when membership cannot be read or the room is overloaded, and the client reconnects by itself. See ADR-015 in [architecture.md](architecture.md).
 

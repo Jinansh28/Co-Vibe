@@ -17,6 +17,10 @@ export interface CollaborationSnapshot {
   sharedFiles: string[];
   /** The room reported that its latest save failed. */
   saveFailed?: boolean;
+  /** The daily limit of the project owner is close, or it refused the latest save. */
+  saveLimit?: 'near' | 'reached';
+  /** This browser keeps what is not saved, and sends it later. */
+  copyKept?: boolean;
   /** The room refused this connection because of the current role. */
   accessDenied?: boolean;
 }

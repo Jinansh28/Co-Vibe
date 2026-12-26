@@ -130,4 +130,17 @@ describe('workspace room in the IDE shell', () => {
     publish({});
     expect(warning()).toHaveLength(0);
   });
+
+  it('warns before the daily limit, and says that this browser keeps a copy after it', () => {
+    render(shell(id));
+    const publish = (next: Partial<CollaborationSnapshot>) =>
+      act(() => editor.props.onPresence!({ ...emptyCollaboration, ...next }));
+    publish({ saveLimit: 'near' });
+    expect(screen.getByText(/can soon no longer be saved today/i)).toBeTruthy();
+    publish({ saveFailed: true, saveLimit: 'reached', copyKept: true });
+    expect(screen.queryByText(/can soon no longer be saved today/i)).toBeNull();
+    expect(screen.getByText(/limit of the project owner is reached.*keeps a copy/i)).toBeTruthy();
+    publish({ saveFailed: true, saveLimit: 'reached' });
+    expect(screen.getByText(/limit.*reached.*save your files/i)).toBeTruthy();
+  });
 });
