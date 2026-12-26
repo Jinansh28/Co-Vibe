@@ -20,8 +20,8 @@
 ## 2. CURRENT STATE & BACKLOG TRACKING
 
 ```text
-Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-062 (durable changesets, cancellation, and approval before sensitive tools) — built and checked locally, waiting for review. No hosted test has run
+Current Sprint:     Public beta, launch phase
+Current Task:       None. The launch phase ends with the status in the launch plan, section 10. TASK-061 and TASK-062 passed on staging
 Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verification)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -44,7 +44,7 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          The open decisions about production. The work up to `f367d40` is on `main` since 2026-12-26 (`34fece8`). All staging gates from 0 to 10 passed, the last one on 2026-12-26 ([final report](staging/gate-10-report.md)). Staging runs `f8caa8c`. Production has no environment yet. The [launch plan](production-launch-plan.md) uses free plans only, as the owner decided on 2026-12-26. Its tools for backups, accounts and usage (`scripts/operate.ts`) and the stricter health check are built and tested locally. Steps 1 to 9 of the plan each need approval.
+Next Task:          Give the staging Worker another Supabase key, then delete the keys left over from the staging tests. The weekly backup works since 2026-12-27. The public beta is open since 2026-12-27 ([launch plan](production-launch-plan.md)). The work up to `f367d40` is on `main` since 2026-12-26 (`34fece8`). All staging gates from 0 to 10 passed, the last one on 2026-12-26 ([final report](staging/gate-10-report.md)). Staging runs `f8caa8c`. Production runs `a949efd`. The [launch plan](production-launch-plan.md) uses free plans only, as the owner decided on 2026-12-26. Its tools for backups, accounts and usage (`scripts/operate.ts`) and the stricter health check are built and tested locally. Each change of production needs approval.
 Blocked Tasks:      - Hosted tests: they need their own approval and a staging deployment from the commit under test. Production deployment is refused.
                     - TASK-061 is verified on staging, on one computer. Its acceptance test, `hosted-runtimes.spec.ts`, passed on staging on 2026-12-24 ([report](staging/gate-6e-report.md)). Gate 6 has passed, and so has gate 7 row 6.
                     - TASK-062 passed its nine checks on staging in gate 7. No automatic hosted test for it exists.

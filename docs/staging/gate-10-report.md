@@ -50,7 +50,7 @@ Neither blocks a release. BUG-053 was checked again after gate 10: cancelling, t
 - p95 of the permission wait was at most 210 ms with 5 people and 205 ms with 20. The limit is 300 ms. All 135,180 edits were saved.
 - A removed or demoted person cannot write any more. If the database does not answer, nothing is allowed. This part was tested locally only.
 - The dependency audit of the product shows 0 critical, 0 high, 7 moderate and 2 low findings.
-- The secrets of the staging Worker and the passwords of the test accounts were replaced on 2026-12-26.
+- The secrets of the staging Worker and the passwords of the test accounts were replaced on 2026-12-26. **Correction of 2026-12-27:** the project still lists the Supabase keys `staging_worker` and `staging_tests`. It is not confirmed that the Worker uses another key, so both are to be replaced and deleted.
 
 **Not verified:**
 
