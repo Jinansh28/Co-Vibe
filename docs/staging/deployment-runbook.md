@@ -13,7 +13,7 @@
 5. For anything that changes a remote system, ask the operator to type the target name. In CI, the typed name is a workflow input. There is no option to skip this.
 6. Use the installed Wrangler, never `npx`, which can download another version. Give it an empty settings file and require a token, so a stored sign-in or `.env` file is never used.
 7. Stop with a different exit code for each reason: 2 for missing configuration, 3 for a mismatch, 4 for no confirmation. Any other failure is 1.
-8. Name the environment. The `package.json` commands pass `--target=staging`. Calling a script without a target stops it, and `production` is always refused.
+8. Name the environment. The `package.json` commands pass `--target=staging`. Calling a script without a target stops it, and only `scripts/production.ts` and `scripts/operate.ts` accept `production`. See the [launch plan](../production-launch-plan.md).
 
 ## Commands
 

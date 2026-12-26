@@ -113,15 +113,19 @@ describe('Worker environment self-check', () => {
     ['ALLOWED_ORIGINS', { ALLOWED_ORIGINS: undefined }],
     ['ENVIRONMENT', { ENVIRONMENT: 'preview' }],
   ])('refuses every other route when %s is wrong: %j', async (setting, change) => {
-    const { http, body } = await health(env(change));
-    expect(http).toBe(503);
-    expect(body).toMatchObject({ status: 'down', checks: { configuration: 'failed' } });
-    expect(JSON.stringify(body)).not.toContain(setting);
+    for (const ENVIRONMENT of ['production', 'staging']) {
+      const { http, body } = await health(env({ ENVIRONMENT, ...change }));
+      expect(http, ENVIRONMENT).toBe(503);
+      expect(body).toMatchObject({ status: 'down', checks: { configuration: 'failed' } });
+      expect(JSON.stringify(body)).not.toContain(setting);
+    }
 
     if (setting.endsWith('_JWT_SECRET')) return; // Those routes return their own 500.
     for (const path of ['/', '/api/v1/projects', '/ws/runtime', '/api/v1/workspaces/x/room']) {
-      const response = await app.request(path, {}, env(change) as never);
-      expect(response.status, path).toBe(503);
+      for (const ENVIRONMENT of ['production', 'staging']) {
+        const response = await app.request(path, {}, env({ ENVIRONMENT, ...change }) as never);
+        expect(response.status, `${ENVIRONMENT} ${path}`).toBe(503);
+      }
     }
     expect(requests).toEqual([]);
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain(setting);

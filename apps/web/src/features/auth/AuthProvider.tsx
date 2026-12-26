@@ -16,10 +16,15 @@ export interface AuthContextType {
   user: User | null;
   session: Session | null;
   isLoading: boolean;
-  signInWithEmail: (email: string, password: string) => Promise<{ error: Error | null }>;
+  signInWithEmail: (
+    email: string,
+    password: string,
+    captchaToken?: string
+  ) => Promise<{ error: Error | null }>;
   signUpWithEmail: (
     email: string,
-    password: string
+    password: string,
+    captchaToken?: string
   ) => Promise<{
     error: Error | null;
     needsEmailConfirmation?: boolean;
@@ -108,10 +113,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
     };
   }, [updateSession]);
 
-  const signInWithEmail = async (email: string, password: string) => {
+  const signInWithEmail = async (email: string, password: string, captchaToken?: string) => {
     const revision = authRevision.current;
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+        ...(captchaToken && { options: { captchaToken } }),
+      });
       if (error) return { error };
       if (revision === authRevision.current || currentUserId.current === data.session?.user?.id)
         updateSession(data.session);
@@ -121,10 +130,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
     }
   };
 
-  const signUpWithEmail = async (email: string, password: string) => {
+  const signUpWithEmail = async (email: string, password: string, captchaToken?: string) => {
     const revision = authRevision.current;
     try {
-      const { data, error } = await supabase.auth.signUp({ email, password });
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/`,
+          ...(captchaToken && { captchaToken }),
+        },
+      });
       if (error) return { error };
       if (
         data.session &&

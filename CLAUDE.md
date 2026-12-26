@@ -42,11 +42,11 @@ The known architecture includes React + TypeScript, Monaco, a web/API monorepo, 
 
 ## Environments
 
-| Environment | What it is                                                                                         |
-| ----------- | -------------------------------------------------------------------------------------------------- |
-| Development | Local Worker, web app and runtime, with a **hosted** Supabase development project                  |
-| Staging     | Separate Supabase project and Cloudflare account, described only by `config/staging.manifest.json` |
-| Production  | `apps/api/wrangler.toml`. Every repository command refuses it while the decision is NO-GO          |
+| Environment | What it is                                                                                                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Development | Local Worker, web app and runtime, with a **hosted** Supabase development project                                                                                                           |
+| Staging     | Separate Supabase project and Cloudflare account, described only by `config/staging.manifest.json`                                                                                          |
+| Production  | Own Supabase project, Worker and site, described only by `config/production.manifest.json`. While `changesApproved` in it is `false`, every repository command refuses to change production |
 
 - Every command that can change a remote system names its environment, compares the real target with the approved one, shows it, and asks. Never add a default target or a way to skip the confirmation.
 - A variable name or an `ENVIRONMENT` label never proves which environment something is.

@@ -1,3 +1,5 @@
+# Local development only (`pnpm dev`). It is never deployed. The hosted environments have their own
+# files: wrangler.staging.toml and wrangler.production.toml.
 name = "co-vibe-api"
 main = "src/index.ts"
 compatibility_date = "2024-11-06"
@@ -5,11 +7,9 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 ENVIRONMENT = "production"
-# Set ALLOWED_ORIGINS and FRONTEND_URL for production CORS (e.g., Cloudflare Pages origin)
-# ALLOWED_ORIGINS = "https://co-vibe-web.pages.dev"
-# FRONTEND_URL = "https://co-vibe-web.pages.dev"
+# `pnpm dev` overrides this. Without that, the strict checks apply.
 
-# Required Worker secrets (configure via `wrangler secret put <NAME>` or `apps/api/.dev.vars` for local dev):
+# Required secrets, in `apps/api/.dev.vars`:
 # - SUPABASE_URL
 # - SUPABASE_SERVICE_ROLE_KEY
 # - SUPABASE_JWT_SECRET

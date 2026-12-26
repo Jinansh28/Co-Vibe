@@ -50,14 +50,12 @@ export function configurationProblems(env?: Bindings): string[] {
   if (!host) problems.push('SUPABASE_URL');
   if (!settings) problems.push('SUPABASE_SERVICE_ROLE_KEY');
 
-  // Staging must say which project it expects. Production is checked once it sets this value.
+  // The Worker must say which project it expects, so a wrong address or key pair is noticed.
   const reference = env?.EXPECTED_SUPABASE_REF?.trim();
-  if (reference ? host !== `${reference}.supabase.co` : environment === 'staging') {
-    problems.push('EXPECTED_SUPABASE_REF');
-  }
+  if (!reference || host !== `${reference}.supabase.co`) problems.push('EXPECTED_SUPABASE_REF');
   if (!resolveJwtSecret('supabase', env).ok) problems.push('SUPABASE_JWT_SECRET');
   if (!resolveJwtSecret('runtime', env).ok) problems.push('RUNTIME_JWT_SECRET');
-  if (environment === 'staging' && !env?.ALLOWED_ORIGINS?.trim()) problems.push('ALLOWED_ORIGINS');
+  if (!env?.ALLOWED_ORIGINS?.trim()) problems.push('ALLOWED_ORIGINS');
   return problems;
 }
 

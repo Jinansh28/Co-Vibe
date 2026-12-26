@@ -35,16 +35,18 @@ export function option(args: string[], name: string): string | undefined {
 export function selectEnvironment(args: string[], allowed: Environment[]): Environment {
   const target = option(args, 'target');
   if (!target) throw missing(`Choose the environment with --target=<${allowed.join('|')}>`);
-  if (target === 'production') {
-    throw mismatch(
-      'Production is refused. It has no reviewed manifest, and the release decision is NO-GO'
-    );
+  if (target === 'production' && !allowed.includes('production')) {
+    throw mismatch('Production is refused here. Only the production commands may name it');
   }
   if (!allowed.includes(target as Environment)) {
     throw mismatch(`This command does not support --target=${target}`);
   }
   return target as Environment;
 }
+
+/** Each environment has its own names, so a value of one is never read for another. */
+export const settingName = (environment: Environment, name: string) =>
+  `${environment.toUpperCase()}_${name}`;
 
 export function requireVar(env: Vars, name: string): string {
   const value = env[name]?.trim();

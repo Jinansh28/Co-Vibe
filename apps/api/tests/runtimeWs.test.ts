@@ -10,6 +10,8 @@ const OWNER = 'fixture-account';
 const DATABASE = {
   SUPABASE_URL: 'https://fixture.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'fixture-service-key',
+  EXPECTED_SUPABASE_REF: 'fixture',
+  ALLOWED_ORIGINS: 'https://web.example.invalid',
 };
 
 function runtimeClaims(overrides: Record<string, unknown> = {}) {

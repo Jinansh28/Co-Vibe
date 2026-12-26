@@ -13,7 +13,7 @@ import {
   requireVar,
   rootDir,
 } from '../lib/guard.ts';
-import type { StagingManifest } from '../lib/manifest.ts';
+import type { Manifest, StagingManifest } from '../lib/manifest.ts';
 import { requireSecretKey, unfinishedSince } from './testResources.ts';
 import { checkBuildRecord, checkPublishableKey, RECORD } from './web.ts';
 
@@ -54,24 +54,26 @@ async function getJson(fetchFn: Fetch, url: string): Promise<any> {
 
 /** The Worker says what it is. Its address alone does not prove the environment or the version. */
 export async function checkWorkerHealth(
-  manifest: StagingManifest,
+  manifest: Manifest,
   commit: string | null,
   fetchFn: Fetch = fetch
 ): Promise<void> {
   const health = await getJson(fetchFn, `${manifest.cloudflare.workerUrl}/api/v1/health`);
-  if (!health) throw missing('The staging Worker did not answer its health check');
-  if (health.environment !== 'staging') throw mismatch('The Worker does not report staging');
+  if (!health) throw missing('The Worker did not answer its health check');
+  if (health.environment !== manifest.environment) {
+    throw mismatch(`The Worker does not report ${manifest.environment}`);
+  }
   if (health.status !== 'ok') {
     throw new GuardError(
       'failed',
-      'The staging Worker is not healthy. Its database may be paused or not migrated'
+      'The Worker is not healthy. Its database may be paused or not migrated'
     );
   }
   if (commit && health.commit !== commit) throw mismatch('The Worker runs another commit');
 }
 
 export async function checkDeployedWeb(
-  manifest: StagingManifest,
+  manifest: Manifest,
   commit: string,
   fetchFn: Fetch = fetch
 ): Promise<void> {

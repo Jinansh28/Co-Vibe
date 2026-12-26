@@ -1,6 +1,8 @@
-import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { GuardError, missing, runCommand, selectEnvironment } from './lib/guard.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { GuardError, runCommand, selectEnvironment } from './lib/guard.ts';
+import { withThrowawayServer } from './lib/throwawayDatabase.ts';
 import {
   loadMigrationFiles,
   migrationsDir,
@@ -9,33 +11,14 @@ import {
   verifySchema,
   type DatabaseExecutor,
 } from './migrate.ts';
+import {
+  readDatabase,
+  restoreDatabase,
+  restoreForCheck,
+  type Database,
+  type SavedDatabase,
+} from './operate/backupDatabase.ts';
 import { firstWorkspaceId } from '../apps/api/src/services/firstWorkspace.ts';
-
-/**
- * Runs every migration against a throwaway local PostgreSQL that copies the limits of a new
- * Supabase project: the auth schema belongs to another role, and public tables get no grants.
- */
-const SUPABASE_LIKE = `
-  CREATE ROLE anon NOLOGIN;
-  CREATE ROLE authenticated NOLOGIN;
-  CREATE ROLE service_role NOLOGIN BYPASSRLS;
-  CREATE ROLE supabase_auth_admin NOLOGIN;
-  CREATE ROLE migrator LOGIN PASSWORD '{{password}}' CREATEROLE;
-  CREATE SCHEMA auth AUTHORIZATION supabase_auth_admin;
-  SET ROLE supabase_auth_admin;
-  CREATE TABLE auth.users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT);
-  RESET ROLE;
-  GRANT USAGE ON SCHEMA auth TO migrator;
-  GRANT SELECT, REFERENCES ON auth.users TO migrator;
-  GRANT ALL ON SCHEMA public TO migrator WITH GRANT OPTION;
-  GRANT USAGE ON SCHEMA public TO anon, authenticated;
-`;
-
-function docker(args: string[]): string {
-  const result = spawnSync('docker', args, { encoding: 'utf8', timeout: 120_000 });
-  if (result.status !== 0) throw missing('Docker is not available for the migration rehearsal');
-  return result.stdout.trim();
-}
 
 function expectation(ok: boolean, message: string): void {
   if (!ok) throw new GuardError('failed', message);
@@ -264,40 +247,85 @@ async function checkFirstWorkspace(connect: () => Promise<DatabaseExecutor>): Pr
   );
 }
 
+/** The backup of the owner, with every kind of row that the checks above left behind. */
+async function checkBackup(source: Database, target: Database, local: Database): Promise<void> {
+  // Supabase has more account columns, some of them computed, and a second table.
+  await source.query(`
+    ALTER TABLE auth.users ADD COLUMN encrypted_password varchar(255), ADD COLUMN email_confirmed_at timestamptz,
+      ADD COLUMN phone_confirmed_at timestamptz, ADD COLUMN raw_app_meta_data jsonb,
+      ADD COLUMN confirmed_at timestamptz GENERATED ALWAYS AS (LEAST(email_confirmed_at, phone_confirmed_at)) STORED;
+    UPDATE auth.users SET encrypted_password = 'made-up hash', email_confirmed_at = now(),
+      raw_app_meta_data = '{"provider": "email"}';
+    CREATE TABLE auth.identities (provider_id text, user_id uuid, identity_data jsonb, id uuid PRIMARY KEY,
+      email text GENERATED ALWAYS AS (lower(identity_data ->> 'email')) STORED);
+    INSERT INTO auth.identities SELECT id::text, id, json_build_object('email', email), id FROM auth.users`);
+  const saved = await readDatabase(source);
+  const refused = (message: string) =>
+    restoreDatabase(target, saved).then(
+      () => expectation(false, message),
+      () => expectation(true, message)
+    );
+  await refused('backup: a restore needs the migrations first');
+  const checked = await restoreForCheck(local, saved);
+  expectation(
+    isSame(saved, await readDatabase(local)),
+    `backup: the check restores ${checked} rows`
+  );
+  await runMigrations(target, migrationsDir);
+  await refused('backup: a database that lacks columns of the accounts is refused');
+  await target.query('DROP TABLE auth.users CASCADE');
+  await target.query(`
+    CREATE TABLE auth.users (email text, id uuid PRIMARY KEY, added_later text, raw_app_meta_data jsonb,
+      encrypted_password varchar(255), email_confirmed_at timestamptz, phone_confirmed_at timestamptz,
+      confirmed_at timestamptz GENERATED ALWAYS AS (LEAST(email_confirmed_at, phone_confirmed_at)) STORED);
+    CREATE TABLE auth.identities (provider_id text, user_id uuid, identity_data jsonb, id uuid PRIMARY KEY,
+      email text GENERATED ALWAYS AS (lower(identity_data ->> 'email')) STORED)`);
+  const rows = await restoreDatabase(target, saved);
+  const again = await readDatabase(target);
+  expectation(
+    rows > 10 && isSame(saved, again, 'auth.users'),
+    `backup: all ${rows} rows come back unchanged, with sign-in accounts and audit records`
+  );
+  await refused('backup: a restore never writes into a database that is in use');
+}
+
+/** The development project has only the first seven migrations, from before the rules of 009. */
+async function checkOlderBackup(source: Database, local: Database): Promise<void> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'covibe-older-'));
+  try {
+    for (const { name } of loadMigrationFiles(migrationsDir).slice(0, 7))
+      fs.copyFileSync(path.join(migrationsDir, name), path.join(dir, name));
+    await runMigrations(source, dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  await source.query(`WITH person AS (INSERT INTO auth.users (email) VALUES ('old@example.invalid') RETURNING id)
+    INSERT INTO public.users (auth_user_id, email) SELECT id, 'old@example.invalid' FROM person`);
+  const saved = await readDatabase(source);
+  const rows = await restoreForCheck(local, saved);
+  expectation(
+    rows === 2 && isSame(saved, await readDatabase(local)),
+    'backup: a database with older migrations can be saved and checked'
+  );
+}
+
+/** The restore itself compares `other`, whose columns are in another order there. */
+const isSame = (one: SavedDatabase, two: SavedDatabase, other?: string) =>
+  Object.keys(one.tables).length === Object.keys(two.tables).length &&
+  Object.entries(one.tables).every(
+    ([name, { rows, fingerprint }]) =>
+      two.tables[name]?.rows === rows &&
+      (name === other || two.tables[name].fingerprint === fingerprint)
+  );
+
 await runCommand(async () => {
   selectEnvironment(process.argv.slice(2), ['local']);
-  const { Client } = (await import('pg')).default;
-  const password = randomBytes(16).toString('hex');
-  const id = docker([
-    ...['run', '--detach', '--rm', '--publish', '127.0.0.1::5432'],
-    ...['--tmpfs', '/var/lib/postgresql/data', '--env', `POSTGRES_PASSWORD=${password}`],
-    'postgres:17-alpine',
-  ]);
-  const clients: Array<{ end(): Promise<void> }> = [];
-  try {
-    const port = Number(docker(['port', id, '5432/tcp']).split('\n')[0].split(':').pop());
-    const connect = async (user: string, database: string) => {
-      for (let attempt = 0; ; attempt++) {
-        const client = new Client({ host: '127.0.0.1', port, user, password, database });
-        try {
-          await client.connect();
-          clients.push(client);
-          return client;
-        } catch (err) {
-          if (attempt >= 60) throw err;
-          await new Promise((resolve) => setTimeout(resolve, 500));
-        }
-      }
-    };
+  await withThrowawayServer(async ({ connect, create }) => {
     const files = loadMigrationFiles(migrationsDir);
 
     // Roles are shared by the whole server, so the plain database must come before they exist.
     for (const kind of ['plain', 'supabase'] as const) {
-      const setup = await connect('postgres', 'postgres');
-      await setup.query(`CREATE DATABASE ${kind}`);
-      await setup.end();
-      const admin = await connect('postgres', kind);
-      if (kind === 'supabase') await admin.query(SUPABASE_LIKE.replace('{{password}}', password));
+      const admin = await create(kind, kind);
       const client = kind === 'supabase' ? await connect('migrator', kind) : admin;
       const db: DatabaseExecutor = { query: (sql, params) => client.query(sql, params) };
 
@@ -339,12 +367,18 @@ await runCommand(async () => {
         };
         await checkOperations(admin, await asServer(), asServer);
         await checkFirstWorkspace(asServer);
+        await checkBackup(
+          admin,
+          await create('restored', 'supabase'),
+          await create('checked', 'supabase')
+        );
+        await checkOlderBackup(
+          await create('older', 'supabase'),
+          await create('older_checked', 'supabase')
+        );
         await client.end();
       }
       await admin.end();
     }
-  } finally {
-    await Promise.allSettled(clients.map((client) => client.end()));
-    docker(['stop', '--time', '1', id]);
-  }
+  });
 });

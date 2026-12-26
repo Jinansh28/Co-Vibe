@@ -44,6 +44,8 @@ export function useCollaboration(
   const hasToken = Boolean(token);
   const tokenRef = useRef(token);
   tokenRef.current = token;
+  const expiresAt = useRef(session?.expires_at);
+  expiresAt.current = session?.expires_at;
   const refreshProfile = useRef<() => void>(() => {});
   const lastRetry = useRef(reconnect);
   const reconnectRoom = useRef<() => void>(() => {});
@@ -92,7 +94,15 @@ export function useCollaboration(
       `${getWsBaseUrl()}/api/v1/workspaces`,
       `${workspaceId}/room`,
       doc,
-      { connect: false, disableBc: true, params: { token: tokenRef.current! } }
+      {
+        connect: false,
+        disableBc: true,
+        params: { token: tokenRef.current! },
+        // A hidden tab gets no new token, so the Worker would refuse every attempt of the night.
+        // The next token connects again. The codes are the ones that y-websocket never retries.
+        shouldReconnect: ({ code }) =>
+          !(code >= 4400 && code < 4500) && !(expiresAt.current! * 1000 <= Date.now()),
+      }
     );
     providerRef.current = provider;
     const awareness = provider.awareness;
@@ -203,6 +213,9 @@ export function useCollaboration(
     provider.on('connection-close', (event: CloseEvent | null) => {
       accessDenied = event?.code === ROOM_ACCESS_DENIED_CLOSE;
       if (!offline && event && event.code >= 4400 && event.code <= 4499) change('failed');
+    });
+    provider.on('closed', () => {
+      if (!offline) change('failed');
     });
     function connect() {
       if (offline) return;

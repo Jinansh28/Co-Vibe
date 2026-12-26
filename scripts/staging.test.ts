@@ -16,7 +16,7 @@ import {
 import { loadManifest, manifestChecksum, parseManifest } from './lib/manifest';
 import { hostedRequested, hostedTarget, resolveBaseURL } from '../tests/e2e/hostedTarget';
 import { commands } from './staging';
-import { resolveStagingDatabase } from './staging/database';
+import { resolveHostedDatabase } from './staging/database';
 import { LOAD_PLANS, loadTarget } from './staging/load';
 import { testEmail } from './staging/testResources';
 import { checkRuntimeSettings, refuseNearbyEnvFiles } from './staging/runtime';
@@ -342,7 +342,7 @@ describe('staging database target', () => {
   const url = (host: string, user: string, rest = ':5432/postgres') =>
     `postgresql://${user}:fixture@${host}${rest}`;
   const code = (value?: string, extra = {}) =>
-    exitCode(() => resolveStagingDatabase(manifest, { STAGING_DATABASE_URL: value, ...extra }));
+    exitCode(() => resolveHostedDatabase(manifest, { STAGING_DATABASE_URL: value, ...extra }));
   const pooler = manifest.supabase.poolerHost;
 
   it('accepts the staging project through either address', () => {
