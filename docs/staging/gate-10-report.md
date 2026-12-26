@@ -24,7 +24,7 @@ The owner approved the gates, and ran the recorded publications, the migrations 
 | [BUG-052](../bugs.md#bug-052--the-site-shows-a-connected-runtime-after-its-pairing-has-ended) | S3       | The site can say "Runtime Connected" after a lost and restored role. Access itself is right. Pair again |
 | [BUG-053](../bugs.md#bug-053--a-cancelled-command-is-saved-as-failed)                         | S3       | A cancelled command is saved as `failed`. The task is saved as cancelled, and the sandbox is removed    |
 
-Neither blocks a release. The [bug tracker](../bugs.md) has every other bug as fixed or verified.
+Neither blocks a release. BUG-053 was checked again after gate 10: cancelling, the audit records and the protection against a second start are not affected. The [bug tracker](../bugs.md) has every other bug as fixed or verified.
 
 ## 3. Shown in the real application on staging
 
@@ -38,8 +38,12 @@ Neither blocks a release. The [bug tracker](../bugs.md) has every other bug as f
 ## 4. Versions
 
 - **Staging:** Worker and site run `f8caa8c`. The way back is `13e1d90` with the replaced secrets.
-- **Repository:** later commits on `integration/bug039-bug040` change only documents. CI passed on `f8caa8c` and on every pushed commit after it up to `a5d6265`.
-- `main` and production were not changed.
+- **Repository:** later commits on `integration/bug039-bug040` change only documents. CI passed on `f8caa8c` and on every pushed commit after it up to `a5d6265`. It failed on `71e7d17`, see below.
+- `main` and production were not changed when this report was written.
+
+**The failure on `71e7d17`** was one of 1,652 tests, a check of the load test itself. The commit changed only documents. The check was meant to lose one edit, but it lost the 31st message, which sometimes is a cursor position. Nothing was lost then, and the load test rightly said so. In 40 repetitions, the lost message was an edit 34 times and a cursor position 6 times. The load test reported each lost edit, and no other. The check now always loses an edit, and still expects a failure.
+
+**The results of gate 8 stay valid.** The way in which the load test counts and measures was not changed. In each run, it also compared the saved document with the number of edits.
 
 ## 5. Security and speed
 
@@ -62,6 +66,8 @@ Neither blocks a release. The [bug tracker](../bugs.md) has every other bug as f
 3. Decide about production, see the next section.
 
 ## 7. Before production
+
+The [launch plan](../production-launch-plan.md) has the steps, the decisions and the conditions. In short:
 
 1. **Create the environment.** No production database, manifest or secrets are recorded in this repository. The database needs backups, which the Free plan of Supabase does not have.
 2. **Decide the storage of the rooms.** `apps/api/wrangler.toml` asks for key-value storage. Staging uses SQLite. Cloudflare [no longer lets every account create key-value storage](architecture.md), so the first production deployment may fail as configured. If the Worker was never deployed, SQLite is the simple choice and equals what was tested. This changes production configuration and needs the owner's approval.

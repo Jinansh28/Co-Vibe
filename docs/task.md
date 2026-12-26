@@ -44,7 +44,7 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          The owner's review of the pull request, and the decision about production. All staging gates from 0 to 10 passed, the last one on 2026-12-26 ([final report](staging/gate-10-report.md)). Staging runs `f8caa8c`. Production has no environment yet, see section 7 of that report.
+Next Task:          The owner's review of the pull request, and the decision about production. All staging gates from 0 to 10 passed, the last one on 2026-12-26 ([final report](staging/gate-10-report.md)). Staging runs `f8caa8c`. Production has no environment yet, see the [launch plan](production-launch-plan.md), a proposal.
 Blocked Tasks:      - Hosted tests: they need their own approval and a staging deployment from the commit under test. Production deployment is refused.
                     - TASK-061 is verified on staging, on one computer. Its acceptance test, `hosted-runtimes.spec.ts`, passed on staging on 2026-12-24 ([report](staging/gate-6e-report.md)). Gate 6 has passed, and so has gate 7 row 6.
                     - TASK-062 passed its nine checks on staging in gate 7. No automatic hosted test for it exists.

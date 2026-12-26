@@ -1759,7 +1759,15 @@ The three room tests fail with the former service, because two workspaces are sa
 
 **Seen on staging:** a person cancelled the task while an approved command ran. The command was saved as `failed` with exit code 137. The [design](architecture.md) says `stopped`.
 
-**Probable cause, not confirmed:** removing the sandbox ends the command, and its exit code arrives before the cancellation is looked at (`apps/runtime/src/server/operationGate.ts`).
+**Cause:** removing the sandbox ends the command, and its exit code arrives before the cancellation is looked at (`inSandbox` in `apps/runtime/src/server/operationGate.ts`). A local test with that order gives the same result.
+
+**What it does not affect.** Checked on 2026-12-26 with local tests. Docker, the Worker's database and the time of the cancellation were simulated in them:
+
+- **Cancellation.** The end is reported only after the sandbox was removed. If it cannot be removed, the command is saved as `unknown`, and never as ended. A cancelled command is never saved as successful.
+- **Audit.** The database writes one row for each step in the same transaction, for `failed` as for `stopped`, and a saved end cannot be changed (`pnpm db:rehearse`, with a real PostgreSQL). Nothing is missing. **The word is wrong, though:** somebody who reads only the row of the command sees a failure. The run itself records the cancellation and its time.
+- **Replay.** `failed` is final, like `stopped`. The command cannot start again, neither with its old start nor with a new one. A repeated approval only shows the saved end, and the cancelled run accepts no new command.
+
+**Tests:** `apps/runtime/tests/operationGate.test.ts` and `tests/acceptance/local/operations.test.ts`, both with BUG-053 in the name.
 
 ## BUG-054 — A person who is alone in a room is reconnected about every 33 seconds
 
