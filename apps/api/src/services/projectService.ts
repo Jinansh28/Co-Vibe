@@ -133,6 +133,8 @@ export interface IProjectService {
     authUserIds: string[],
     signal?: AbortSignal
   ): Promise<Map<string, ProjectMemberRole>>;
+  /** The ID of the person who owns the project of this workspace, or null if there is none. */
+  getWorkspaceOwner(workspaceId: string, signal?: AbortSignal): Promise<string | null>;
   updateWorkspaceBranch(workspaceId: string, branchName: string): Promise<void>;
   addMember(
     projectId: string,
@@ -295,6 +297,22 @@ function mapWorkspace(row: any): Workspace {
 // Implementation 1: Supabase PostgreSQL Service (Production / Dev)
 // ---------------------------------------------------------------------------
 
+/** The free limits are shared by everybody, so one person can own only this many projects. */
+export const MAX_OWNED_PROJECTS = 5;
+/**
+ * For all projects of one owner together. Each workspace can add its own agent records every day,
+ * so this limits what one account can add. The site needs one for each project.
+ */
+export const MAX_OWNED_WORKSPACES = MAX_OWNED_PROJECTS;
+
+const tooManyProjects = () =>
+  new WriteError('limit', `You can own up to ${MAX_OWNED_PROJECTS} projects. Nothing was created.`);
+const tooManyWorkspaces = () =>
+  new WriteError(
+    'limit',
+    `The projects of one owner can have up to ${MAX_OWNED_WORKSPACES} workspaces together.`
+  );
+
 export class SupabaseProjectService implements IProjectService {
   private fallback: InMemoryProjectService = inMemoryProjectService;
 
@@ -424,6 +442,14 @@ export class SupabaseProjectService implements IProjectService {
     if (owner.error) {
       await this.discardProject(projectRow.id);
       assertWritten('add project owner', owner);
+    }
+
+    // Counted after saving. So of several requests at the same time, no more than allowed remain.
+    const owned = await this.client.from('projects').select('id').eq('owner_id', user.id);
+    if (owned.error || owned.data.length > MAX_OWNED_PROJECTS) {
+      await this.discardProject(projectRow.id);
+      assertQueryAvailable('count projects', owned.error);
+      throw tooManyProjects();
     }
 
     const project = mapProject(projectRow);
@@ -614,7 +640,7 @@ export class SupabaseProjectService implements IProjectService {
 
     const { data: projectRow, error: pErr } = await this.client
       .from('projects')
-      .select('id')
+      .select('id, owner_id')
       .eq('id', projectId)
       .maybeSingle();
 
@@ -696,7 +722,30 @@ export class SupabaseProjectService implements IProjectService {
       throw new Error(`Failed to create workspace: ${wsErr?.message}`);
     }
 
+    // Counted after saving, like the projects.
+    const owned = await this.countOwnedWorkspaces(projectRow.owner_id);
+    if (owned.error || owned.count > MAX_OWNED_WORKSPACES) {
+      const removed = await this.client.from('workspaces').delete().eq('id', wsData.id);
+      if (removed.error)
+        throw new WriteError('partial', 'A workspace above the limit was not removed again.');
+      assertQueryAvailable('count workspaces', owned.error);
+      throw tooManyWorkspaces();
+    }
+
     return { status: 'ok', workspace: mapWorkspace(wsData), created: true };
+  }
+
+  private async countOwnedWorkspaces(ownerId: string) {
+    const projects = await this.client.from('projects').select('id').eq('owner_id', ownerId);
+    if (projects.error) return { count: 0, error: projects.error };
+    const workspaces = await this.client
+      .from('workspaces')
+      .select('id')
+      .in(
+        'project_id',
+        projects.data.map(({ id }) => id)
+      );
+    return { count: workspaces.data?.length ?? 0, error: workspaces.error };
   }
 
   /** All workspaces of a project in opening order, or null if the table does not exist. */
@@ -869,6 +918,25 @@ export class SupabaseProjectService implements IProjectService {
       if (role.success && inWorkspace && authUserIds.includes(userId)) roles.set(userId, role.data);
     }
     return roles;
+  }
+
+  public async getWorkspaceOwner(
+    requestedId: string,
+    signal?: AbortSignal
+  ): Promise<string | null> {
+    const workspaceId = canonicalWorkspaceId(requestedId);
+    if (!workspaceId) return null;
+    let query = this.client
+      .from('workspaces')
+      .select('projects!inner(owner_id)')
+      .eq('id', workspaceId)
+      .retry(false);
+    if (signal) query = query.abortSignal(signal);
+    const { data, error } = await query.maybeSingle();
+    if (this.tableMissing(error)) return this.fallback.getWorkspaceOwner(workspaceId);
+    assertQueryAvailable('read workspace owner', error);
+    const project: any = data?.projects;
+    return (Array.isArray(project) ? project[0] : project)?.owner_id ?? null;
   }
 
   public async updateWorkspaceBranch(requestedId: string, branchName: string): Promise<void> {
@@ -1142,6 +1210,8 @@ export class InMemoryProjectService implements IProjectService {
     input: CreateProjectInput
   ): Promise<{ project: Project; member: ProjectMember }> {
     const user = await this.getOrCreateUser(authUserId, email);
+    const owned = [...this.projects.values()].filter(({ ownerId }) => ownerId === user.id);
+    if (owned.length >= MAX_OWNED_PROJECTS) throw tooManyProjects();
     const now = new Date().toISOString();
     const joinCode = newJoinCode();
 
@@ -1295,6 +1365,10 @@ export class InMemoryProjectService implements IProjectService {
     const existing = this.workspacesOf(projectId);
     if (input.onlyIfNone && existing.length)
       return { status: 'ok', workspace: existing[0], created: false };
+    const owned = [...this.workspaces.values()].filter(
+      (workspace) => this.projects.get(workspace.projectId)?.ownerId === project.ownerId
+    );
+    if (owned.length >= MAX_OWNED_WORKSPACES) throw tooManyWorkspaces();
 
     const now = new Date().toISOString();
     const workspace: Workspace = {
@@ -1386,6 +1460,11 @@ export class InMemoryProjectService implements IProjectService {
       if (member.status === 'ok') roles.set(userId, member.role);
     }
     return roles;
+  }
+
+  public async getWorkspaceOwner(workspaceId: string): Promise<string | null> {
+    const workspace = this.workspaces.get(workspaceId);
+    return (workspace && this.projects.get(workspace.projectId)?.ownerId) ?? null;
   }
 
   public async updateWorkspaceBranch(workspaceId: string, branchName: string): Promise<void> {

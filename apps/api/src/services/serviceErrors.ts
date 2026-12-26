@@ -34,6 +34,12 @@ const UNCONFIRMED_WRITES = {
     error: 'Conflict',
     message: 'This does not match what is already saved. Nothing was changed.',
   },
+  /** The person or project already has as many as allowed. */
+  limit: {
+    status: 409,
+    error: 'Conflict',
+    message: 'The limit is reached. Nothing was saved.',
+  },
   not_saved: {
     status: 503,
     error: 'Service Unavailable',

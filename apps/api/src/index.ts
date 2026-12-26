@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import type { HealthCheckResponse } from '@co-vibe/protocol';
@@ -15,6 +16,7 @@ import { changesetRoutes } from './routes/changesets.js';
 import { agentHistoryRoutes } from './routes/agentHistory.js';
 import { agentOperationRoutes, runtimeOperationRoutes } from './routes/agentOperations.js';
 import { checkHealth, configurationProblems } from './services/environmentCheck.js';
+import { MAX_BODY_BYTES } from './services/recordBudget.js';
 import { ServiceUnavailableError, WriteError } from './services/serviceErrors.js';
 
 export { WorkspaceRoom } from './durable-objects/workspaceObject.js';
@@ -103,6 +105,15 @@ app.use('*', async (c, next) => {
   }
   return next();
 });
+
+app.use(
+  '*',
+  bodyLimit({
+    maxSize: MAX_BODY_BYTES,
+    onError: (c) =>
+      c.json({ error: 'Payload Too Large', message: 'This is too large to be saved.' }, 413),
+  })
+);
 
 app.get('/', (c) => {
   return c.json({ name: 'Co-Vibe API Worker', status: 'online' });

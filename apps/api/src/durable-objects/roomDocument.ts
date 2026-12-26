@@ -17,6 +17,11 @@ interface DocumentIndex {
   bytes: number;
 }
 
+/** How many rows one save writes, for a document of this size. */
+export function rowsForSave(bytes: number): number {
+  return bytes <= DOCUMENT_PART_BYTES ? 1 : Math.ceil(bytes / DOCUMENT_PART_BYTES) + 1;
+}
+
 type RoomStorage = Pick<DurableObjectStorage, 'get' | 'put' | 'transaction'>;
 
 /** The saved document of a room, as one value or, if it is too large for that, in parts. */

@@ -12,14 +12,18 @@ import {
 import { cancelAgentRun, reconcileTask } from '../services/agentRecovery.js';
 import { closeOperations, savedOperations } from '../services/agentOperations.js';
 import { getProjectService } from '../services/projectService.js';
+import { refuseOverBudget } from '../services/recordBudget.js';
 import { WriteError } from '../services/serviceErrors.js';
 
 export const agentHistoryRoutes = new Hono<Env>();
 
+/** `store` also counts what the request adds to the database. */
+type Access = boolean | 'store';
+
 async function authorizeWorkspaceAccess(
   c: Context<Env>,
   workspaceId: string,
-  requireWrite: boolean
+  requireWrite: Access
 ): Promise<Response | null> {
   const authUser = c.get('authUser');
   if (!authUser?.sub) {
@@ -50,13 +54,13 @@ async function authorizeWorkspaceAccess(
     return c.json({ error: 'Forbidden', message: 'Viewer role cannot modify agent tasks' }, 403);
   }
 
-  return null;
+  return requireWrite === 'store' ? refuseOverBudget(c, workspaceId) : null;
 }
 
 async function authorizeTaskAccess(
   c: Context<Env>,
   taskId: string,
-  requireWrite: boolean
+  requireWrite: Access
 ): Promise<Response | null> {
   const service = getAgentHistoryService(c.env);
   const workspaceId = await service.getTaskWorkspaceId(taskId);
@@ -74,9 +78,10 @@ async function authorizeTaskAccess(
 async function authorizeRunReport(
   c: Context<Env>,
   taskId: string,
-  runId?: string
+  runId?: string,
+  access: Access = 'store'
 ): Promise<{ failure: Response } | { runId?: string }> {
-  const authError = await authorizeTaskAccess(c, taskId, true);
+  const authError = await authorizeTaskAccess(c, taskId, access);
   if (authError) return { failure: authError };
   const { runs } = await getAgentHistoryService(c.env).getTaskState(taskId);
   // The service refuses a run that does not belong to the task.
@@ -186,7 +191,7 @@ agentHistoryRoutes.get('/workspaces/:wsId/agent/tasks', async (c) => {
 // POST /api/v1/workspaces/:wsId/agent/tasks
 agentHistoryRoutes.post('/workspaces/:wsId/agent/tasks', async (c) => {
   const wsId = normalizeWorkspaceId(c.req.param('wsId'));
-  const authError = await authorizeWorkspaceAccess(c, wsId, true);
+  const authError = await authorizeWorkspaceAccess(c, wsId, 'store');
   if (authError) return authError;
 
   const json = await readJson(c);
@@ -247,7 +252,7 @@ agentHistoryRoutes.get('/agent/tasks/:taskId/operations', async (c) => {
 // POST /api/v1/agent/tasks/:taskId/conversations
 agentHistoryRoutes.post('/agent/tasks/:taskId/conversations', async (c) => {
   const taskId = idParam(c, 'taskId');
-  const authError = await authorizeTaskAccess(c, taskId, true);
+  const authError = await authorizeTaskAccess(c, taskId, 'store');
   if (authError) return authError;
 
   const json = await readJson(c);
@@ -435,7 +440,7 @@ agentHistoryRoutes.patch('/agent/tasks/:taskId/status', async (c) => {
   if (!parsed.success) return badRequest(c, problem(parsed.error));
 
   const { status, error } = parsed.data;
-  const access = await authorizeRunReport(c, taskId, parsed.data.runId);
+  const access = await authorizeRunReport(c, taskId, parsed.data.runId, true);
   if ('failure' in access) return access.failure;
   const { runId } = access;
   const saved = await getAgentHistoryService(c.env).updateTaskStatus(taskId, status, error, runId);
