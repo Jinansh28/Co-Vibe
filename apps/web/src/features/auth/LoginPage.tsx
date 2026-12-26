@@ -103,6 +103,8 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<{ field?: 'email' | 'password'; message: string }>();
   const [notice, setNotice] = useState<'confirmation' | 'reset' | 'updated'>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -114,6 +116,7 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
 
   function switchMode(next: Mode) {
     setSelected(next);
+    setWaiting(false);
     setError(undefined);
     setNotice(undefined);
     setVisible(false);
@@ -125,6 +128,13 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
   useEffect(() => {
     if (notice || selected === 'request') heading.current?.focus();
   }, [notice, selected]);
+
+  // The bot check takes a few seconds. A form sent before that goes out once the check is done.
+  useEffect(() => {
+    if (!waiting || (!captcha.token && !captcha.failed)) return;
+    setWaiting(false);
+    form.current?.requestSubmit();
+  }, [waiting, captcha.token, captcha.failed]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -152,11 +162,15 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
       return;
     }
     if (mode !== 'update' && captcha.required && !captcha.token) {
-      setError({
-        message: captcha.failed
-          ? 'The security check could not load. Turn off content blockers for this page and reload it.'
-          : 'The security check is still running. Try again in a moment.',
-      });
+      setWaiting(!captcha.failed);
+      setError(
+        captcha.failed
+          ? {
+              message:
+                'The security check could not load. Turn off content blockers for this page and reload it.',
+            }
+          : undefined
+      );
       return;
     }
     lock.current = true;
@@ -267,7 +281,7 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
                 not work, sign up again for a fresh link.
               </p>
             )}
-            <form onSubmit={submit} noValidate aria-busy={busy}>
+            <form ref={form} onSubmit={submit} noValidate aria-busy={busy || waiting}>
               {mode !== 'update' && (
                 <div className="auth-field">
                   <label htmlFor="email">Email Address</label>
@@ -375,14 +389,19 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
               {mode !== 'update' && captcha.required && (
                 <div ref={captcha.setElement} className="auth-captcha" />
               )}
+              {waiting && (
+                <p role="status" className="auth-message">
+                  Running a quick security check. If a box appears, tick it.
+                </p>
+              )}
               {error && !error.field && (
                 <p role="alert" className="auth-message">
                   {error.message}
                 </p>
               )}
-              <button type="submit" disabled={busy} className="auth-primary">
-                {busy ? pendingAction : action}
-                {busy ? (
+              <button type="submit" disabled={busy || waiting} className="auth-primary">
+                {busy || waiting ? pendingAction : action}
+                {busy || waiting ? (
                   <span className="auth-spinner" aria-hidden="true" />
                 ) : (
                   <ProjectIcon name="arrow" />

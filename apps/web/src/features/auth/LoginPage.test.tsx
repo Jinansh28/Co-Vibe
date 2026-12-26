@@ -63,30 +63,49 @@ describe('bot check', () => {
     delete window.turnstile;
   });
 
-  it('sends nothing without a token, and a new token with each attempt', async () => {
+  it('sends nothing without a token, then sends once with a new token per attempt', async () => {
     auth.signUp.mockResolvedValue({ data: {}, error: new Error('Refused') });
     await open();
     signUp();
     fill();
     click('Create Account');
-    expect(screen.getByRole('alert').textContent).toContain('still running');
+    expect(screen.getByText(/quick security check/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(auth.signUp).not.toHaveBeenCalled();
 
     act(() => options.callback('token-1'));
-    click('Create Account');
     await screen.findByText('Refused');
+    expect(screen.queryByText(/quick security check/)).toBeNull();
     expect(auth.signUp).toHaveBeenCalledWith({
       ...credentials,
       options: { ...signUpOptions, captchaToken: 'token-1' },
     });
     expect(widget.reset).toHaveBeenCalledWith('widget-1');
-    click('Create Account');
-    expect(auth.signUp).toHaveBeenCalledTimes(1);
-
     act(() => options.callback('token-2'));
     act(() => options['expired-callback']());
     click('Create Account');
     expect(auth.signUp).toHaveBeenCalledTimes(1);
+    await act(async () => options.callback('token-3'));
+    expect(auth.signUp).toHaveBeenCalledTimes(2);
+    expect(auth.signUp).toHaveBeenLastCalledWith({
+      ...credentials,
+      options: { ...signUpOptions, captchaToken: 'token-3' },
+    });
+  });
+  it('sends nothing later when the person leaves the form or the check fails', async () => {
+    await open();
+    fill();
+    click('Sign In');
+    signUp();
+    await act(async () => options.callback('token-1'));
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+    expect(auth.signUp).not.toHaveBeenCalled();
+
+    act(() => options['expired-callback']());
+    click('Create Account');
+    await act(async () => options['error-callback']());
+    expect(screen.getByRole('alert').textContent).toContain('could not load');
+    expect(auth.signUp).not.toHaveBeenCalled();
   });
   it('protects signing in and the reset email too', async () => {
     auth.signInWithPassword.mockResolvedValue({ data: {}, error: new Error('Refused') });
