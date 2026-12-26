@@ -4,9 +4,9 @@
 
 **Gate 6 passed on 2026-12-25** with `d6a74e7`, 11 of 11 hosted tests, see the [report](gate-6j-report.md). The status above is older.
 
-**Candidate:** `13e1d90b63644bcdf5d4bfc86e82728d06c95e00` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). Staging runs it since 2026-12-26. Compared with `b2d1eaf`, it adds the messages of [BUG-051](../bugs.md#bug-051--the-site-does-not-say-why-files-access-or-agent-commands-are-missing) and one Worker setting, `ROOM_LOCATION_HINT`, that creates new rooms near the database. No migration and no dependency changes. The way back is `b2d1eaf`.
+**Candidate:** `f8caa8cf99c5d512ca1d809d2e308521cf5a7c5d` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). Staging runs it since 2026-12-26. Compared with `13e1d90`, it adds the fixes for [BUG-054](../bugs.md#bug-054--a-person-who-is-alone-in-a-room-is-reconnected-about-every-33-seconds) in the Worker and [BUG-055](../bugs.md#bug-055--the-runtime-of-a-removed-member-stops-without-saying-why) in the runtime. No migration, dependency or site change. The way back is `13e1d90`, and only its version with the replaced secrets. Older versions hold secrets that are no longer valid.
 
-**Staging now:** the Worker and the site run `13e1d90` since 2026-12-26, and gates [8](gate-8-report.md) and [9](gate-9-report.md) passed. The database has migrations 001 to 012.
+**Staging now:** the Worker and the site run `f8caa8c` since 2026-12-26. Gates [8](gate-8-report.md) and [9](gate-9-report.md) passed with `13e1d90`. The database has migrations 001 to 012.
 
 ## What changes on staging
 

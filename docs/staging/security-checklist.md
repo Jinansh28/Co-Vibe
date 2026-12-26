@@ -42,7 +42,7 @@
 - [ ] Legacy `anon` and `service_role` keys are disabled in the staging project.
 - [ ] Secrets are entered at a prompt, not as command arguments. Arguments stay in shell history.
 - [x] The finished web build contains no `sb_secret_` value or service-role token.
-- [ ] Replacing each secret has been tried once.
+- [ ] Replacing each secret has been tried once. Done on 2026-12-26 for the three secrets of the Worker. Older Worker versions keep the old values.
 
 ## Worker
 

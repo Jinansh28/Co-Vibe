@@ -21,7 +21,7 @@ The numbers are those of the [plan](gate-7-to-10-plan.md#gate-7-two-people-two-c
 | 4    | BUG-026  | **Passed, functions only.** A changed role and a removal worked at once. The old join code was refused, the new one worked, and an outsider was refused everywhere. The speed is gate 8                                                                           |
 | 5    | BUG-026  | **Open.** Needs two computers on two networks. On one computer, two people who entered Cloudflare in Marseille and in Delhi were in one room                                                                                                                      |
 | 6    | TASK-061 | **Partly.** With only B's runtime connected, A got `RUNTIME_OFFLINE` 12 of 12 times, and B got the right answer 12 of 12 times. A reload in the middle of the same request was not tested                                                                         |
-| 7    | BUG-040  | **Mostly passed**, see below. A removed member's runtime does not say why it stops                                                                                                                                                                                |
+| 7    | BUG-040  | **Mostly passed**, see below. A removed member's runtime says why it stops                                                                                                                                                                                        |
 | 8    | BUG-041  | **Passed.** Stopping a program in the terminal also ended its two children                                                                                                                                                                                        |
 | 9    | BUG-044  | **Passed.** With a paused sandbox, the terminal said "It may still be running". That was true                                                                                                                                                                     |
 | 10   | BUG-043  | **Open.** Needs a Linux computer                                                                                                                                                                                                                                  |
@@ -51,20 +51,22 @@ The numbers are those of the [plan](gate-7-to-10-plan.md#gate-7-two-people-two-c
 
 ### Without network, 2026-12-26
 
-With the Worker, the site and the runtime of `13e1d90`. The network was cut for the test programs only, not for the whole computer.
+With the Worker, the site and the runtime of `13e1d90`. The network was cut for the test programs only, not for the whole computer. The last two rows ran later that day with `f8caa8c`.
 
-| Check                                      | Result                                                                                                                                                      |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Both browsers and the runtime, two minutes | **Passed.** Both people typed one line while they were offline. 3.1 seconds after the network was back, both texts were equal and complete, without a click |
-| The runtime alone, two minutes             | **Passed.** The Worker said `RUNTIME_OFFLINE` all that time. The runtime answered again after 4.3 seconds, without a new pairing                            |
-| B is removed while B's runtime runs        | **Partly.** B got 403 after 0.9 seconds, and the runtime stayed disconnected, also after B came back. It gave no reason (BUG-055)                           |
+| Check                                      | Result                                                                                                                                                           |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Both browsers and the runtime, two minutes | **Passed.** Both people typed one line while they were offline. 3.1 seconds after the network was back, both texts were equal and complete, without a click      |
+| The runtime alone, two minutes             | **Passed.** The Worker said `RUNTIME_OFFLINE` all that time. The runtime answered again after 4.3 seconds, without a new pairing                                 |
+| B is removed while B's runtime runs        | **Partly.** B got 403 after 0.9 seconds, and the runtime stayed disconnected, also after B came back. It gave no reason (BUG-055)                                |
+| The same with `f8caa8c`                    | **Passed.** B got 403 after 0.9 seconds. After 8.8 seconds the runtime said that the access was revoked and what to do. It stayed disconnected after B came back |
+| One person alone, 101 seconds              | **Passed.** No disconnection, and all 24 lines were there after a reload (BUG-054)                                                                               |
 
 ## Found here
 
 - [BUG-051](../bugs.md#bug-051--the-site-does-not-say-why-files-access-or-agent-commands-are-missing): fixed in `095d2b1`, and passed on staging with `13e1d90`. All three reasons and the notice after a removal were seen.
 - [BUG-052](../bugs.md#bug-052--the-site-shows-a-connected-runtime-after-its-pairing-has-ended) and [BUG-053](../bugs.md#bug-053--a-cancelled-command-is-saved-as-failed): small, open, no release blockers.
-- [BUG-054](../bugs.md#bug-054--a-person-who-is-alone-in-a-room-is-reconnected-about-every-33-seconds): open. It affects everybody who works alone.
-- [BUG-055](../bugs.md#bug-055--the-runtime-of-a-removed-member-stops-without-saying-why): small, open.
+- [BUG-054](../bugs.md#bug-054--a-person-who-is-alone-in-a-room-is-reconnected-about-every-33-seconds): fixed, and passed on staging with `f8caa8c`.
+- [BUG-055](../bugs.md#bug-055--the-runtime-of-a-removed-member-stops-without-saying-why): fixed, and passed on staging with `f8caa8c`.
 
 ## Still needed
 

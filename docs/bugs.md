@@ -358,10 +358,12 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-051** | The site does not say why files, access or agent commands are missing                                                                       | S2       | Web / Explorer, Runtime / Agent            | **VERIFIED ON STAGING**             | 2026-12-26 | Found while preparing gate 7 with two people                          |
 | **BUG-052** | The site shows a connected runtime after its pairing has ended                                                                              | S3       | Web / Runtime                              | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
 | **BUG-053** | A cancelled command is saved as failed                                                                                                      | S3       | Runtime / Agent approval                   | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
-| **BUG-054** | A person who is alone in a room is disconnected and connected again about every 33 seconds                                                  | S2       | API Worker / Collaboration                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found in gate 7                                                       |
-| **BUG-055** | The runtime of a removed member stops without saying why                                                                                    | S3       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-054** | A person who is alone in a room is disconnected and connected again about every 33 seconds                                                  | S2       | API Worker / Collaboration                 | **VERIFIED ON STAGING**             | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-055** | The runtime of a removed member stops without saying why                                                                                    | S3       | Runtime                                    | **VERIFIED ON STAGING**             | 2026-12-26 | Found in gate 7                                                       |
 
-**Staging, later on 2026-12-26.** Staging runs `13e1d90`. [Gate 8](staging/gate-8-report.md) passed: with 5 and 20 people, p95 of the permission wait was below 300 ms in each of the six runs. BUG-026 stays open for one check: two computers in different networks. The owner accepted the local outage tests. BUG-036, BUG-040 and BUG-051 are verified there by the last checks of [gate 7](staging/gate-7-report.md), which also found BUG-054 and BUG-055. Both are fixed and not yet published.
+**Staging, at the end of 2026-12-26.** Staging runs `f8caa8c`. BUG-054 and BUG-055 are verified there. The next paragraph is the state before.
+
+**Staging, later on 2026-12-26.** Staging ran `13e1d90`. [Gate 8](staging/gate-8-report.md) passed: with 5 and 20 people, p95 of the permission wait was below 300 ms in each of the six runs. BUG-026 stays open for one check: two computers in different networks. The owner accepted the local outage tests. BUG-036, BUG-040 and BUG-051 are verified there by the last checks of [gate 7](staging/gate-7-report.md), which also found BUG-054 and BUG-055. Both were fixed and not yet published.
 
 **Staging, 2026-12-26.** Staging ran `b2d1eaf`. [Gate 7](staging/gate-7-report.md) ran with two accounts on one Windows computer. It verifies BUG-029, 037, 039, 041, 042, 044, 048, 049 and 050 on staging, for BUG-039 on Windows only. BUG-026 stays open: its functions passed, its speed did not. The next paragraphs are the states before.
 
@@ -1759,7 +1761,7 @@ The three room tests fail with the former service, because two workspaces are sa
 
 ## BUG-054 — A person who is alone in a room is reconnected about every 33 seconds
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-26.
+**Status:** VERIFIED ON STAGING, 2026-12-26, with `f8caa8c`. One person worked alone for 101 seconds: no disconnection, and all 24 lines were there after a reload.
 
 **Severity:** S2. It affected everybody who works alone, all the time, also while they typed.
 
@@ -1776,11 +1778,11 @@ The three room tests fail with the former service, because two workspaces are sa
 - `tests/acceptance/local/soloEditing.test.ts`: one person types a line every second for 40 seconds, with the connection library of the browser and the real Worker in the local engine. Without the fix the connection was closed once. With it, it was never closed, and every line was saved.
 - `roomAuthorization.test.ts`: a viewer gets their own presence back, and gets nothing after a removal.
 
-**Not checked.** A person alone on staging, for longer than 40 seconds.
+**Limit.** The longest check of one person alone took 101 seconds. That is three times the interval at which the connection was lost before.
 
 ## BUG-055 — The runtime of a removed member stops without saying why
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-26.
+**Status:** VERIFIED ON STAGING, 2026-12-26, with `f8caa8c`. A member was removed while their runtime ran. Requests got 403 after 0.9 seconds, and the terminal said after 8.8 seconds that the access was revoked.
 
 **Severity:** S3. The access was right: requests got 403 within one second, and the runtime stayed disconnected even after the person was a member again.
 
