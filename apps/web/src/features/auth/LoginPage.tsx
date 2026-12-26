@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from './useAuth.js';
 import { AuthLayout } from './AuthLayout.js';
-import { requestPasswordReset, saveRecoveredPassword } from './passwordRecovery.js';
+import { useCaptcha } from './captcha.js';
+import {
+  confirmationLinkFailed,
+  requestPasswordReset,
+  saveRecoveredPassword,
+} from './passwordRecovery.js';
 import { useNotification } from '../../context/NotificationContext.js';
 import { ProjectIcon } from '../projects/ProjectIcon.js';
 
@@ -27,6 +32,17 @@ const screens = {
   ],
 } as const;
 type Mode = keyof typeof screens;
+
+/** Supabase enforces the same minimum. An older, shorter password still works for signing in. */
+const MIN_PASSWORD = 12;
+
+const serviceErrors: Record<string, string> = {
+  over_email_send_rate_limit: 'Too many emails were requested. Wait a few minutes, then try again.',
+  over_request_rate_limit: 'Too many attempts. Wait a few minutes, then try again.',
+  captcha_failed: 'The security check did not pass. Try again.',
+  email_not_confirmed: 'Confirm your email first. Open the link that we sent to you.',
+  signup_disabled: 'Registration is closed at the moment.',
+};
 
 function ModeSwitcher({
   mode,
@@ -93,6 +109,7 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
   const emailInput = useRef<HTMLInputElement>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
   const accountMode = mode === 'signin' || mode === 'signup';
+  const captcha = useCaptcha();
   const [title, description, action, pendingAction] = screens[mode];
 
   function switchMode(next: Mode) {
@@ -121,12 +138,25 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
       emailInput.current?.focus();
       return;
     }
-    if (mode !== 'request' && password.length < 6) {
+    if (
+      mode !== 'request' &&
+      (!password || (mode !== 'signin' && password.length < MIN_PASSWORD))
+    ) {
       setError({
         field: 'password',
-        message: password ? 'Use at least 6 characters for your password.' : 'Enter your password.',
+        message: password
+          ? `Use at least ${MIN_PASSWORD} characters for your password.`
+          : 'Enter your password.',
       });
       passwordInput.current?.focus();
+      return;
+    }
+    if (mode !== 'update' && captcha.required && !captcha.token) {
+      setError({
+        message: captcha.failed
+          ? 'The security check could not load. Turn off content blockers for this page and reload it.'
+          : 'The security check is still running. Try again in a moment.',
+      });
       return;
     }
     lock.current = true;
@@ -134,7 +164,7 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
     setError(undefined);
     try {
       if (mode === 'request') {
-        const { error } = await requestPasswordReset(address);
+        const { error } = await requestPasswordReset(address, captcha.token);
         if (error?.status === 504 || error?.code === 'request_timeout') {
           setError({
             message:
@@ -149,7 +179,7 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
         setPassword('');
         setNotice('updated');
       } else if (mode === 'signup') {
-        const result = await signUpWithEmail(address, password);
+        const result = await signUpWithEmail(address, password, captcha.token);
         if (result.error) throw result.error;
         if (result.needsEmailConfirmation) {
           setPassword('');
@@ -159,20 +189,23 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
           onSuccess?.();
         }
       } else if (mode === 'signin') {
-        const { error } = await signInWithEmail(address, password);
+        const { error } = await signInWithEmail(address, password, captcha.token);
         if (error) throw error;
         showNotification('Successfully signed in!', 'success');
         onSuccess?.();
       }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : '';
+      const known = serviceErrors[(cause as { code?: string } | null)?.code ?? ''];
       setError({
         message:
-          !message || /failed to fetch|network|load failed/i.test(message)
+          known ??
+          (!message || /failed to fetch|network|load failed/i.test(message)
             ? 'Could not reach Co-Vibe. Check your connection and try again.'
-            : message,
+            : message),
       });
     } finally {
+      captcha.renew();
       lock.current = false;
       setBusy(false);
     }
@@ -190,7 +223,9 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
               'Your new password is ready to use.'
             ) : notice === 'confirmation' ? (
               <>
-                Check <strong>{email.trim()}</strong> for a confirmation link before signing in.
+                Check <strong>{email.trim()}</strong> for a confirmation link before signing in. No
+                email after a few minutes? Look in your spam folder. If you already have an account,
+                sign in or reset your password.
               </>
             ) : (
               <>
@@ -224,6 +259,12 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
             {recovery && !recovery.userId && (
               <p role="status" className="auth-message">
                 This reset link is unavailable or has expired. Request a fresh link below.
+              </p>
+            )}
+            {confirmationLinkFailed && accountMode && (
+              <p role="status" className="auth-message">
+                This confirmation link has expired or was used already. Try to sign in. If that does
+                not work, sign up again for a fresh link.
               </p>
             )}
             <form onSubmit={submit} noValidate aria-busy={busy}>
@@ -280,7 +321,7 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
                       ref={passwordInput}
                       type={visible ? 'text' : 'password'}
                       required
-                      minLength={6}
+                      minLength={mode === 'signin' ? undefined : MIN_PASSWORD}
                       autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                       placeholder="Enter your password"
                       value={password}
@@ -326,10 +367,13 @@ export function LoginPage({ onSuccess, recovery }: LoginPageProps) {
                     </small>
                   ) : (
                     mode !== 'signin' && (
-                      <small id="password-hint">Use at least 6 characters.</small>
+                      <small id="password-hint">Use at least {MIN_PASSWORD} characters.</small>
                     )
                   )}
                 </div>
+              )}
+              {mode !== 'update' && captcha.required && (
+                <div ref={captcha.setElement} className="auth-captcha" />
               )}
               {error && !error.field && (
                 <p role="alert" className="auth-message">

@@ -16,6 +16,9 @@ $prefix = $Target.ToUpperInvariant()
 $names = 'DATABASE_URL', 'DATABASE_CA_FILE', 'SUPABASE_PUBLISHABLE_KEY', 'BACKUP_EMAIL', 'BACKUP_PASSWORD', 'BACKUP_PASSPHRASE', 'BACKUP_FOLDERS' |
   ForEach-Object { "${prefix}_$_" }
 $names += 'CLOUDFLARE_ANALYTICS_TOKEN'
+# A program cannot pass the bot check of production without a server key. Use an own key for backups,
+# so that it can be revoked alone. It is as powerful as DATABASE_URL, which is saved here as well.
+if ($Target -eq 'production') { $names += 'PRODUCTION_SUPABASE_SECRET_KEY' }
 
 if ($Save) {
   $saved = @{}
@@ -35,7 +38,7 @@ if (-not (Test-Path -LiteralPath $store)) { throw "Nothing is saved for $Target.
 $saved = Import-Clixml -LiteralPath $store
 $needed = $names
 if ($Command -like 'account:*') {
-  # The server key can change every account, so it is typed each time and never saved.
+  # The server key can change every account, so it is typed each time for these commands.
   $saved["${prefix}_SUPABASE_SECRET_KEY"] = Read-Host "${prefix}_SUPABASE_SECRET_KEY" -AsSecureString
   $needed = @("${prefix}_SUPABASE_SECRET_KEY")
 }

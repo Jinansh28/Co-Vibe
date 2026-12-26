@@ -90,13 +90,21 @@ async function connected<T>(
 }
 
 /** Signs in like a person on the site, so the rooms apply the roles of this account. */
-async function signIn(manifest: Manifest, env: Vars): Promise<RoomAccess & { user: string }> {
+export async function signIn(
+  manifest: Manifest,
+  env: Vars
+): Promise<RoomAccess & { user: string }> {
   const setting = (name: string) => settingName(manifest.environment, name);
   const keyName = setting('SUPABASE_PUBLISHABLE_KEY');
+  // Only the secret key lets a program pass the bot check of production. The password still counts.
+  const apikey =
+    manifest.environment === 'production'
+      ? requireSecretKey(env, setting('SUPABASE_SECRET_KEY'))
+      : checkPublishableKey(requireVar(env, keyName), keyName);
   const response = await fetch(`${manifest.supabase.url}/auth/v1/token?grant_type=password`, {
     method: 'POST',
     headers: {
-      apikey: checkPublishableKey(requireVar(env, keyName), keyName),
+      apikey,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({

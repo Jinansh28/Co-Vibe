@@ -161,8 +161,14 @@ describe('production site and database', () => {
     expect(await exitCode(() => webSettings(production, env))).toBe(EXIT.missing);
     expect(await exitCode(() => resolveHostedDatabase(production, env))).toBe(EXIT.missing);
     expect(
-      webSettings(production, { PRODUCTION_SUPABASE_PUBLISHABLE_KEY: key }).VITE_SUPABASE_URL
-    ).toBe(production.supabase.url);
+      webSettings(production, {
+        PRODUCTION_SUPABASE_PUBLISHABLE_KEY: key,
+        PRODUCTION_TURNSTILE_SITE_KEY: '0x4AAAAAAAfixture0123',
+      })
+    ).toMatchObject({
+      VITE_SUPABASE_URL: production.supabase.url,
+      VITE_TURNSTILE_SITE_KEY: '0x4AAAAAAAfixture0123',
+    });
     expect(
       await exitCode(() => resolveHostedDatabase(production, { PRODUCTION_DATABASE_URL: url }))
     ).toBeUndefined();
@@ -170,6 +176,19 @@ describe('production site and database', () => {
     expect(
       await exitCode(() => resolveHostedDatabase(production, { PRODUCTION_DATABASE_URL: other }))
     ).toBe(EXIT.mismatch);
+  });
+
+  it('builds no site without a real bot check', async () => {
+    const build = (site?: string) =>
+      exitCode(() =>
+        webSettings(production, {
+          PRODUCTION_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_0123456789',
+          PRODUCTION_TURNSTILE_SITE_KEY: site,
+        })
+      );
+    expect(await build()).toBe(EXIT.missing);
+    // The test key of Cloudflare lets everybody pass.
+    expect(await build('1x00000000000000000000AA')).toBe(EXIT.mismatch);
   });
 
   it('refuses a build of staging, or one that names it', async () => {

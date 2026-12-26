@@ -13,7 +13,7 @@ import {
 } from './operate/backupFile.ts';
 import { readCloudflare, readHealth, reportUsage } from './operate/usage.ts';
 import { loadManifest, loadProductionManifest } from './lib/manifest.ts';
-import { operate, restoreTarget, writableProjects } from './operate.ts';
+import { operate, restoreTarget, signIn, writableProjects } from './operate.ts';
 
 const PASSPHRASE = 'made-up passphrase for a test';
 const backup = (day: number, unread: string[] = []): Backup => ({
@@ -166,6 +166,36 @@ describe('usage', () => {
     );
     expect(await readHealth('https://api.test', failing)).toBe('no answer');
   });
+});
+
+it('signs the backup account in with the server key only in production', async () => {
+  const request = vi.spyOn(globalThis, 'fetch');
+  request.mockImplementation(async () =>
+    Response.json({ access_token: 'token', user: { id: 'backup-user' } })
+  );
+  const secret = 'sb_secret_fixture_0123456789';
+  const env = {
+    ...Object.fromEntries(
+      ['STAGING', 'PRODUCTION'].flatMap((name) => [
+        [`${name}_BACKUP_EMAIL`, 'backup@example.invalid'],
+        [`${name}_BACKUP_PASSWORD`, 'made-up'],
+        [`${name}_SUPABASE_PUBLISHABLE_KEY`, 'sb_publishable_fixture_0123456789'],
+      ])
+    ),
+    PRODUCTION_SUPABASE_SECRET_KEY: secret,
+  };
+  try {
+    await signIn(loadManifest(), env);
+    await signIn(loadProductionManifest(), env);
+    const keys = request.mock.calls.map(([, init]) => (init!.headers as any).apikey);
+    expect(keys).toEqual(['sb_publishable_fixture_0123456789', secret]);
+    await expect(
+      signIn(loadProductionManifest(), { ...env, PRODUCTION_SUPABASE_SECRET_KEY: undefined })
+    ).rejects.toThrow('PRODUCTION_SUPABASE_SECRET_KEY');
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    request.mockRestore();
+  }
 });
 
 it('finds projects where the backup account may write', () => {

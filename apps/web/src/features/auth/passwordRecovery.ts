@@ -44,9 +44,15 @@ if (window.location.pathname === resetPath) {
   });
 }
 
-export function requestPasswordReset(email: string) {
+// A used or expired confirmation link returns to the start page with only an error in its address.
+export const confirmationLinkFailed =
+  window.location.pathname !== resetPath &&
+  new URLSearchParams(window.location.hash.slice(1)).has('error_code');
+
+export function requestPasswordReset(email: string, captchaToken?: string) {
   return supabase.auth.resetPasswordForEmail(email, {
     redirectTo: new URL(resetPath, window.location.origin).href,
+    ...(captchaToken && { captchaToken }),
   });
 }
 

@@ -36,6 +36,14 @@ export function checkPublishableKey(
   return key;
 }
 
+/** The public key of the bot check. Test keys of Cloudflare let everybody pass, so they are refused. */
+function turnstileKey(env: Record<string, string | undefined>): string {
+  const key = requireVar(env, 'PRODUCTION_TURNSTILE_SITE_KEY');
+  if (!/^0x[\w-]{15,40}$/.test(key))
+    throw mismatch('PRODUCTION_TURNSTILE_SITE_KEY must be the site key of a real Turnstile widget');
+  return key;
+}
+
 /** Everything the browser build receives. All of it becomes public JavaScript. */
 export function webSettings(manifest: Manifest, env: Record<string, string | undefined>) {
   const keyName = settingName(manifest.environment, 'SUPABASE_PUBLISHABLE_KEY');
@@ -46,6 +54,7 @@ export function webSettings(manifest: Manifest, env: Record<string, string | und
     VITE_SUPABASE_ANON_KEY: checkPublishableKey(requireVar(env, keyName), keyName),
     VITE_API_URL: manifest.cloudflare.workerUrl,
     VITE_RUNTIME_URL: manifest.runtime.endpoint,
+    ...(manifest.environment === 'production' && { VITE_TURNSTILE_SITE_KEY: turnstileKey(env) }),
   };
 }
 
