@@ -81,7 +81,7 @@
 - [ ] A promoted viewer can write.
 - [ ] Two people connected through different networks share one room.
 - [ ] An outage gives a retry, not a denial.
-- [ ] p95 authorization wait is below 300 ms with 5 and with 20 people.
+- [x] p95 authorization wait is below 300 ms with 5 and with 20 people. See the [gate 8 report](gate-8-report.md).
 
 BUG-026 stays open until every item in this section has recorded evidence.
 

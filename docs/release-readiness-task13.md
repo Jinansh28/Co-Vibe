@@ -170,3 +170,7 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 ## Update after gate 6, 2026-12-25
 
 **The recommendation remains NO-GO.** All 11 hosted tests passed on staging with `d6a74e7`, see the [report](staging/gate-6j-report.md). BUG-030, 045, 046 and 047 are verified there. Still due: gate 7 with two people, gate 8 with the speed of BUG-026, gates 9 and 10, and [BUG-050](bugs.md#bug-050--an-editor-does-not-see-files-that-only-other-people-have), which was found afterwards and is fixed locally only.
+
+## Update after gate 8, 2026-12-26
+
+**The recommendation remains NO-GO.** Staging runs `13e1d90`. [Gate 7](staging/gate-7-report.md) passed as far as one Windows computer can show, and [gate 8](staging/gate-8-report.md) passed: the permission wait is below 300 ms at p95 with 5 and with 20 people. Still due: two computers in different networks, a Linux computer, the decision about the outage test of BUG-026, the open parts of gate 7, and gates 9 and 10.

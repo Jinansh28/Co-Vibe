@@ -44,7 +44,7 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          Publish `13e1d90` to staging, which needs the owner's token and confirmation. It creates new rooms near the database (BUG-026) and has the messages of BUG-051. Then [gate 8](staging/gate-7-to-10-plan.md) with 5 and 20 people, gate 9 and gate 10. [Gate 7](staging/gate-7-report.md) passed as far as one computer can show. Two computers on two networks, a Linux computer and a few parts of TASK-062 are open.
+Next Task:          [Gate 9](staging/gate-7-to-10-plan.md#gate-9-recovery-drill), which needs the owner's token, then gate 10. [Gate 8](staging/gate-8-report.md) passed with `13e1d90`. [Gate 7](staging/gate-7-report.md) passed as far as one computer can show. Two computers on two networks, a Linux computer and a few parts of TASK-062 are open.
 Blocked Tasks:      - Hosted tests: they need their own approval and a staging deployment from the commit under test. Production deployment is refused.
                     - TASK-061 is fixed locally only. Its acceptance test, `hosted-runtimes.spec.ts`, passed on staging on 2026-12-24 ([report](staging/gate-6e-report.md)). Gate 6 has passed. Gate 7 row 6 is still due.
                     - TASK-062 is built and tested locally only. No hosted test for it exists yet.

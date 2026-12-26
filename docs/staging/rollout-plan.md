@@ -4,9 +4,9 @@
 
 **Gate 6 passed on 2026-12-25** with `d6a74e7`, 11 of 11 hosted tests, see the [report](gate-6j-report.md). The status above is older.
 
-**Candidate:** `13e1d90b63644bcdf5d4bfc86e82728d06c95e00` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). It is **not published**. Compared with `b2d1eaf`, which staging runs since 2026-12-25, it adds the messages of [BUG-051](../bugs.md#bug-051--the-site-does-not-say-why-files-access-or-agent-commands-are-missing) and one Worker setting, `ROOM_LOCATION_HINT`, that creates new rooms near the database. No migration and no dependency changes. The way back is `b2d1eaf`.
+**Candidate:** `13e1d90b63644bcdf5d4bfc86e82728d06c95e00` on `integration/bug039-bug040` ([pull request 2](https://github.com/Jinansh28/Co-Vibe/pull/2)). Staging runs it since 2026-12-26. Compared with `b2d1eaf`, it adds the messages of [BUG-051](../bugs.md#bug-051--the-site-does-not-say-why-files-access-or-agent-commands-are-missing) and one Worker setting, `ROOM_LOCATION_HINT`, that creates new rooms near the database. No migration and no dependency changes. The way back is `b2d1eaf`.
 
-**Staging now:** the Worker and the site run `d6a74e7` since 2026-12-25. The database has migrations 001 to 012.
+**Staging now:** the Worker and the site run `13e1d90` since 2026-12-26, and [gate 8](gate-8-report.md) passed. The database has migrations 001 to 012.
 
 ## What changes on staging
 
@@ -32,7 +32,7 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 | 5 ✓  | Remove old `covibe-sandbox-…` containers, create one test account, then `staging:runtime` and one pairing | Pairs one computer        | The runtime is shown as connected                                                                |
 | 6 ✓  | New candidate for BUG-045 ✓, gates 3 and 4 again for it ✓, then `staging:test`, all 11 hosted tests       | **Yes**, test data        | 11 of 11 pass, none is skipped, and cleanup leaves nothing                                       |
 | 7    | The checks by hand below, with two people on two computers                                                | **Yes**, test data        | Every row has recorded evidence                                                                  |
-| 8    | BUG-026 latency: a probe with 20 people, then six runs                                                    | **Yes**, test data        | p95 is below 300 ms in each of the six runs                                                      |
+| 8 ✓  | BUG-026 latency: a probe with 20 people, then six runs                                                    | **Yes**, test data        | p95 is below 300 ms in each of the six runs                                                      |
 | 9    | Recovery drill: roll the Worker back while two people edit, then forward again                            | **Yes**                   | Everyone reconnects, and no text is lost after rolling forward                                   |
 | 10   | `staging:test:leftovers`, exact cleanup if needed, and the report                                         | Only the cleanup          | No test account, project or workspace is left, and the report names commit, results and approver |
 
@@ -83,7 +83,7 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 
 ## Before gate 8
 
-`staging:load` exists since `7ef3b5c`, and has not run on staging. It leaves the live collaboration code alone, see the [design](load-test-design.md#12-what-is-built). It refuses a Worker from another commit, so the deployed candidate must contain it. The [plan for gates 7 to 10](gate-7-to-10-plan.md) has every step.
+Gate 8 [passed](gate-8-report.md) on 2026-12-26. `staging:load` exists since `7ef3b5c`. It leaves the live collaboration code alone, see the [design](load-test-design.md#12-what-is-built). It refuses a Worker from another commit, so the deployed candidate must contain it. The [plan for gates 7 to 10](gate-7-to-10-plan.md) has every step.
 
 The probe comes first, because Cloudflare may count all queries of a busy room as one request. If it does, the room closes its connections under load, and the queue needs a change before any measurement.
 

@@ -359,7 +359,9 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-052** | The site shows a connected runtime after its pairing has ended                                                                              | S3       | Web / Runtime                              | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
 | **BUG-053** | A cancelled command is saved as failed                                                                                                      | S3       | Runtime / Agent approval                   | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
 
-**Staging, 2026-12-26.** Staging runs `b2d1eaf`. [Gate 7](staging/gate-7-report.md) ran with two accounts on one Windows computer. It verifies BUG-029, 037, 039, 041, 042, 044, 048, 049 and 050 on staging, for BUG-039 on Windows only. BUG-026 stays open: its functions passed, its speed did not. The next paragraphs are the states before.
+**Staging, later on 2026-12-26.** Staging runs `13e1d90`. [Gate 8](staging/gate-8-report.md) passed: with 5 and 20 people, p95 of the permission wait was below 300 ms in each of the six runs. BUG-026 stays open for two checks: two computers in different networks, and the owner's decision about the outage test. BUG-051 is published but not checked there.
+
+**Staging, 2026-12-26.** Staging ran `b2d1eaf`. [Gate 7](staging/gate-7-report.md) ran with two accounts on one Windows computer. It verifies BUG-029, 037, 039, 041, 042, 044, 048, 049 and 050 on staging, for BUG-039 on Windows only. BUG-026 stays open: its functions passed, its speed did not. The next paragraphs are the states before.
 
 **Staging, 2026-12-25.** Staging runs `d6a74e7`, and all 11 hosted tests [passed](staging/gate-6j-report.md). BUG-030, 045, 046 and 047 are verified there, because these tests were their acceptance. BUG-026 stays open until its speed is measured, and every other "staging pending" waits for gate 7. The next paragraph is the state before.
 
@@ -1039,7 +1041,7 @@ The mandatory same-browser acceptance also passed using actual hosted Supabase A
 
 ## BUG-026 — An already-open collaboration socket retains its former editing role
 
-**Status:** Open, release blocker. Implemented by TASK-064. The hosted regression passes. Staging latency and deployed Worker acceptance are outstanding.
+**Status:** Open, release blocker. Implemented by TASK-064. The hosted tests and the staging latency passed. Two computers in different networks and the decision about the outage test are outstanding.
 
 **Severity:** S1 (High)
 
@@ -1062,6 +1064,8 @@ The unchanged hosted regression fails on commit `6997de0` and passes on this cha
 **Second audit, 2026-12-24.** Every path that uses a role was traced again: the connection, joins, document requests, writes, updates sent to others, presence, the 30-second check, and the runtime's pairing, connection and requests. None of them decides about a document or a runtime request with an earlier role. Presence, which is only who is online and where their cursor is, may use a check that is up to five seconds old, as ADR-015 allows. No product code changed. New tests cover several tabs, different roles in one batch, a role change during a check, switching the workspace, invented identities, and a runtime after a demotion. With the old flaw put back, where a room remembers the first role, 3 of the 6 new tests with the real local Worker and 17 of the 34 room unit tests fail. The status does not change: staging must still show the p95 and pass the acceptance tests.
 
 **Load test ready, 2026-12-25.** `pnpm staging:load` measures the time from an edit to its first delivery, which contains the whole permission check. It is tested locally and has not run on staging. The live collaboration code did not change. See the [design](staging/load-test-design.md#12-what-is-built) and [gate 8](staging/gate-7-to-10-plan.md#gate-8-bug-026-under-load). The bug stays open.
+
+**Staging latency, 2026-12-26.** [Gate 8](staging/gate-8-report.md) passed with `13e1d90`: at most 210 ms with 5 people and at most 205 ms with 20, as the p95 of the worst run. All 135,180 edits of these runs were delivered and saved. Rooms are now created near the database.
 
 ## BUG-027 — Database and authentication outages are reported as access denials, missing records or empty lists
 
@@ -1703,7 +1707,7 @@ The three room tests fail with the former service, because two workspaces are sa
 
 ## BUG-051 — The site does not say why files, access or agent commands are missing
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-26. Staging does not have the fix.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-26. Staging has the fix since `13e1d90`, but it was not checked there.
 
 **Severity:** S2. Nothing is lost and nothing is allowed that should not be. But a person cannot continue without help: it stopped the owner at the start of gate 7.
 
