@@ -1453,4 +1453,6 @@ Run on Windows. **Nothing hosted ran**, and no account was created or changed. D
 | `apps/api`, all tests, with the stricter health check                   | 314 passed, 6 failed. The six set up production without the two settings that are now needed                                                                                                                                       | Unit                                                      |
 | The same six with the settings added, and the tests of the health check | Passed. No expectation was changed                                                                                                                                                                                                 | Unit                                                      |
 
-**Not tested:** a backup, a restore, an account link and `usage` with the real services, the field names of Cloudflare that its documentation does not list, and the Task Scheduler. The complete suites did not run on this computer, because it reached 96 °C.
+**Hosted development, 2026-12-26:** the owner ran `backup` and `backup:verify` with the real database. All 26 rows came back in a throwaway database on this computer.
+
+**Not tested:** a backup of staging, a restore into a hosted project, an account link and `usage` with the real services, the field names of Cloudflare that its documentation does not list, and the Task Scheduler. The complete suites did not run on this computer, because it reached 96 °C.
