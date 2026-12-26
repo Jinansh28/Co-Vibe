@@ -450,6 +450,35 @@ describe('SIMULATED: approval before the agent runs a command (TASK-062)', () =>
       expect(row(operation.id).status).toBe('stopped');
     });
 
+    it('keeps a cancelled command closed if its end was saved as failed (BUG-053)', async () => {
+      const operation = await approved();
+      const claimId = randomUUID();
+      expect((await claim(operation, claimId)).status).toBe(200);
+      expect(await cancel()).toBe(202);
+      const killed = { claimId, status: 'failed', exitCode: 137, output: '' };
+      expect((await asRuntime(`/${operation.id}/result`, killed)).status).toBe(200);
+
+      // The same decision again only gives the saved end. It is no new approval.
+      expect(await decide('approve', operation)).toMatchObject({
+        status: 200,
+        operation: { status: 'failed' },
+      });
+      expect((await decide('reject', operation)).status).toBe(409);
+      expect((await claim(operation, claimId)).status).toBe(409);
+      expect((await claim(operation)).status).toBe(409);
+      expect(
+        await asRuntime(`/${operation.id}/result`, { ...killed, status: 'succeeded', exitCode: 0 })
+      ).toMatchObject({ status: 409, code: 'RESULT_ALREADY_SAVED' });
+      expect(await asRuntime('', proposal())).toMatchObject({
+        status: 409,
+        code: 'RUN_NOT_ACTIVE',
+      });
+      expect(row(operation.id)).toMatchObject({ status: 'failed', exit_code: 137 });
+      // The run itself says that it was cancelled.
+      const run = worker.supabase.tables.agent_runs.find(({ id }) => id === runId)!;
+      expect(run.cancel_requested_at).toBeTruthy();
+    });
+
     it('closes the question of a run that has ended', async () => {
       const operation = await register();
       const event = { state: 'FAILED', stepName: 'Execution Error', message: 'It ended.' };

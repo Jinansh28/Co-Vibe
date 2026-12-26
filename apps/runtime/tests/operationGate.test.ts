@@ -374,6 +374,41 @@ describe('OperationGate', () => {
     });
   });
 
+  /** Removing the sandbox ends the command with 137, before the cancellation is looked at. */
+  describe('if a cancelled command still gives an exit code (BUG-053)', () => {
+    const killed = {
+      ...processes,
+      execCommand: () =>
+        new Promise((resolve) => {
+          log.push('exec');
+          controller.signal.addEventListener('abort', () =>
+            resolve({ stdout: '', stderr: '', exitCode: 137 })
+          );
+          setTimeout(() => controller.abort(new Error('The run was cancelled.')), 5);
+        }),
+    };
+
+    it('reports an end only after the sandbox is gone, never a success, and never repeats it', async () => {
+      const cancelled = gate({ processes: killed });
+      await expect(cancelled.run(request)).rejects.toThrow('cancelled');
+      expect(log.slice(0, 5)).toEqual(['register', 'claim', 'sandbox', 'exec', 'removed']);
+      expect(log.slice(5)).toEqual([expect.stringMatching(/^finish (?:failed|stopped)$/)]);
+      expect(saved!.status).not.toBe('succeeded');
+      // The run is over, so it cannot even ask for the same command again.
+      await expect(cancelled.run(request)).rejects.toThrow('cancelled');
+      expect(ran()).toHaveLength(1);
+      expect(log.filter((entry) => entry === 'register')).toHaveLength(1);
+    });
+
+    it('does not report an end if the sandbox cannot be removed', async () => {
+      const stuck = { ...docker, removeContainer: async () => Promise.reject(new Error('busy')) };
+      await expect(gate({ processes: killed, docker: stuck }).run(request)).rejects.toThrow(
+        'cancelled'
+      );
+      expect(log.filter((entry) => entry.startsWith('finish'))).toEqual(['finish unknown']);
+    });
+  });
+
   describe('if Docker never answers', () => {
     const silent = {
       ...processes,
