@@ -1,5 +1,7 @@
 # Co-Vibe Task 13 release-readiness report
 
+**Newer decision, 2026-12-27:** the blockers below were resolved and accepted on staging, and the owner opened a free public beta. See the [launch plan](production-launch-plan.md). The rest of this report is the state of 2026-12-22.
+
 **Date:** 2026-12-22
 
 **Recommendation:** **NO-GO for production release** while active-room membership revocation (BUG-026), the Worker/runtime bridge, durable review outcome reconciliation, remaining dependency advisory and deployed staging acceptance are unresolved.

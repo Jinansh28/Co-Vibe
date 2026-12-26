@@ -1,6 +1,15 @@
 # Production setup and launch plan, free of charge
 
-**Status:** approved step by step, 2026-12-26. It replaces the earlier proposal with paid plans. The Supabase project, the empty site and the bot check exist. The Worker and the site run since 2026-12-26, and nobody can register yet. Nothing was bought. Production is **NO-GO** until section 8 is complete and the owner approves the launch.
+**Status: public beta, open since 2026-12-27** by the decision of the owner. Everybody can register. The Worker and the site run `a949efd`. Nothing was bought.
+
+**Evidence from production, 2026-12-27:**
+
+- Health, refused requests without a sign-in, the address check and the 1 MB limit were checked from outside. All 16 files of the site are the same as the build.
+- Two real accounts, reported by the owner: create a project, join with the code, edit one file together, and read both lines after both closed and opened it again.
+- First backup: 18 rows and 1 document, restored and compared on this computer. The account for backups is a Viewer. The owner reports a copy outside the laptop.
+- Sign-up is open, needs a confirmed e-mail, and refuses a program without the bot check.
+
+**Not seen on production:** the daily save limit and its warning. They were tested locally only. The two accounts did not use the AI.
 
 The owner decided: no recurring costs, a separate Supabase Free project, Cloudflare Workers and Pages Free, SQLite rooms, the default Cloudflare addresses, Gemini Free or local Ollama, and automatic backups on storage that exists already. **Changed by the owner on 2026-12-26:** instead of accounts made by hand, everybody can register with e-mail and password, and Brevo Free sends the e-mails.
 
@@ -89,9 +98,9 @@ Read on 2026-12-26 from the pages of [Supabase](https://supabase.com/pricing), [
 - **First delivery test, 2026-12-26:** two invitations went through Brevo to a Gmail and a Hotmail address outside the Supabase team. Brevo reports both as delivered, and **one landed in spam**. That e-mail had the default text of Supabase, did not name Co-Vibe, and its link contained `localhost`. So test again with the final text and the real site before sign-up is turned on.
 - **If it stays in spam:** Gmail itself can send, free of charge, [up to 500 e-mails a day](https://support.google.com/mail/answer/22839). It needs an [app password](https://support.google.com/accounts/answer/185833), which gives access to that whole mailbox, so only a separate account may be used for it.
 - **First reset test on the real site, 2026-12-27:** both e-mails were delivered. With Gmail the reset is complete in the log: the link signed in, the new password was saved, and a later use of the link was refused. **With Hotmail it is not proven:** the link was clicked twice within a second, the second click was refused, and no new password was saved. Repeat it there with one click.
-- **Registration test on the real site, 2026-12-27: passed.** Sign-up was open only for this test. Both e-mails were delivered and both addresses confirmed. The log shows sign-ins with a password, and with Hotmail the reset, the new password and a sign-in with it. One defect was found: the page refused a form that was sent before the bot check had finished. Now it waits and sends the form itself. The published site does not have this fix yet.
+- **Registration test on the real site, 2026-12-27: passed.** Sign-up was open only for this test. Both e-mails were delivered and both addresses confirmed. The log shows sign-ins with a password, and with Hotmail the reset, the new password and a sign-in with it. One defect was found: the page refused a form that was sent before the bot check had finished. Now it waits and sends the form itself. The site has this fix since 2026-12-27.
 - **Links work once.** A double click or a mail program that opens links to scan them can use one up. The site then says so. For a confirmation, signing in works anyway. A reset needs a new link.
-- **Limits for each account**, checked by the server since the change after `edb7d6c`. Built and tested locally, not published yet:
+- **Limits for each account**, checked by the server since the change after `edb7d6c`. Published on 2026-12-27:
 
   | What                                                       | Limit                               | At the limit                                                                                       |
   | ---------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------- |
