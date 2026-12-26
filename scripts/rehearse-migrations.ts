@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { GuardError, runCommand, selectEnvironment } from './lib/guard.ts';
 import { withThrowawayServer } from './lib/throwawayDatabase.ts';
 import {
@@ -286,6 +289,26 @@ async function checkBackup(source: Database, target: Database, local: Database):
   await refused('backup: a restore never writes into a database that is in use');
 }
 
+/** The development project has only the first seven migrations, from before the rules of 009. */
+async function checkOlderBackup(source: Database, local: Database): Promise<void> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'covibe-older-'));
+  try {
+    for (const { name } of loadMigrationFiles(migrationsDir).slice(0, 7))
+      fs.copyFileSync(path.join(migrationsDir, name), path.join(dir, name));
+    await runMigrations(source, dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  await source.query(`WITH person AS (INSERT INTO auth.users (email) VALUES ('old@example.invalid') RETURNING id)
+    INSERT INTO public.users (auth_user_id, email) SELECT id, 'old@example.invalid' FROM person`);
+  const saved = await readDatabase(source);
+  const rows = await restoreForCheck(local, saved);
+  expectation(
+    rows === 2 && isSame(saved, await readDatabase(local)),
+    'backup: a database with older migrations can be saved and checked'
+  );
+}
+
 /** The restore itself compares `other`, whose columns are in another order there. */
 const isSame = (one: SavedDatabase, two: SavedDatabase, other?: string) =>
   Object.keys(one.tables).length === Object.keys(two.tables).length &&
@@ -348,6 +371,10 @@ await runCommand(async () => {
           admin,
           await create('restored', 'supabase'),
           await create('checked', 'supabase')
+        );
+        await checkOlderBackup(
+          await create('older', 'supabase'),
+          await create('older_checked', 'supabase')
         );
         await client.end();
       }

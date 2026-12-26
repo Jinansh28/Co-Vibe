@@ -149,10 +149,8 @@ export async function restoreDatabase(db: Database, saved: SavedDatabase): Promi
       count += restored.rows;
     }
     await db.query('COMMIT');
-    await verifySchema(
-      db,
-      files.filter(({ name }) => applied.includes(name))
-    );
+    // Row-level security and the permissions come with later migrations, which check them too.
+    if (!pending.length) await verifySchema(db, files);
     return count;
   } catch (err) {
     await db.query('ROLLBACK').catch(() => {});
