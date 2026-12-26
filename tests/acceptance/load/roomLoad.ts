@@ -50,6 +50,8 @@ export interface LoadResult {
    * on without a new check, so this is the network alone. 0 if it was not measured.
    */
   networkMs: number;
+  /** How often the network was measured. A network faster than 1 ms also gives 0 above. */
+  networkSamples: number;
   /** p95 of the first delivery without the fastest network: no edit can have waited longer. */
   waitAtMostMs: number;
   /** One edit alone: from sending until the first other person has it. */
@@ -220,7 +222,8 @@ export async function runLoad(
         const now = performance.now();
         if (!(data instanceof ArrayBuffer)) return;
         const position = readPresence(new Uint8Array(data));
-        if (position) network.push(now - presenceSent[position]);
+        // The room also returns a position to the person who sent it. That copy does not count.
+        if (position && index > 0) network.push(now - presenceSent[position]);
         const edit = readEdit(new Uint8Array(data));
         const sender = edit && byClient.get(edit.client);
         // Each edit is one character, so its number is its clock.
@@ -305,6 +308,7 @@ export async function runLoad(
       people: plan.people,
       edits: people.reduce((sum, person) => sum + person.sentAt.length, 0),
       networkMs,
+      networkSamples: network.length,
       waitAtMostMs: Math.round((firstDelivery.p95 - networkMs) * 10) / 10,
       quiet: quantiles(quiet),
       firstDelivery,

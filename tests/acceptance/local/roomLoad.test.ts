@@ -161,7 +161,7 @@ describe('SIMULATED: load test against the real room code', () => {
       expect(slow.verdict).not.toBe('pass');
       expect(slow.runs[0].firstDelivery.p50).toBeGreaterThanOrEqual(309);
       // A slow check must not hide in the figure for the network.
-      expect(slow.runs[0].networkMs).toBeGreaterThan(0);
+      expect(slow.runs[0].networkSamples).toBeGreaterThan(0);
       expect(slow.runs[0].networkMs).toBeLessThan(150);
       expect(slow.runs[0].waitAtMostMs).toBeGreaterThanOrEqual(300);
     } finally {
