@@ -8,6 +8,7 @@ export default tseslint.config(
     ignores: [
       '**/dist/**',
       '**/dist-staging/**',
+      '**/dist-production/**',
       '**/build/**',
       '**/.vite/**',
       '**/.wrangler/**',

@@ -41,6 +41,7 @@ pnpm-debug.log*
 *.workspaces
 # Staging build and test output
 dist-staging
+dist-production
 staging-results
 
 # Encrypted backups never belong in this public repository

@@ -27,10 +27,10 @@ export type Read = (path: string) => Promise<Response>;
 
 const TIMEOUT_MS = 30_000;
 
-export function requireSecretKey(env: Vars): string {
-  const secret = requireVar(env, 'STAGING_SUPABASE_SECRET_KEY');
+export function requireSecretKey(env: Vars, name = 'STAGING_SUPABASE_SECRET_KEY'): string {
+  const secret = requireVar(env, name);
   if (!/^sb_secret_[\w-]{10,}$/.test(secret)) {
-    throw mismatch('STAGING_SUPABASE_SECRET_KEY must be a new sb_secret_ key');
+    throw mismatch(`${name} must be a new sb_secret_ key`);
   }
   return secret;
 }

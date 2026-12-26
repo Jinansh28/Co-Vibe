@@ -2,8 +2,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
-import { childEnv, mismatch, missing, requireVar, rootDir } from '../lib/guard.ts';
-import type { StagingManifest } from '../lib/manifest.ts';
+import { childEnv, mismatch, missing, requireVar, rootDir, settingName } from '../lib/guard.ts';
+import type { Manifest } from '../lib/manifest.ts';
 
 type Vars = Record<string, string | undefined>;
 
@@ -26,7 +26,7 @@ export function isInside(parent: string, child: string): boolean {
 }
 
 /** Checks the runtime settings. The file and the workspace folder must be outside the repository. */
-export function checkRuntimeSettings(settings: Vars, manifest: StagingManifest) {
+export function checkRuntimeSettings(settings: Vars, manifest: Manifest) {
   const unknown = Object.keys(settings).filter((name) => !ALLOWED.has(name));
   if (unknown.length)
     throw mismatch(`The runtime file has unsupported names: ${unknown.join(', ')}`);
@@ -58,10 +58,11 @@ export function refuseNearbyEnvFiles(cwd: string, exists = fs.existsSync): void 
   }
 }
 
-export function loadRuntimeSettings(manifest: StagingManifest, env: Vars = process.env) {
-  const file = path.resolve(requireVar(env, 'STAGING_RUNTIME_ENV_FILE'));
+export function loadRuntimeSettings(manifest: Manifest, env: Vars = process.env) {
+  const setting = settingName(manifest.environment, 'RUNTIME_ENV_FILE');
+  const file = path.resolve(requireVar(env, setting));
   if (isInside(rootDir, file)) throw mismatch('The runtime file must be outside the repository');
-  if (!fs.existsSync(file)) throw missing('STAGING_RUNTIME_ENV_FILE does not exist');
+  if (!fs.existsSync(file)) throw missing(`${setting} does not exist`);
   const settings = checkRuntimeSettings(parseEnv(fs.readFileSync(file, 'utf8')), manifest);
   if (!fs.existsSync(settings.BASE_WORKSPACE_ROOT)) {
     throw missing('BASE_WORKSPACE_ROOT does not exist');

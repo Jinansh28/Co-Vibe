@@ -12,7 +12,8 @@ import {
   type Backup,
 } from './operate/backupFile.ts';
 import { readCloudflare, readHealth, reportUsage } from './operate/usage.ts';
-import { operate, writableProjects } from './operate.ts';
+import { loadManifest, loadProductionManifest } from './lib/manifest.ts';
+import { operate, restoreTarget, writableProjects } from './operate.ts';
 
 const PASSPHRASE = 'made-up passphrase for a test';
 const backup = (day: number, unread: string[] = []): Backup => ({
@@ -197,6 +198,8 @@ it('development can only be saved, and never under the name of staging', async (
     operate(['backup', '--target=development', `--project-ref=${ref}`], env);
   await expect(save('')).rejects.toThrow('project-ref');
   await expect(save('nygyfveaqipwnwsnsxsa')).rejects.toThrow('staging project');
+  const { projectRef } = loadProductionManifest().supabase;
+  await expect(save(projectRef)).rejects.toThrow('production project');
   const other = 'postgresql://postgres:x@db.abcdefghijklmnopqrst.supabase.co:5432/postgres';
   await expect(save('zyxwvutsrqponmlkjihg', { DEVELOPMENT_DATABASE_URL: other })).rejects.toThrow(
     'does not belong'
@@ -204,9 +207,26 @@ it('development can only be saved, and never under the name of staging', async (
 });
 
 it.each(['backup', 'restore:database', 'account:create', 'usage'])(
-  '%s refuses production and a missing target',
+  '%s has no default target, and never uses settings of staging for production',
   async (command) => {
-    await expect(operate([command, '--target=production'], {})).rejects.toThrow('refused');
     await expect(operate([command], {})).rejects.toThrow('Choose the environment');
+    const env = {
+      STAGING_BACKUP_FOLDERS: 'a;b',
+      STAGING_BACKUP_PASSPHRASE: 'x'.repeat(20),
+      STAGING_SUPABASE_SECRET_KEY: 'sb_secret_fixture_0123456789',
+      CLOUDFLARE_ANALYTICS_TOKEN: undefined,
+    };
+    const args = [command, '--target=production', '--file=package.json'];
+    await expect(operate(args, env)).rejects.toThrow(/^Missing (PRODUCTION_|CLOUDFLARE_)/);
   }
 );
+
+it('never restores data of one environment into another', () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  const from = (environment: string) =>
+    ({ environment, project: 'p', createdAt: 'now', commit: 'c' }) as Backup;
+  const production = loadProductionManifest();
+  expect(() => restoreTarget(production, from('staging'))).toThrow('not from production');
+  expect(() => restoreTarget(loadManifest(), from('production'))).toThrow('not from staging');
+  expect(() => restoreTarget(production, from('production'))).not.toThrow();
+});

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import { mismatch, missing, requireVar, showTarget, confirmTarget } from '../lib/guard.ts';
-import type { StagingManifest } from '../lib/manifest.ts';
+import { mismatch, missing, requireVar, settingName, showTarget } from '../lib/guard.ts';
+import { confirmChange, type Manifest } from '../lib/manifest.ts';
 import {
   isSupabaseProject,
   loadMigrationFiles,
@@ -15,29 +15,31 @@ import {
 
 type Vars = Record<string, string | undefined>;
 
-/** Reads STAGING_DATABASE_URL only. No other name and no settings file is a fallback. */
-export function resolveStagingDatabase(manifest: StagingManifest, env: Vars): DatabaseTarget {
+/** Reads the address of this environment only. No other name and no settings file is a fallback. */
+export function resolveHostedDatabase(manifest: Manifest, env: Vars): DatabaseTarget {
+  const setting = settingName(manifest.environment, 'DATABASE_URL');
   for (const name of ['DATABASE_URL', 'POSTGRES_URL']) {
-    if (env[name]) console.warn(`Ignoring ${name}. Staging uses STAGING_DATABASE_URL only`);
+    if (env[name]) console.warn(`Ignoring ${name}. This command uses ${setting} only`);
   }
-  const target = parseDatabaseUrl(requireVar(env, 'STAGING_DATABASE_URL'));
+  const target = parseDatabaseUrl(requireVar(env, setting));
   const { projectRef, poolerHost } = manifest.supabase;
   const pooler = new RegExp(`^${poolerHost.replaceAll('.', '\\.')}$`);
   if (!isSupabaseProject(target, projectRef, pooler)) {
-    throw mismatch('STAGING_DATABASE_URL does not belong to the staging project');
+    throw mismatch(`${setting} does not belong to the ${manifest.environment} project`);
   }
-  if (!target.password) throw missing('STAGING_DATABASE_URL has no password');
+  if (!target.password) throw missing(`${setting} has no password`);
   return target;
 }
 
-export async function migrateStaging(
-  manifest: StagingManifest,
+export async function migrateHosted(
+  manifest: Manifest,
   mode: 'plan' | 'migrate',
   env: Vars = process.env
 ): Promise<void> {
-  const target = resolveStagingDatabase(manifest, env);
-  const caFile = requireVar(env, 'STAGING_DATABASE_CA_FILE');
-  if (!fs.existsSync(caFile)) throw missing('STAGING_DATABASE_CA_FILE does not exist');
+  const target = resolveHostedDatabase(manifest, env);
+  const caSetting = settingName(manifest.environment, 'DATABASE_CA_FILE');
+  const caFile = requireVar(env, caSetting);
+  if (!fs.existsSync(caFile)) throw missing(`${caSetting} does not exist`);
 
   const { Client } = (await import('pg')).default;
   const client = new Client({
@@ -52,7 +54,7 @@ export async function migrateStaging(
     if (mode === 'plan') await db.query('SET default_transaction_read_only = on;');
     const plan = await planMigrations(db, files);
     if (!plan.managedAuth) throw mismatch('This database has no Supabase auth.users table');
-    showTarget('Staging database', {
+    showTarget('Hosted database', {
       environment: manifest.environment,
       project: manifest.supabase.projectRef,
       region: manifest.supabase.region,
@@ -61,7 +63,7 @@ export async function migrateStaging(
       pending: plan.pending.join(', ') || 'none',
     });
     if (mode === 'migrate' && plan.pending.length) {
-      await confirmTarget(manifest.supabase.projectRef, { env });
+      await confirmChange(manifest, manifest.supabase.projectRef, { env });
       const result = await runMigrations(db, migrationsDir);
       console.log(`Applied: ${result.applied.join(', ')}`);
     }

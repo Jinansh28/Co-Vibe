@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "environment": "production",
+  "supabase": {
+    "projectRef": "ykftgrvvpmsrvudfzvsy",
+    "url": "https://ykftgrvvpmsrvudfzvsy.supabase.co",
+    "region": "ap-south-1",
+    "poolerHost": "aws-1-ap-south-1.pooler.supabase.com"
+  },
+  "cloudflare": {
+    "accountId": "8980d5a993c7530669f4cff52d43e249",
+    "workerName": "co-vibe-api-production",
+    "workerUrl": "https://co-vibe-api-production.cicada3301.workers.dev",
+    "pagesProject": "co-vibe-web",
+    "pagesBranch": "main",
+    "durableObjects": [
+      {
+        "binding": "WORKSPACE_ROOM",
+        "class": "WorkspaceRoom",
+        "storage": "sqlite"
+      }
+    ],
+    "migrationTags": ["production-v1"]
+  },
+  "web": {
+    "origin": "https://co-vibe-web.pages.dev",
+    "allowedOrigins": ["https://co-vibe-web.pages.dev"]
+  },
+  "runtime": {
+    "endpoint": "http://127.0.0.1:7892"
+  },
+  "changesApproved": false
+}

@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import {
-  confirmTarget,
   currentCommit,
   GuardError,
   isEntrypoint,
@@ -11,9 +10,16 @@ import {
   requireVar,
   runCommand,
   selectEnvironment,
+  settingName,
   showTarget,
+  type Environment,
 } from './lib/guard.ts';
-import { loadManifest, type StagingManifest } from './lib/manifest.ts';
+import {
+  confirmChange,
+  loadManifest,
+  loadProductionManifest,
+  type Manifest,
+} from './lib/manifest.ts';
 import { withThrowawayServer } from './lib/throwawayDatabase.ts';
 import { isSupabaseProject, parseDatabaseUrl, type DatabaseTarget } from './migrate.ts';
 import { createAccount, passwordLink, type AuthProject } from './operate/accounts.ts';
@@ -37,36 +43,38 @@ import {
   type Backup,
 } from './operate/backupFile.ts';
 import { readCloudflare, readHealth, readSupabase, reportUsage } from './operate/usage.ts';
-import { resolveStagingDatabase } from './staging/database.ts';
+import { resolveHostedDatabase } from './staging/database.ts';
 import { requireSecretKey } from './staging/testResources.ts';
 import { checkPublishableKey } from './staging/web.ts';
 
 type Vars = Record<string, string | undefined>;
 
 /** The two or more folders of the backups, separated by `;`. One of them should be elsewhere. */
-function backupFolders(env: Vars, prefix = 'STAGING'): string[] {
-  const dirs = requireVar(env, `${prefix}_BACKUP_FOLDERS`).split(';').filter(Boolean);
-  if (new Set(dirs).size < 2) throw missing(`${prefix}_BACKUP_FOLDERS needs two folders`);
+function backupFolders(env: Vars, environment: Environment): string[] {
+  const name = settingName(environment, 'BACKUP_FOLDERS');
+  const dirs = requireVar(env, name).split(';').filter(Boolean);
+  if (new Set(dirs).size < 2) throw missing(`${name} needs two folders`);
   return dirs;
 }
 
 async function withDatabase<T>(
-  manifest: StagingManifest,
+  manifest: Manifest,
   env: Vars,
   work: (db: Database) => Promise<T>
 ): Promise<T> {
-  return connected(resolveStagingDatabase(manifest, env), env, 'STAGING', work);
+  return connected(resolveHostedDatabase(manifest, env), env, manifest.environment, work);
 }
 
 /** The certificate is always checked. */
 async function connected<T>(
   target: DatabaseTarget,
   env: Vars,
-  prefix: string,
+  environment: Environment,
   work: (db: Database) => Promise<T>
 ): Promise<T> {
-  const caFile = requireVar(env, `${prefix}_DATABASE_CA_FILE`);
-  if (!fs.existsSync(caFile)) throw missing(`${prefix}_DATABASE_CA_FILE does not exist`);
+  const caSetting = settingName(environment, 'DATABASE_CA_FILE');
+  const caFile = requireVar(env, caSetting);
+  if (!fs.existsSync(caFile)) throw missing(`${caSetting} does not exist`);
   const { Client } = (await import('pg')).default;
   const client = new Client({
     ...target,
@@ -82,19 +90,18 @@ async function connected<T>(
 }
 
 /** Signs in like a person on the site, so the rooms apply the roles of this account. */
-async function signIn(
-  manifest: StagingManifest,
-  env: Vars
-): Promise<RoomAccess & { user: string }> {
+async function signIn(manifest: Manifest, env: Vars): Promise<RoomAccess & { user: string }> {
+  const setting = (name: string) => settingName(manifest.environment, name);
+  const keyName = setting('SUPABASE_PUBLISHABLE_KEY');
   const response = await fetch(`${manifest.supabase.url}/auth/v1/token?grant_type=password`, {
     method: 'POST',
     headers: {
-      apikey: checkPublishableKey(requireVar(env, 'STAGING_SUPABASE_PUBLISHABLE_KEY')),
+      apikey: checkPublishableKey(requireVar(env, keyName), keyName),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      email: requireVar(env, 'STAGING_BACKUP_EMAIL'),
-      password: requireVar(env, 'STAGING_BACKUP_PASSWORD'),
+      email: requireVar(env, setting('BACKUP_EMAIL')),
+      password: requireVar(env, setting('BACKUP_PASSWORD')),
     }),
     signal: AbortSignal.timeout(30_000),
   });
@@ -139,16 +146,18 @@ async function backUpDevelopment(args: string[], env: Vars): Promise<void> {
   const ref = option(args, 'project-ref');
   if (!ref || !/^[a-z]{20}$/.test(ref)) throw missing('Add --project-ref=<development project>');
   if (ref === loadManifest().supabase.projectRef) throw mismatch('This is the staging project');
+  if (ref === loadProductionManifest().supabase.projectRef)
+    throw mismatch('This is the production project');
   const target = parseDatabaseUrl(requireVar(env, 'DEVELOPMENT_DATABASE_URL'));
   if (!isSupabaseProject(target, ref, /^aws-\d+-[a-z0-9-]+\.pooler\.supabase\.com$/))
     throw mismatch('DEVELOPMENT_DATABASE_URL does not belong to the project in --project-ref');
-  const dirs = backupFolders(env, 'DEVELOPMENT');
+  const dirs = backupFolders(env, 'development');
   const backup: Backup = {
     createdAt: new Date().toISOString(),
     environment: 'development',
     project: ref,
     commit: currentCommit(),
-    database: await connected(target, env, 'DEVELOPMENT', readDatabase),
+    database: await connected(target, env, 'development', readDatabase),
     documents: {},
     unread: [],
   };
@@ -156,9 +165,9 @@ async function backUpDevelopment(args: string[], env: Vars): Promise<void> {
   console.log(`${name}: the database only, ${dirs.length} copies. Now run backup:verify`);
 }
 
-async function backUp(manifest: StagingManifest, env: Vars): Promise<void> {
-  const dirs = backupFolders(env);
-  const passphrase = requireVar(env, 'STAGING_BACKUP_PASSPHRASE');
+async function backUp(manifest: Manifest, env: Vars): Promise<void> {
+  const dirs = backupFolders(env, manifest.environment);
+  const passphrase = requireVar(env, settingName(manifest.environment, 'BACKUP_PASSPHRASE'));
   const access = await signIn(manifest, env);
   const createdAt = new Date().toISOString();
   const database = await withDatabase(manifest, env, readDatabase);
@@ -198,10 +207,11 @@ async function backUp(manifest: StagingManifest, env: Vars): Promise<void> {
     );
 }
 
-function openBackup(args: string[], env: Vars, prefix = 'STAGING'): Backup {
+function openBackup(args: string[], env: Vars, environment: Environment): Backup {
   const file = option(args, 'file');
   if (!file) throw missing('Choose the backup with --file=<path>');
-  return decryptBackup(fs.readFileSync(file), requireVar(env, `${prefix}_BACKUP_PASSPHRASE`));
+  const passphrase = requireVar(env, settingName(environment, 'BACKUP_PASSPHRASE'));
+  return decryptBackup(fs.readFileSync(file), passphrase);
 }
 
 /** Restores into a database on this computer, which is removed afterwards. */
@@ -222,17 +232,21 @@ export async function verifyBackup(backup: Backup): Promise<void> {
     throw new GuardError('failed', `It lacks the documents of ${backup.unread.length} workspaces`);
 }
 
-const restoreTarget = (manifest: StagingManifest, backup: Backup) =>
+/** Data of one environment never goes into another. */
+export function restoreTarget(manifest: Manifest, backup: Backup): void {
+  if (backup.environment !== manifest.environment)
+    throw mismatch(`This backup is from ${backup.environment}, not from ${manifest.environment}`);
   showTarget('Restore', {
     into: `${manifest.environment}, ${manifest.supabase.projectRef}`,
     from: `${backup.environment}, ${backup.project}`,
     created: backup.createdAt,
     commit: backup.commit,
   });
+}
 
-async function restoreRooms(manifest: StagingManifest, backup: Backup, env: Vars): Promise<void> {
+async function restoreRooms(manifest: Manifest, backup: Backup, env: Vars): Promise<void> {
   restoreTarget(manifest, backup);
-  await confirmTarget(manifest.cloudflare.workerName, { env });
+  await confirmChange(manifest, manifest.cloudflare.workerName, { env });
   const access = await signIn(manifest, env);
   let failed = 0;
   for (const [id, document] of Object.entries(backup.documents)) {
@@ -247,7 +261,7 @@ async function restoreRooms(manifest: StagingManifest, backup: Backup, env: Vars
   if (failed) throw new GuardError('failed', `${failed} documents were not restored`);
 }
 
-async function showUsage(manifest: StagingManifest, env: Vars): Promise<void> {
+async function showUsage(manifest: Manifest, env: Vars): Promise<void> {
   const readings = [
     ...(await readCloudflare(
       manifest.cloudflare.accountId,
@@ -262,7 +276,7 @@ async function showUsage(manifest: StagingManifest, env: Vars): Promise<void> {
   const health = await readHealth(manifest.cloudflare.workerUrl);
   lines.push(`${health === 'ok' ? 'ok' : '!!'}  Worker health: ${health}`);
   if (health !== 'ok') problems.push(`Worker health: ${health}`);
-  for (const dir of backupFolders(env)) {
+  for (const dir of backupFolders(env, manifest.environment)) {
     const [newest] = fs.existsSync(dir) ? listBackups(dir, manifest.environment) : [];
     const stamp = newest?.match(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/);
     const [, y, mo, d, h, mi, s] = stamp ?? [];
@@ -279,9 +293,9 @@ async function showUsage(manifest: StagingManifest, env: Vars): Promise<void> {
     throw new GuardError('failed', `Needs attention:\n  ${problems.join('\n  ')}`);
 }
 
-const authProject = (manifest: StagingManifest, env: Vars): AuthProject => ({
+const authProject = (manifest: Manifest, env: Vars): AuthProject => ({
   supabase: manifest.supabase.url,
-  secretKey: requireSecretKey(env),
+  secretKey: requireSecretKey(env, settingName(manifest.environment, 'SUPABASE_SECRET_KEY')),
   site: manifest.web.origin,
 });
 
@@ -296,7 +310,7 @@ async function askEmail(): Promise<string> {
   }
 }
 
-async function account(manifest: StagingManifest, env: Vars, create: boolean): Promise<void> {
+async function account(manifest: Manifest, env: Vars, create: boolean): Promise<void> {
   const project = authProject(manifest, env);
   showTarget(create ? 'New account' : 'New password link', {
     environment: manifest.environment,
@@ -304,7 +318,7 @@ async function account(manifest: StagingManifest, env: Vars, create: boolean): P
     site: project.site,
   });
   const email = await askEmail();
-  await confirmTarget(manifest.supabase.projectRef, { env });
+  await confirmChange(manifest, manifest.supabase.projectRef, { env });
   if (create) await createAccount(project, email);
   console.log(
     'Send this link only to its person. It works once, and opens the page for a new password.\n' +
@@ -315,28 +329,30 @@ async function account(manifest: StagingManifest, env: Vars, create: boolean): P
 
 export async function operate(args: string[], env: Vars = process.env): Promise<void> {
   const [command] = args;
-  // Production is refused here until it has a reviewed manifest.
   const readOnly = command === 'backup' || command === 'backup:verify';
-  const environment = selectEnvironment(args, readOnly ? ['staging', 'development'] : ['staging']);
+  const environment = selectEnvironment(
+    args,
+    readOnly ? ['staging', 'production', 'development'] : ['staging', 'production']
+  );
   if (environment === 'development')
     return command === 'backup'
       ? backUpDevelopment(args, env)
-      : verifyBackup(openBackup(args, env, 'DEVELOPMENT'));
-  const manifest = loadManifest();
+      : verifyBackup(openBackup(args, env, environment));
+  const manifest = environment === 'production' ? loadProductionManifest() : loadManifest();
   switch (command) {
     case 'backup':
       return backUp(manifest, env);
     case 'backup:verify':
-      return verifyBackup(openBackup(args, env));
+      return verifyBackup(openBackup(args, env, environment));
     case 'restore:database': {
-      const backup = openBackup(args, env);
+      const backup = openBackup(args, env, environment);
       restoreTarget(manifest, backup);
-      await confirmTarget(manifest.supabase.projectRef, { env });
+      await confirmChange(manifest, manifest.supabase.projectRef, { env });
       const rows = await withDatabase(manifest, env, (db) => restoreDatabase(db, backup.database));
       return console.log(`Restored ${rows} rows`);
     }
     case 'restore:documents':
-      return restoreRooms(manifest, openBackup(args, env), env);
+      return restoreRooms(manifest, openBackup(args, env, environment), env);
     case 'account:create':
       return account(manifest, env, true);
     case 'account:link':
