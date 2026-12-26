@@ -14,6 +14,7 @@ const { providerInstances, MockWebsocketProvider, mockAuthState } = vi.hoisted((
     disconnect: ReturnType<typeof vi.fn>;
     connect: ReturnType<typeof vi.fn>;
     params: { token: string };
+    shouldReconnect: (event: { code: number }) => boolean;
     awareness: { on: ReturnType<typeof vi.fn>; getStates: () => Map<number, unknown> };
     doc: Doc;
   }> = [];
@@ -27,6 +28,7 @@ const { providerInstances, MockWebsocketProvider, mockAuthState } = vi.hoisted((
       off: vi.fn(),
     };
     params: { token: string };
+    shouldReconnect: (event: { code: number }) => boolean;
     connect = vi.fn();
     destroy = () => this.disconnect();
     handlers: Record<string, Array<(arg: any) => void>> = {};
@@ -39,8 +41,12 @@ const { providerInstances, MockWebsocketProvider, mockAuthState } = vi.hoisted((
       serverUrl: string,
       roomName: string,
       public doc: Doc,
-      options: { params: { token: string } }
+      options: {
+        params: { token: string };
+        shouldReconnect: (event: { code: number }) => boolean;
+      }
     ) {
+      this.shouldReconnect = options.shouldReconnect;
       this.params = options.params;
       this.serverUrl = serverUrl;
       this.roomName = roomName;
@@ -59,7 +65,10 @@ const { providerInstances, MockWebsocketProvider, mockAuthState } = vi.hoisted((
     }
   }
 
-  const authState = { accessToken: 'test-jwt-token' as string | undefined };
+  const authState = {
+    accessToken: 'test-jwt-token' as string | undefined,
+    expiresAt: undefined as number | undefined,
+  };
 
   return {
     providerInstances: instances,
@@ -74,7 +83,9 @@ vi.mock('y-websocket', () => ({
 
 vi.mock('../auth/useAuth.js', () => ({
   useAuth: () => ({
-    session: mockAuthState.accessToken ? { access_token: mockAuthState.accessToken } : null,
+    session: mockAuthState.accessToken
+      ? { access_token: mockAuthState.accessToken, expires_at: mockAuthState.expiresAt }
+      : null,
   }),
 }));
 
@@ -82,6 +93,7 @@ describe('useCollaboration WebSocket URL routing', () => {
   beforeEach(() => {
     providerInstances.length = 0;
     mockAuthState.accessToken = 'test-jwt-token';
+    mockAuthState.expiresAt = undefined;
   });
 
   afterEach(() => {
@@ -180,6 +192,31 @@ describe('useCollaboration WebSocket URL routing', () => {
       room.handlers.sync[0](true);
     });
     expect(result.current.state).toBe('connected');
+  });
+
+  it('stops asking the room with an expired token until a new one arrives (BUG-056)', () => {
+    const now = Math.floor(Date.now() / 1000);
+    mockAuthState.expiresAt = now + 60;
+    const { result, rerender } = renderHook(() =>
+      useCollaboration('ws', null, null, { name: 'Ada', color: 'blue' })
+    );
+    const room = providerInstances[0];
+    expect(room.shouldReconnect({ code: 1006 })).toBe(true);
+    expect(room.shouldReconnect({ code: 4403 })).toBe(false);
+
+    // A hidden tab gets no new token, so every further attempt would be refused.
+    vi.spyOn(Date, 'now').mockReturnValue((now + 61) * 1000);
+    expect(room.shouldReconnect({ code: 1006 })).toBe(false);
+    act(() => room.handlers.closed[0]({ code: 1006, reason: '' }));
+    expect(result.current.state).toBe('failed');
+
+    room.connect.mockClear();
+    mockAuthState.accessToken = 'renewed-token';
+    mockAuthState.expiresAt = now + 3600;
+    rerender();
+    expect(room.params.token).toBe('renewed-token');
+    expect(room.connect).toHaveBeenCalledTimes(1);
+    expect(providerInstances).toHaveLength(1);
   });
 
   it('does not open a socket while membership is unverified', () => {

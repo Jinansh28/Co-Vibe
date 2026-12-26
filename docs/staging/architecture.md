@@ -153,7 +153,7 @@ One committed file, `config/staging.manifest.json`, says what staging is. It hol
 
 The deploy script cannot protect a Worker that is changed another way, so the Worker also checks itself (`apps/api/src/services/environmentCheck.ts`):
 
-- **Settings.** Outside development and tests, every route except health returns 503 when the environment name, database URL or database key is missing or wrong. Staging also needs `EXPECTED_SUPABASE_REF`, which must match the URL, and `ALLOWED_ORIGINS`. Production checks `EXPECTED_SUPABASE_REF` once it is set.
+- **Settings.** Outside development and tests, every route except health returns 503 when the environment name, database URL or database key is missing or wrong. Staging and production also need `EXPECTED_SUPABASE_REF`, which must match the URL, and `ALLOWED_ORIGINS`. For production this rule is from 2026-12-26 and not deployed.
 - **JWT secrets.** Routes that need a missing or development secret keep their existing 500 response. Health reports the problem too.
 - **Memory.** The in-memory services work only in development and tests. Elsewhere, missing settings or a missing table return 503.
 - **Origins.** Without `ALLOWED_ORIGINS`, no origin is allowed outside development and tests.

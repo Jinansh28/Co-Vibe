@@ -1439,3 +1439,47 @@ For `d6a74e7`. Run on Windows, one after the other, except the last row. **Nothi
 
 - **Hosted, `d6a74e7`:** 11 of 11 passed on staging, see the [report](staging/gate-6j-report.md).
 - **BUG-050, unit tests on Windows, simulated room:** 161 passed in 21 files (editor, collaboration and layout). Afterwards one more test was added to `AppLayout.room.test.tsx`, and all 5 tests of that file passed. Without the fix, three of the four new tests fail. The fourth shows that opening from the room already worked. No hosted test covers this bug.
+
+## Free-tier production tools — 2026-12-26
+
+Run on Windows. **Nothing hosted ran**, and no account was created or changed. Do not add the rows up.
+
+| Check                                                                   | Result                                                                                                                                                                                                                             | Realism                                                   |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `pnpm db:rehearse`, now with a backup and a restore                     | Passed. All 30 rows come back, also with account tables in the form of Supabase. A database with only the first seven migrations, like development, can be checked too, and a database in use or without the migrations is refused | **Real PostgreSQL 17**, a small copy of Supabase's `auth` |
+| `tests/acceptance/local/backup.test.ts`                                 | 3 passed. 1.4 MB saved by a viewer during edits, restored, complete after a restart                                                                                                                                                | Real local Worker and room, simulated database            |
+| `scripts/operate.test.ts`                                               | 16 passed                                                                                                                                                                                                                          | Unit, simulated Supabase and Cloudflare                   |
+| `operate.ps1` with `backup:verify`                                      | Passed, from encrypted secrets to the restored database                                                                                                                                                                            | Real PostgreSQL, made-up data                             |
+| `apps/api`, all tests, with the stricter health check                   | 314 passed, 6 failed. The six set up production without the two settings that are now needed                                                                                                                                       | Unit                                                      |
+| The same six with the settings added, and the tests of the health check | Passed. No expectation was changed                                                                                                                                                                                                 | Unit                                                      |
+
+**Hosted development, 2026-12-26:** the owner ran `backup` and `backup:verify` with the real database. All 26 rows came back in a throwaway database on this computer.
+
+**Not tested:** a backup of staging, a restore into a hosted project, an account link and `usage` with the real services, the field names of Cloudflare that its documentation does not list, and the Task Scheduler. The complete suites did not run on this computer, because it reached 96 °C.
+
+## Locked production commands — 2026-12-26
+
+Run on Windows, one file after the other. **Production was not contacted**, and nothing was deployed.
+
+| Check                                                                                                                                                  | Result                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
+| `scripts/production.test.ts`: the lock, no value shared with staging except the account and the region, refused builds, databases, Workers and options | 30 passed                            |
+| `scripts/staging.test.ts`, no expectation changed                                                                                                      | 94 passed                            |
+| `scripts/operate.test.ts`: own settings for production, no restore from another environment                                                            | 17 passed                            |
+| `pnpm production:check`                                                                                                                                | The Worker file matches the manifest |
+
+- **Trial without upload:** Wrangler bundled the Worker with the production file (390 KB compressed), and `production:web:build` made a site with a made-up public key and passed its scan. That site was deleted.
+- `operate.test.ts` expected before that backups and accounts always refuse production. They now accept it with its own settings, and changes stay locked. This is the approved plan, not a weaker test.
+
+### Registration with e-mail and password, 2026-12-26
+
+| Check, local                                                                                                               | Result                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Sign-in, sign-up, reset and used links (`apps/web/src/features/auth`, `App.test.tsx`), Supabase and Turnstile replaced     | 27 passed                                                                                   |
+| `scripts/production.test.ts` and `scripts/operate.test.ts`: no site without a real bot check, backup account in production | 31 and 18 passed                                                                            |
+| Built-in browser with the real Turnstile script and its public test keys, Supabase answers made up                         | Sign-up and reset send a token, a second attempt sends a new one, and the box fits the page |
+
+- Changed on purpose: the site asks for 12 characters instead of 6 for a new password. Signing in accepts a shorter, older one.
+- **Hosted, production Supabase, 2026-12-26:** two invitations through Brevo were delivered to outside addresses, one of them into spam. One link was opened and confirmed its account.
+- **Not tested:** the registration and reset e-mails, a real site key, and whether Supabase refuses a request without a token.
+- A first run matched every test of the repository by mistake and was stopped at 96 °C. Its result does not count.

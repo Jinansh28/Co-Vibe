@@ -10,4 +10,5 @@ playwright-report
 .workspaces
 pnpm-lock.yaml
 dist-staging
+dist-production
 staging-results

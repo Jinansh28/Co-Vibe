@@ -15,7 +15,8 @@ const auth = vi.hoisted(() => ({
 }));
 vi.mock('../../lib/supabaseClient.js', () => ({ supabase: { auth } }));
 const email = 'dev@example.com';
-const credentials = { email, password: 'secret123' };
+const credentials = { email, password: 'secret-123456' };
+const signUpOptions = { emailRedirectTo: window.location.origin + '/' };
 const user = { id: 'test-user', email };
 const session = { user, access_token: 'test-token' };
 const signedIn = { data: { user, session }, error: null };
@@ -46,6 +47,79 @@ function signUp() {
   fireEvent.click(screen.getByRole('tab', { name: 'Sign Up' }));
 }
 
+describe('bot check', () => {
+  const widget = { render: vi.fn(), reset: vi.fn(), remove: vi.fn() };
+  let options: Record<string, any>;
+  beforeEach(() => {
+    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', '0x4AAAAAAAfixture0123');
+    widget.render.mockImplementation((_element, given) => {
+      options = given;
+      return 'widget-1';
+    });
+    window.turnstile = widget;
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    delete window.turnstile;
+  });
+
+  it('sends nothing without a token, and a new token with each attempt', async () => {
+    auth.signUp.mockResolvedValue({ data: {}, error: new Error('Refused') });
+    await open();
+    signUp();
+    fill();
+    click('Create Account');
+    expect(screen.getByRole('alert').textContent).toContain('still running');
+    expect(auth.signUp).not.toHaveBeenCalled();
+
+    act(() => options.callback('token-1'));
+    click('Create Account');
+    await screen.findByText('Refused');
+    expect(auth.signUp).toHaveBeenCalledWith({
+      ...credentials,
+      options: { ...signUpOptions, captchaToken: 'token-1' },
+    });
+    expect(widget.reset).toHaveBeenCalledWith('widget-1');
+    click('Create Account');
+    expect(auth.signUp).toHaveBeenCalledTimes(1);
+
+    act(() => options.callback('token-2'));
+    act(() => options['expired-callback']());
+    click('Create Account');
+    expect(auth.signUp).toHaveBeenCalledTimes(1);
+  });
+  it('protects signing in and the reset email too', async () => {
+    auth.signInWithPassword.mockResolvedValue({ data: {}, error: new Error('Refused') });
+    auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
+    await open();
+    fill();
+    act(() => options.callback('token-1'));
+    click('Sign In');
+    await screen.findByText('Refused');
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({
+      ...credentials,
+      options: { captchaToken: 'token-1' },
+    });
+    click('Forgot password?');
+    act(() => options.callback('token-2'));
+    click('Send reset link');
+    await screen.findByRole('heading', { name: 'Check your email' });
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith(
+      email,
+      expect.objectContaining({ captchaToken: 'token-2' })
+    );
+    expect(widget.remove).toHaveBeenCalled();
+  });
+  it('says so when the check cannot load', async () => {
+    await open();
+    fill();
+    act(() => options['error-callback']());
+    click('Sign In');
+    expect(screen.getByRole('alert').textContent).toContain('could not load');
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+});
+
 describe('Co-Vibe authentication', () => {
   it('switches modes with the keyboard, keeps typed values and masks the password again', async () => {
     await open();
@@ -75,7 +149,13 @@ describe('Co-Vibe authentication', () => {
     ['Sign In', '', 'password', 'Enter your email address.', 'email'],
     ['Sign In', 'broken', 'password', 'Enter a valid email address.', 'email'],
     ['Create Account', email, '', 'Enter your password.', 'password'],
-    ['Create Account', email, 'short', 'Use at least 6 characters for your password.', 'password'],
+    [
+      'Create Account',
+      email,
+      'elevenchars',
+      'Use at least 12 characters for your password.',
+      'password',
+    ],
   ])(
     'validates %s with %s and directs focus to the invalid field',
     async (action, address, password, message, field) => {
@@ -100,7 +180,9 @@ describe('Co-Vibe authentication', () => {
       fill();
       click(action);
       await screen.findByTestId('projects-page');
-      expect(api).toHaveBeenCalledWith(credentials);
+      expect(api).toHaveBeenCalledWith(
+        action === 'Sign In' ? credentials : { ...credentials, options: signUpOptions }
+      );
       expect(auth.signOut).not.toHaveBeenCalled();
     }
   );
@@ -137,6 +219,29 @@ describe('Co-Vibe authentication', () => {
       expect(screen.queryByTestId('projects-page')).toBeNull();
     }
   );
+  it('still accepts an older, shorter password for signing in', async () => {
+    auth.signInWithPassword.mockResolvedValueOnce(signedIn);
+    await open();
+    fill(email, 'old-1');
+    click('Sign In');
+    await screen.findByTestId('projects-page');
+  });
+  it.each([
+    ['over_email_send_rate_limit', /Too many emails were requested/],
+    ['captcha_failed', /security check did not pass/],
+    ['email_not_confirmed', /Confirm your email first/],
+    ['signup_disabled', /Registration is closed/],
+  ])('explains the service error %s', async (code, message) => {
+    auth.signUp.mockResolvedValueOnce({
+      data: { user: null, session: null },
+      error: Object.assign(new Error('raw text'), { code }),
+    });
+    await open();
+    signUp();
+    fill();
+    click('Create Account');
+    expect((await screen.findByRole('alert')).textContent).toMatch(message);
+  });
   it('blocks duplicate submissions and mode switches during a pending request', async () => {
     let finish!: (result: typeof signedIn) => void;
     auth.signInWithPassword.mockReturnValue(

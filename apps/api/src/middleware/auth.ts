@@ -27,7 +27,7 @@ export type Env = {
     ALLOWED_ORIGINS?: string;
     FRONTEND_URL?: string;
     ENVIRONMENT?: string;
-    /** The Supabase project this Worker must use. Required in staging. */
+    /** The Supabase project this Worker must use. Required outside development and tests. */
     EXPECTED_SUPABASE_REF?: string;
     /** Set by the deployment script. */
     DEPLOY_COMMIT?: string;

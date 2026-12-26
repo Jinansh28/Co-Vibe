@@ -1,0 +1,34 @@
+# Production only. This file is complete on its own and inherits nothing from wrangler.toml.
+# Deploy with `pnpm production:worker:deploy`, which compares every value here with
+# config/production.manifest.json.
+name = "co-vibe-api-production"
+main = "src/index.ts"
+account_id = "8980d5a993c7530669f4cff52d43e249"
+compatibility_date = "2024-11-06"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = true
+
+[secrets]
+required = ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_JWT_SECRET", "RUNTIME_JWT_SECRET"]
+
+[vars]
+ENVIRONMENT = "production"
+SUPABASE_URL = "https://ykftgrvvpmsrvudfzvsy.supabase.co"
+EXPECTED_SUPABASE_REF = "ykftgrvvpmsrvudfzvsy"
+ALLOWED_ORIGINS = "https://co-vibe-web.pages.dev"
+FRONTEND_URL = "https://co-vibe-web.pages.dev"
+# New rooms are created in Asia, like the database in ap-south-1. Existing rooms stay where they are.
+ROOM_LOCATION_HINT = "apac"
+
+[[durable_objects.bindings]]
+name = "WORKSPACE_ROOM"
+class_name = "WorkspaceRoom"
+
+# SQLite storage from the first deployment. The storage type of a class can never be changed.
+[[migrations]]
+tag = "production-v1"
+new_sqlite_classes = ["WorkspaceRoom"]
