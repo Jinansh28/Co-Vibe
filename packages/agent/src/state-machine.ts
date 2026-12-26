@@ -8,18 +8,20 @@ export type AgentState =
   | 'accepted'
   | 'rejected'
   | 'failed'
+  | 'cancelled'
   | 'completed';
 
 export const VALID_TRANSITIONS: Record<AgentState, AgentState[]> = {
-  created: ['planning', 'executing', 'failed'],
-  planning: ['executing', 'failed'],
-  executing: ['validating', 'failed'],
-  validating: ['needs_fix', 'awaiting_review', 'failed'],
-  needs_fix: ['executing', 'planning', 'failed'],
+  created: ['planning', 'executing', 'failed', 'cancelled'],
+  planning: ['executing', 'failed', 'cancelled'],
+  executing: ['validating', 'failed', 'cancelled'],
+  validating: ['needs_fix', 'awaiting_review', 'failed', 'cancelled'],
+  needs_fix: ['executing', 'planning', 'failed', 'cancelled'],
   awaiting_review: ['accepted', 'rejected'],
   accepted: ['completed'],
   rejected: ['completed', 'planning', 'failed'],
   failed: [],
+  cancelled: [],
   completed: [],
 };
 

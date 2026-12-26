@@ -16,7 +16,8 @@ const mockState = {
 const mockOpenFile = vi.fn();
 const mockCloseFile = vi.fn();
 
-vi.mock('./useFiles.js', () => ({
+vi.mock('./useFiles.js', async (original) => ({
+  ...(await original<typeof import('./useFiles.js')>()),
   useFiles: () => mockState,
 }));
 
@@ -115,5 +116,38 @@ describe('FileTree Workspace Header & Interactions', () => {
       expect(mockState.deleteFileOrFolder).toHaveBeenCalledWith('README.md');
       expect(mockCloseFile).toHaveBeenCalledWith('README.md');
     });
+  });
+
+  // BUG-050: an editor's list came only from their own computer.
+  it("shows an editor the files of other people that are not on the editor's computer", () => {
+    mockState.fileTree = [
+      { id: 'mine.ts', name: 'mine.ts', type: 'file' },
+      {
+        id: 'src',
+        name: 'src',
+        type: 'folder',
+        children: [{ id: 'src/index.ts', name: 'index.ts', type: 'file' }],
+      },
+    ];
+    render(<FileTree sharedFiles={['mine.ts', 'src/index.ts', 'theirs.ts', '../outside.ts']} />);
+    const shared = within(screen.getByRole('group', { name: 'Shared, not on this computer' }));
+    expect(shared.getAllByRole('button').map((button) => button.title)).toEqual(['theirs.ts']);
+    expect(screen.getAllByText('mine.ts')).toHaveLength(1);
+    fireEvent.click(shared.getByText('theirs.ts'));
+    expect(mockOpenFile).toHaveBeenCalledWith('theirs.ts');
+  });
+
+  it('shows shared files also without a runtime, and nothing extra without shared files', () => {
+    mockState.error = 'Failed to fetch';
+    const view = render(<FileTree sharedFiles={['src/theirs.ts']} />);
+    expect(screen.getByRole('alert').textContent).toContain('Could not load files.');
+    const shared = within(screen.getByRole('group', { name: 'Shared, not on this computer' }));
+    expect(shared.getByText('theirs.ts')).toBeDefined();
+    view.rerender(<FileTree sharedFiles={[]} />);
+    expect(screen.queryByRole('group', { name: 'Shared, not on this computer' })).toBeNull();
+    // A viewer has only the shared list, so it needs no second one.
+    view.rerender(<FileTree readOnly sharedFiles={['theirs.ts']} />);
+    expect(screen.getAllByText('theirs.ts')).toHaveLength(1);
+    expect(screen.queryByRole('group', { name: 'Shared, not on this computer' })).toBeNull();
   });
 });

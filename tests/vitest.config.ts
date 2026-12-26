@@ -8,7 +8,7 @@ export default defineConfig({
     name: 'integration',
     globals: true,
     environment: 'node',
-    include: ['security/**/*.test.ts', 'collaboration/**/*.test.ts'],
+    include: ['security/**/*.test.ts', 'collaboration/**/*.test.ts', 'acceptance/local/*.test.ts'],
     alias: {
       'cloudflare:workers': resolve(__dirname, '../apps/api/tests/mocks/cloudflare-workers.ts'),
       yjs: resolve(apiModules, 'yjs/dist/yjs.mjs'),

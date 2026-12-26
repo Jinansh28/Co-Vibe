@@ -91,6 +91,16 @@ describe('Workspace WebSocket Route Auth & RBAC (/api/v1/workspaces/:id/room)', 
     expect(doGetSpy).not.toHaveBeenCalled();
   });
 
+  it('asks for a new room near the database when the environment names a place', async () => {
+    const get = vi.fn().mockReturnValue({ fetch: async () => new Response('ok') });
+    await app.request(
+      `/api/v1/workspaces/${workspaceId}/room?token=${memberToken}`,
+      { headers: { Upgrade: 'websocket' } },
+      { WORKSPACE_ROOM: { idFromName: (id: string) => id, get }, ROOM_LOCATION_HINT: 'apac' } as any
+    );
+    expect(get).toHaveBeenCalledWith(workspaceId, { locationHint: 'apac' });
+  });
+
   it('forwards to WORKSPACE_ROOM DO stub when authenticated member connects', async () => {
     const stubFetch = vi.fn(
       async (_request: Request) => new Response('ws-upgraded', { status: 200 })
@@ -109,6 +119,7 @@ describe('Workspace WebSocket Route Auth & RBAC (/api/v1/workspaces/:id/room)', 
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('ws-upgraded');
     expect(mockDo.idFromName).toHaveBeenCalledWith(workspaceId);
+    expect(mockDo.get).toHaveBeenLastCalledWith('do-id-123');
     expect(stubFetch).toHaveBeenCalledTimes(1);
     const ownerRequest = stubFetch.mock.calls[0][0];
     expect(ownerRequest.headers.get(ROOM_USER_HEADER)).toBe(memberSub);

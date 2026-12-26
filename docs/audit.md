@@ -216,7 +216,7 @@ Evaluates Docker container isolation boundaries, process controls, and remaining
 ```markdown
 ### Sandbox Container Hardening Controls
 
-- [x] **Non-Root Execution:** Containers run with explicit unprivileged user (`workspace`, UID `10001`).
+- [x] **Non-Root Execution:** Containers run with explicit unprivileged user (`workspace`, UID `10001`). Since BUG-043, a person's terminal on Linux runs as the account of that person instead, and never as root (ADR-019).
 - [x] **Linux Capability Drop:** Container creation specifies `--cap-drop=ALL`.
 - [x] **Privilege Escalation Block:** Security options specify `--security-opt=no-new-privileges`.
 - [x] **Resource Limits:** Container bounded to `--memory=1g --cpus=2.0 --pids-limit=256`.
@@ -955,18 +955,18 @@ The previously open global dashboard cache finding is fixed locally. Authenticat
 
 This entry supersedes earlier tables where they differ. Full Task 13 evidence is in the [release-readiness report](release-readiness-task13.md).
 
-| Area                              | Current finding                                                                                                                                  | Tracking |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
-| Shared-browser project cache      | Fixed. Passed with two hosted identities                                                                                                         | BUG-024  |
-| Runtime grant after downgrade     | Fixed. Passed against hosted Auth and PostgreSQL                                                                                                 | BUG-025  |
-| Open room after downgrade         | **Open, release blocker.** Implemented by TASK-064. The hosted regression passes. Staging latency and deployed Worker acceptance are outstanding | BUG-026  |
-| Outage reported as denial         | Fixed locally by TASK-063. A database error could end a valid pairing or look like an empty list                                                 | BUG-027  |
-| Workspace ID spelling             | Fixed locally by TASK-063. One UUID in two letter cases opened two documents                                                                     | BUG-028  |
-| Large room documents              | **Open.** Collaborators are now warned. The storage limit itself remains                                                                         | BUG-029  |
-| Worker to runtime RPC             | **Open, release blocker.** The socket belongs to the request that opened it. Later requests fail and the bridge then drops the connection        | TASK-061 |
-| Review outcomes and agent control | **Open, release blocker.** Scope now covers replay, base revisions, approval and cancellation                                                    | TASK-062 |
-| Production dependencies           | **Open, release blocker.** Zero critical and one high (Zod)                                                                                      | Task 13  |
-| Dedicated staging                 | **Missing, release blocker**                                                                                                                     | TASK-059 |
+| Area                              | Current finding                                                                                                                    | Tracking |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Shared-browser project cache      | Fixed. Passed with two hosted identities                                                                                           | BUG-024  |
+| Runtime grant after downgrade     | Fixed. Passed against hosted Auth and PostgreSQL                                                                                   | BUG-025  |
+| Open room after downgrade         | **Verified on staging**, 2026-12-26. Implemented by TASK-064. A database outage was tested locally only                            | BUG-026  |
+| Outage reported as denial         | Fixed locally by TASK-063. A database error could end a valid pairing or look like an empty list                                   | BUG-027  |
+| Workspace ID spelling             | Fixed locally by TASK-063. One UUID in two letter cases opened two documents                                                       | BUG-028  |
+| Large room documents              | **Fixed locally, staging pending.** Saved in parts up to 7.68 MB                                                                   | BUG-029  |
+| Worker to runtime RPC             | **Release blocker until verified on staging.** Fixed locally: one Durable Object owns each runtime connection                      | TASK-061 |
+| Review outcomes and agent control | **Open, release blocker.** Decisions, recovery, cancellation and approval before sensitive tools are fixed locally. Staging is due | TASK-062 |
+| Production dependencies           | **Resolved on the integration branch.** Zero critical and zero high                                                                | Task 13  |
+| Dedicated staging                 | **Missing, release blocker**                                                                                                       | TASK-059 |
 
 The local audit used the real Worker code in `wrangler dev` with a stub database and synthetic users. It is not hosted evidence. The release decision remains **NO-GO**.
 
@@ -984,3 +984,105 @@ The local audit used the real Worker code in `wrangler dev` with a stub database
 | Dedicated staging              | **Missing, release blocker.** The repository is ready for its setup                                         | TASK-065, TASK-059 |
 
 The release decision remains **NO-GO**. BUG-026 stays open until staging shows an authorization p95 below 300 ms and a deployed Worker passes its acceptance tests.
+
+### Follow-up — TASK-067 hosted acceptance preparation (2026-12-23)
+
+| Area                       | Finding                                                                                      | Tracking                                        |
+| -------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Failed database writes     | **Fixed locally in TASK-068, staging check due.** They were reported as success              | BUG-030                                         |
+| Agent task status          | **Fixed locally on 2026-12-24, staging check due.** The browser was not allowed to send it   | BUG-037                                         |
+| Room connections           | **Fixed locally, staging pending.** The room now answers                                     | BUG-038                                         |
+| Requests in one invocation | **Unverified risk.** Constant editing may reach Cloudflare's limit and disconnect everyone   | [Load-test design](staging/load-test-design.md) |
+| Test accounts on staging   | Exact IDs are recorded before use. Deletion checks ownership and needs a typed confirmation  | TASK-067                                        |
+| Two members' runtimes      | Grants, codes, AI tools and approvals stayed separate in local tests with two real processes | TASK-067                                        |
+
+Nothing was tested on staging. The release decision remains **NO-GO**.
+
+### Follow-up — TASK-061 runtime connection audit (2026-12-23)
+
+Read before any code changed. The failure was reproduced in the real local Workers engine with a real runtime process: Git status returned HTTP 503 with "Cannot perform I/O on behalf of a different request". The chosen design is [ADR-016](architecture.md#adr-016--one-durable-object-owns-each-runtime-connection).
+
+| Stage                 | Before the fix                                                                                                            | Verdict                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Start and identity    | Each runtime process creates a random ID and a key pair                                                                   | Sound                                                            |
+| Pairing and grant     | A single-use code, a signed proof and a 24-hour grant for one user, runtime and workspace                                 | Sound                                                            |
+| Connection            | `runtimeWs.ts` checked the grant and membership, then accepted the socket inside that request                             | **Defect.** The socket belongs to that request                   |
+| Ownership of sockets  | A map in the memory of one Worker instance, in `runtimeBridge.ts`                                                         | **Root cause.** Other requests and instances cannot use it       |
+| Selection             | By workspace and signed-in user, since BUG-032                                                                            | Sound. No route to another user's runtime was found              |
+| Sending               | The first failed send removed the entry. The runtime still saw a healthy connection                                       | **Defect.** Both sides disagreed until the runtime was restarted |
+| Answers               | Matched by request ID and socket                                                                                          | Sound                                                            |
+| Loss during a request | Reported as offline, also when a commit may already have run. A rejection was then saved although its outcome was unknown | **Defect**                                                       |
+| Silent loss           | Neither side noticed a connection that died without a close message                                                       | **Defect**                                                       |
+| Reconnection          | The last connection always won, so an older runtime could end a newer pairing for good                                    | **Defect**                                                       |
+| Shutdown              | Closing the socket removed the entry                                                                                      | Sound within one instance                                        |
+
+Several runtimes could coexist on paper only, because none of them could be reached from a later request.
+
+**Result:** every defect above is fixed locally. See the [verification](testing.md#task-061-verification--2026-12-23). Staging has not been tested.
+
+### Follow-up — TASK-062 run and changeset audit (2026-12-23)
+
+Read before any code changed. The chosen design is [ADR-017](architecture.md#adr-017--durable-runs-cancellation-and-review-decisions).
+
+**Where each state lived before the fix**
+
+| State                       | Database                             | Runtime memory           | Browser                       |
+| --------------------------- | ------------------------------------ | ------------------------ | ----------------------------- |
+| Task, run and first message | Yes, with IDs from the website       | Run ID only              | Copy in local storage         |
+| Progress, tools and result  | Only what the open page passed on    | No                       | Copy in local storage         |
+| Cancellation                | No                                   | No                       | No                            |
+| Proposal                    | Yes, but not in a form Git can apply | Yes, the only usable one | Shown before it was saved     |
+| Decision                    | Only through the unused Worker route | Yes, for applied changes | Yes, and it was shown as fact |
+
+**Root causes**
+
+| Stage                      | Before the fix                                                                         | Verdict                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Create a task              | Saved first with caller-chosen IDs. A repeated request saves it once                   | Sound since TASK-068                                         |
+| Run                        | One HTTP request between the page and the local runtime                                | **Defect.** Closing the page loses every later event         |
+| End of a run               | With a pending proposal, the run was never ended in the database                       | **Defect.** It stayed `running` for good                     |
+| Lost connection            | The website saved the task as `failed` while the agent could still be working          | **Defect.** A guess was saved as a fact                      |
+| Cancel                     | No button, route, message or signal existed. A `CANCELLED` event was saved as `failed` | **Missing**                                                  |
+| Tool timeout               | The answer was given while the tool kept running                                       | **Defect**                                                   |
+| Runtime restart            | Started runs, applied changes and proposals were forgotten                             | **Defect.** A change could be applied twice                  |
+| Save a proposal            | `base_revision` was always `HEAD`, and the patch was JSON that Git cannot apply        | **Defect.** Nothing could be applied after a runtime restart |
+| Show proposals             | Only the newest proposal of a task was returned                                        | **Defect.** Earlier ones disappeared after a reload          |
+| Accept and reject          | The website sent them straight to the runtime                                          | **Defect.** The database stayed `pending`                    |
+| Accept through the Worker  | No approval was saved before the files changed                                         | **Defect.** A lost answer left no trace                      |
+| Accept and reject together | Nothing ordered them, and a rejected change could still be accepted                    | **Defect**                                                   |
+| Late events                | Only the newest unfinished run could set the status                                    | Sound, except when two results arrived at the same moment    |
+| Other users and workspaces | Every route checks membership, and a request reaches only the caller's runtime         | Sound                                                        |
+
+### Follow-up — BUG-039 Git on the host (2026-12-23)
+
+**Trust boundary:** everything in the project folder is untrusted, including `.git`. Only the runtime process, the user's own Git settings and the Git program are trusted.
+
+| Host Git call                                  | Folder       | Before the fix                                       |
+| ---------------------------------------------- | ------------ | ---------------------------------------------------- |
+| Status, diff, branch, commit (`GitManager`)    | Project      | **Ran programs of the project**                      |
+| Clone (`GitManager`)                           | New project  | Followed only the user's own filters. Now restricted |
+| Create a copy (`GitWorktreeManager`)           | Project      | **Ran programs of the project**                      |
+| Remove a copy (`GitWorktreeManager`)           | Project      | Nothing ran in the tests. Now restricted             |
+| Patch and new files of a run (`pairingServer`) | Agent's copy | **Ran programs of the sandbox**                      |
+| Read the committed file (`pairingServer`)      | Agent's copy | Nothing ran, but Git followed the copy's own `.git`  |
+| Check and apply a change (`ChangeSetManager`)  | Project      | **Ran merge programs of the project**                |
+| Read the commit (`pairingServer`)              | Project      | Nothing ran, but it could be another repository      |
+
+No other source file of the runtime or the packages starts Git. `scripts/` runs Git only in this repository.
+
+### Follow-up — TASK-062 commands of the agent (2026-12-24)
+
+**Trust boundary:** the model, its arguments, the project files and the website are untrusted. The Worker decides, the database repeats the rules, and the runtime is trusted only for the computer it runs on.
+
+| Path                                    | Before                                                          | Verdict                                                         |
+| --------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------- |
+| `run_command`, `run_tests`              | Started at once in the run's sandbox                            | **Missing approval**                                            |
+| Automatic tests after a change          | Started at once, with scripts that the agent could have changed | **Missing approval**                                            |
+| Files of an approved command            | The sandbox could write to the run's copy while it was used     | **Defect.** Approved code could have been exchanged             |
+| Owner of the run and of the computer    | Never compared                                                  | **Missing.** Now the grant, the run and the computer must agree |
+| An unknown exit code                    | Counted as 0                                                    | **Defect.** A lost sandbox looked like a success                |
+| Tests that could not run                | Reported as failed, which started repairs                       | **Defect.** Now `Not tested`                                    |
+| `write_file`, `read_file`, `list_dir`   | Limited to the run's copy, with path and secret checks          | Sound                                                           |
+| Terminal and tests that a person starts | Started by the person, with their own grant                     | Sound, and not changed                                          |
+
+A search of `apps/runtime/src` and `packages` found no other path from the agent to a process.

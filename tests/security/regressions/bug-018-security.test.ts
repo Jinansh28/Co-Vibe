@@ -25,7 +25,8 @@ describe('BUG-018 S0 Regression: Runtime Auth, Strict CORS, Sandbox Exec & Polic
 
   it('enforces runtime auth (401/403), strict CORS (no wildcard *), and Docker/ProcessManager routing', async () => {
     const tokenManager = new TokenManager();
-    const dockerManager = new DockerManager();
+    // The Docker here is not real. `hostAccount.test.ts` covers the account that Linux needs.
+    const dockerManager = new DockerManager(undefined, { platform: 'win32', root: false });
     const dockerInst = dockerManager.getDockerInstance() as unknown as {
       createContainer: (opts: any) => Promise<{ id: string }>;
       getContainer: (id: string) => any;

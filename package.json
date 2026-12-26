@@ -33,7 +33,10 @@
     "staging:db:plan": "node --experimental-strip-types scripts/staging.ts db:plan --target=staging",
     "staging:db:migrate": "node --experimental-strip-types scripts/staging.ts db:migrate --target=staging",
     "staging:runtime": "node --experimental-strip-types scripts/staging.ts runtime --target=staging",
-    "staging:test": "node --experimental-strip-types scripts/staging.ts test --target=staging"
+    "staging:test": "node --experimental-strip-types scripts/staging.ts test --target=staging",
+    "staging:load": "node --experimental-strip-types scripts/staging.ts load --target=staging",
+    "staging:test:leftovers": "node --experimental-strip-types scripts/staging.ts test:leftovers --target=staging",
+    "staging:test:cleanup": "node --experimental-strip-types scripts/staging.ts test:cleanup --target=staging"
   },
   "dependencies": {
     "pg": "^8.13.1"

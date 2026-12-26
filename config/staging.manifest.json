@@ -2,15 +2,15 @@
   "schemaVersion": 1,
   "environment": "staging",
   "supabase": {
-    "projectRef": null,
-    "url": null,
+    "projectRef": "nygyfveaqipwnwsnsxsa",
+    "url": "https://nygyfveaqipwnwsnsxsa.supabase.co",
     "region": "ap-south-1",
-    "poolerHost": null
+    "poolerHost": "aws-1-ap-south-1.pooler.supabase.com"
   },
   "cloudflare": {
-    "accountId": null,
+    "accountId": "8980d5a993c7530669f4cff52d43e249",
     "workerName": "co-vibe-api-staging",
-    "workerUrl": null,
+    "workerUrl": "https://co-vibe-api-staging.cicada3301.workers.dev",
     "pagesProject": "co-vibe-web-staging",
     "pagesBranch": "main",
     "durableObjects": [
@@ -19,8 +19,8 @@
     "migrationTags": ["staging-v1"]
   },
   "web": {
-    "origin": null,
-    "allowedOrigins": []
+    "origin": "https://co-vibe-web-staging.pages.dev",
+    "allowedOrigins": ["https://co-vibe-web-staging.pages.dev"]
   },
   "runtime": { "endpoint": "http://127.0.0.1:7891" },
   "testIdentities": { "prefix": "covibe-staging-", "domain": "example.invalid" }

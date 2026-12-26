@@ -5,6 +5,10 @@ import { fetchRuntime } from '../../lib/runtimeConfig.js';
 
 const EMPTY_TREE: FileItem[] = [];
 
+const NOT_CONNECTED = 'Connect your local runtime to see the files on your computer.';
+const NOT_REACHED =
+  'The runtime on your computer did not answer. Start it, and let your browser connect this site to your computer or local network.';
+
 export const DEFAULT_STARTER_FILES: FileItem[] = [];
 
 interface FileTreeState {
@@ -74,13 +78,16 @@ export function useFiles(workspaceId?: string | null) {
         workspaceId || undefined
       );
       clearTimeout(timeoutId);
+      if (res.status === 401) throw new Error(NOT_CONNECTED);
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to fetch files');
       useFileTreeStore
         .getState()
         .setTree(workspaceKey, Array.isArray(data.files) ? data.files : []);
     } catch (err: any) {
-      useFileTreeStore.getState().setError(workspaceKey, err.message);
+      // A browser reports a stopped runtime and a denied local connection in the same way.
+      const unreachable = err instanceof TypeError || err?.name === 'AbortError';
+      useFileTreeStore.getState().setError(workspaceKey, unreachable ? NOT_REACHED : err.message);
     } finally {
       useFileTreeStore.getState().setLoading(workspaceKey, false);
     }

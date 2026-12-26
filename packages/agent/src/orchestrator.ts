@@ -1,10 +1,11 @@
-import { AIProvider, AIMessage } from './model/interface.js';
+import { finalAnswer, MAX_STEPS } from './answer.js';
+import { AIProvider, AIMessage, GenerateResponse } from './model/interface.js';
 import { ToolRegistry } from './tools/registry.js';
 import { AgentStateMachine } from './state-machine.js';
 import { ContextRetriever } from '@co-vibe/context';
 import { AgentTaskProgressPayload } from '@co-vibe/protocol';
 import { isSensitiveWorkspacePath, redactSecrets } from '@co-vibe/security';
-import { TestResult } from './validation.js';
+import { TestResult, withoutTests } from './validation.js';
 import { runRepairLoop } from './repair.js';
 
 export interface OrchestratorOptions {
@@ -17,6 +18,8 @@ export interface OrchestratorOptions {
   runId: string;
   workspaceFiles: Map<string, string>;
   validateTask?: () => Promise<TestResult>;
+  /** Cancels the task. Nothing new starts after it has ended. */
+  signal?: AbortSignal;
 }
 
 export class AgentOrchestrator {
@@ -29,6 +32,7 @@ export class AgentOrchestrator {
   private runId: string;
   private workspaceFiles: Map<string, string>;
   private validateTask?: () => Promise<TestResult>;
+  private signal?: AbortSignal;
 
   constructor(options: OrchestratorOptions) {
     this.provider = options.provider;
@@ -44,6 +48,7 @@ export class AgentOrchestrator {
         .map(([file, content]) => [file, redactSecrets(content)])
     );
     this.validateTask = options.validateTask;
+    this.signal = options.signal;
   }
 
   private sendProgress(
@@ -108,16 +113,19 @@ export class AgentOrchestrator {
       this.sendProgress('EXECUTING', 'Model Query', 'Querying LLM with context and tools', 30);
 
       let loopCount = 0;
-      const MAX_LOOPS = 5;
+      let response: GenerateResponse | undefined;
 
-      while (loopCount < MAX_LOOPS) {
+      while (loopCount < MAX_STEPS) {
         loopCount++;
+        this.signal?.throwIfAborted();
 
-        const response = await this.provider.generate({
+        response = await this.provider.generate({
           model: 'default',
           messages,
           tools,
+          signal: this.signal,
         });
+        this.signal?.throwIfAborted();
 
         messages.push(response.message);
 
@@ -143,7 +151,11 @@ export class AgentOrchestrator {
               continue;
             }
 
-            const toolResult = await this.toolRegistry.executeTool(call.function.name, args);
+            const toolResult = await this.toolRegistry.executeTool(
+              call.function.name,
+              args,
+              this.signal
+            );
 
             this.sendProgress(
               'EXECUTING',
@@ -164,12 +176,19 @@ export class AgentOrchestrator {
         }
       }
 
+      const answer = finalAnswer(messages, response);
       await this.stateMachine.transition('validating');
 
       if (this.validateTask) {
         this.sendProgress('EXECUTING', 'Run Tests', 'Running automated tests', 80);
         const testResult = await this.validateTask();
+        this.signal?.throwIfAborted();
 
+        if (testResult.notRun) {
+          this.sendProgress('EXECUTING', 'Tests not run', `Not tested: ${testResult.notRun}`, 95);
+          await this.stateMachine.transition('awaiting_review');
+          return withoutTests(answer.text, testResult.notRun);
+        }
         if (!testResult.passed) {
           return await runRepairLoop(
             {
@@ -179,6 +198,7 @@ export class AgentOrchestrator {
               toolRegistry: this.toolRegistry,
               workspaceFiles: this.workspaceFiles,
               validateTask: this.validateTask,
+              signal: this.signal,
               onProgress: (state, step, msg, pct) => this.sendProgress(state, step, msg, pct),
             },
             testResult,
@@ -187,13 +207,22 @@ export class AgentOrchestrator {
         }
       }
 
-      this.sendProgress('SUCCESS', 'Task Completed', 'Task executed successfully', 100);
+      this.sendProgress(
+        'SUCCESS',
+        'Task Completed',
+        answer.incomplete ?? 'Task executed successfully',
+        100
+      );
 
       await this.stateMachine.transition('awaiting_review');
 
-      const lastMessage = messages[messages.length - 1];
-      return redactSecrets(lastMessage.content) || 'Task completed with tool execution.';
+      return redactSecrets(answer.text) || 'Task completed with tool execution.';
     } catch (error) {
+      // The caller reports a cancellation, once it knows that everything has stopped.
+      if (this.signal?.aborted) {
+        await this.stateMachine.transition('cancelled');
+        throw error;
+      }
       await this.stateMachine.transition('failed');
       this.sendProgress(
         'FAILED',

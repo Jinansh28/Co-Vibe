@@ -553,6 +553,20 @@
   background: var(--bg-input);
   color: var(--text-secondary);
 }
+.ag-stop {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  min-height: 29px;
+  padding: 4px 9px;
+  margin-left: auto;
+  margin-right: 6px;
+}
+.ag-stop:disabled {
+  color: var(--text-secondary);
+}
 .ag-compose-hint {
   display: block;
   color: var(--text-secondary);
@@ -646,4 +660,24 @@
   .ag-panel pre {
     max-height: 85px;
   }
+}
+
+.ag-operations,
+.ag-operation-command {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ag-operation {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+}
+.ag-operation code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.ag-operation-actions {
+  display: flex;
+  gap: 8px;
 }

@@ -182,6 +182,36 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
     client.disconnect();
   });
 
+  it('reconnects after three unanswered heartbeats, and any message counts as an answer', async () => {
+    const client = new WorkerClient({
+      grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
+      workerUrl: 'ws://localhost:8787/ws/runtime',
+      token: 'token-abc',
+      heartbeatIntervalMs: 1000,
+      webSocketCtor: MockWebSocket as any,
+    });
+    client.connect();
+    await vi.advanceTimersByTimeAsync(20);
+    const [silent] = MockWebSocket.instances;
+    await vi.advanceTimersByTimeAsync(3000);
+    silent.simulateMessage({ type: 'pong' });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(client.getState()).toBe('connected');
+    expect(silent.sentMessages).toHaveLength(6);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(client.getState()).toBe('reconnecting');
+    expect(silent.readyState).toBe(3);
+    await vi.advanceTimersByTimeAsync(1020);
+    expect(client.getState()).toBe('connected');
+    expect(MockWebSocket.instances).toHaveLength(2);
+
+    // The new connection starts with a full allowance.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(client.getState()).toBe('connected');
+    client.disconnect();
+  });
+
   it('sends and receives custom JSON messages', async () => {
     const receivedMessages: any[] = [];
     const client = new WorkerClient({

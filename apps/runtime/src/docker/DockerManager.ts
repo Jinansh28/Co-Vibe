@@ -1,5 +1,9 @@
 import Docker from 'dockerode';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { currentAccount, projectUser } from './hostAccount.js';
 
 export interface CreateContainerOptions {
   workspaceId: string;
@@ -23,6 +27,9 @@ export interface ExecResult {
 
 export const DEFAULT_SANDBOX_IMAGE = 'node:22-bookworm-slim';
 
+/** Includes the working copy, which is in memory. */
+export const SNAPSHOT_MEMORY_MB = 1024;
+
 export function resolveSandboxImage(explicitImage?: string): string {
   return (
     explicitImage?.trim() ||
@@ -31,11 +38,74 @@ export function resolveSandboxImage(explicitImage?: string): string {
   );
 }
 
+/** An account that owns nothing on this computer. The agent's commands always run as this user. */
+const SANDBOX_USER = '10001';
+
+/** What every sandbox has in common. It has no network, no rights and limited resources. */
+const RESTRICTED = {
+  Cmd: ['sleep', 'infinity'],
+  User: SANDBOX_USER,
+  WorkingDir: '/workspace',
+  NetworkDisabled: true,
+  HostConfig: {
+    NetworkMode: 'none',
+    Init: true,
+    NanoCpus: 2 * 1e9, // 2 CPUs
+    Memory: SNAPSHOT_MEMORY_MB * 1024 * 1024,
+    MemorySwap: SNAPSHOT_MEMORY_MB * 1024 * 1024, // No extra swap
+    PidsLimit: 256,
+    CapDrop: ['ALL'],
+    SecurityOpt: ['no-new-privileges:true'],
+    Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=256m' },
+  },
+} satisfies Docker.ContainerCreateOptions;
+
+/** The person was told these facts, so they are read back from Docker before anything runs. */
+function assertSnapshotSandbox(info: Docker.ContainerInspectInfo, image: string): void {
+  const { HostConfig: host, Mounts: mounts = [] } = info;
+  const holds =
+    info.Image === image &&
+    info.Config.User === SANDBOX_USER &&
+    host.NetworkMode === 'none' &&
+    host.ReadonlyRootfs === true &&
+    !host.Privileged &&
+    !host.Devices?.length &&
+    !host.CapAdd?.length &&
+    host.CapDrop?.includes('ALL') &&
+    host.SecurityOpt?.some((option: string) => option.startsWith('no-new-privileges')) &&
+    host.Memory === RESTRICTED.HostConfig.Memory &&
+    host.PidsLimit === RESTRICTED.HostConfig.PidsLimit &&
+    mounts
+      .filter(({ Type }) => (Type as string) !== 'tmpfs')
+      .every(({ Destination, RW }) => Destination === '/snapshot' && RW === false);
+  if (!holds) throw new Error('Docker did not apply the limits of the sandbox');
+}
+
+/**
+ * The `.git` of a project, which the host also uses. A link is refused, because Docker would mount
+ * the folder that it leads to.
+ */
+async function gitMetadataOf(hostPath: string): Promise<string | null> {
+  const metadata = path.join(hostPath, '.git');
+  const stat = await fs.lstat(metadata).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    throw error;
+  });
+  if (stat && !stat.isDirectory() && !stat.isFile())
+    throw new Error('The .git of the project must be a folder or a file, not a link');
+  return stat && metadata;
+}
+
 export class DockerManager {
   private docker: Docker;
   private workspaceContainers: Map<string, string> = new Map();
+  /** Containers that started before their project had a `.git`, so they can write to it. */
+  private withoutGitProtection = new Set<string>();
 
-  constructor(dockerOptions?: Docker.DockerOptions) {
+  constructor(
+    dockerOptions?: Docker.DockerOptions,
+    private readonly account = currentAccount()
+  ) {
     this.docker = new Docker(dockerOptions);
   }
 
@@ -43,7 +113,11 @@ export class DockerManager {
     return this.docker;
   }
 
-  public async createContainer(options: CreateContainerOptions): Promise<string> {
+  public createContainer(options: CreateContainerOptions): Promise<string> {
+    return this.createFor(SANDBOX_USER, options);
+  }
+
+  private async createFor(user: string, options: CreateContainerOptions): Promise<string> {
     const { workspaceId, hostPath, image, containerName, env } = options;
     const resolvedImage = resolveSandboxImage(image);
 
@@ -55,6 +129,9 @@ export class DockerManager {
     if (hostPath) {
       binds.push(`${hostPath}:/workspace:rw`);
     }
+    const gitMetadata = hostPath ? await gitMetadataOf(hostPath) : null;
+    // Code in the sandbox must not choose the settings and hooks of Git on the host.
+    if (gitMetadata) binds.push(`${gitMetadata}:/workspace/.git:ro`);
 
     const envArray: string[] = [
       `WORKSPACE_ID=${workspaceId}`,
@@ -63,34 +140,93 @@ export class DockerManager {
     ];
 
     const containerOptions: Docker.ContainerCreateOptions = {
+      ...RESTRICTED,
+      User: user,
       Image: resolvedImage,
       name: containerName || `covibe-sandbox-${workspaceId}-${Date.now()}`,
-      Cmd: ['sleep', 'infinity'],
-      User: '10001',
-      WorkingDir: '/workspace',
-      NetworkDisabled: true,
       Env: envArray,
-      HostConfig: {
-        NetworkMode: 'none',
-        Binds: binds,
-        Init: true,
-        NanoCpus: 2 * 1e9, // 2 CPUs
-        Memory: 1024 * 1024 * 1024, // 1GB
-        MemorySwap: 1024 * 1024 * 1024, // 1GB (no extra swap)
-        PidsLimit: 256,
-        CapDrop: ['ALL'],
-        SecurityOpt: ['no-new-privileges:true'],
-        Tmpfs: {
-          '/tmp': 'rw,noexec,nosuid,size=256m',
-        },
-      },
+      HostConfig: { ...RESTRICTED.HostConfig, Binds: binds },
     };
 
     const container = await this.docker.createContainer(containerOptions);
+    if (hostPath && !gitMetadata) this.withoutGitProtection.add(container.id);
     return container.id;
   }
 
+  /** The exact image that a new sandbox would use now. Throws if Docker or the image is missing. */
+  public async sandboxImageId(): Promise<string> {
+    return (await this.docker.getImage(resolveSandboxImage()).inspect()).Id;
+  }
+
+  /**
+   * A new, running sandbox for one approved command. The snapshot is read-only, and the command
+   * works on a copy in memory, so the sandbox can write nothing on this computer.
+   */
+  public async createSnapshotSandbox(options: {
+    key: string;
+    snapshot: string;
+    image: string;
+  }): Promise<string> {
+    const container = await this.docker.createContainer({
+      ...RESTRICTED,
+      Image: options.image,
+      name: `covibe-sandbox-${options.key}-${randomUUID()}`,
+      Env: ['NODE_ENV=development', 'HOME=/tmp'],
+      HostConfig: {
+        ...RESTRICTED.HostConfig,
+        ReadonlyRootfs: true,
+        Binds: [`${options.snapshot}:/snapshot:ro`],
+        Tmpfs: {
+          '/tmp': 'rw,noexec,nosuid,nodev,size=256m',
+          '/workspace': 'rw,exec,nosuid,nodev,size=512m,mode=1777',
+        },
+      },
+    });
+    try {
+      await container.start();
+      assertSnapshotSandbox(await container.inspect(), options.image);
+      const copy = await this.execCommand(container.id, ['cp', '-RP', '/snapshot/.', '/workspace']);
+      if (copy.exitCode !== 0) throw new Error(`The project was not copied: ${copy.stderr}`);
+      return container.id;
+    } catch (error) {
+      await this.removeContainer(container.id);
+      throw error;
+    }
+  }
+
+  /**
+   * Removes the sandbox of a project that got a `.git` after the sandbox started. Call this before
+   * Git runs on the host, because that sandbox could change the settings in the meantime.
+   */
+  public async protectGitMetadata(workspaceId: string, hostPath: string): Promise<void> {
+    const id = this.workspaceContainers.get(workspaceId);
+    if (!id || !this.withoutGitProtection.has(id) || !(await gitMetadataOf(hostPath))) return;
+    await this.removeContainer(id);
+  }
+
+  /**
+   * Stops unless the sandbox runs as this user and sees the real owner of the project. Docker can
+   * translate users in ways that its description does not tell.
+   */
+  private async assertProjectUser(id: string, user: string, hostPath: string): Promise<void> {
+    const { uid, gid } = await fs.stat(hostPath);
+    const seen = await this.execCommand(
+      id,
+      ['sh', '-c', 'echo "$(id -u):$(id -g) $(stat -c %u:%g /workspace)"'],
+      { timeoutMs: 15_000 }
+    );
+    if (seen.exitCode !== 0 || seen.stdout.trim() !== `${user} ${uid}:${gid}`)
+      throw new Error(
+        'This Docker engine shows the files of your project with another owner, so terminals and tests cannot use them safely. Use a Docker engine that runs directly on this computer, without rootless mode or user namespaces.'
+      );
+  }
+
+  /**
+   * The sandbox for terminals and tests that a person starts. It is the only one that can change
+   * the project, so the agent must never get it. See `createSnapshotSandbox`.
+   */
   public async ensureWorkspaceContainer(workspaceId: string, hostPath?: string): Promise<string> {
+    if (hostPath) await this.protectGitMetadata(workspaceId, hostPath);
     const existingId = this.workspaceContainers.get(workspaceId);
     if (existingId) {
       try {
@@ -104,8 +240,15 @@ export class DockerManager {
       }
     }
 
-    const containerId = await this.createContainer({ workspaceId, hostPath });
-    await this.startContainer(containerId);
+    const user = hostPath ? await projectUser(this.account, () => this.docker.info()) : null;
+    const containerId = await this.createFor(user ?? SANDBOX_USER, { workspaceId, hostPath });
+    try {
+      await this.startContainer(containerId);
+      if (user) await this.assertProjectUser(containerId, user, hostPath!);
+    } catch (error) {
+      await this.removeContainer(containerId);
+      throw error;
+    }
     this.workspaceContainers.set(workspaceId, containerId);
     return containerId;
   }
@@ -135,9 +278,18 @@ export class DockerManager {
         throw err;
       }
     }
+    this.withoutGitProtection.delete(containerId);
     for (const [workspaceId, id] of this.workspaceContainers) {
       if (id === containerId) this.workspaceContainers.delete(workspaceId);
     }
+  }
+
+  /** Removes every sandbox made for this key, including those of an earlier runtime process. */
+  public async removeWorkspaceContainers(workspaceId: string): Promise<void> {
+    const prefix = `covibe-sandbox-${workspaceId}-`;
+    const found = await this.docker.listContainers({ all: true, filters: { name: [prefix] } });
+    for (const { Id, Names } of found)
+      if (Names.some((name) => name.startsWith(`/${prefix}`))) await this.removeContainer(Id);
   }
 
   public async inspectContainer(containerId: string): Promise<Docker.ContainerInspectInfo> {

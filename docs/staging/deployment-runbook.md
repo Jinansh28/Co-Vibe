@@ -1,6 +1,8 @@
 # Staging deployment runbook
 
-**Status:** The commands below exist unless marked otherwise, 2026-12-23. **None has been run against a real account**, because no staging resource exists. Until the manifest is filled in, every one stops with exit code 2.
+**Latest:** on 2026-12-25 staging got `d6a74e7`, and all hosted tests passed, see the [report](gate-6j-report.md). The status below is older.
+
+**Status:** The commands below exist unless marked otherwise, 2026-12-23. The owner ran the check, plan, migration, Worker and site commands against staging on that date. The hosted tests ran on 2026-12-24 and did not pass, neither in the [first](gate-6-report.md) nor in the [second](gate-6e-report.md) run. The CI workflow has not run there. The runtime command ran on 2026-12-24, see [gate 5](gate-5-report.md). On 2026-12-24 migrations 011 and 012 were applied, and the [Worker](gate-3-report.md) and the [site](gate-4-report.md) were updated to `31c2316`, and then to `84cfa9f`, which has the same product, see [step 6b](gate-6b-report.md), and then to `000f2e7` with the fix for BUG-046, see [step 6d](gate-6d-report.md). On 2026-12-25 both were updated to `87a49a1`, see [step 6g](gate-6g-report.md).
 
 ## Rules for every command
 
@@ -15,19 +17,20 @@
 
 ## Commands
 
-| Command                                       | Changes something remote? | Needs                                   | Confirmation                 |
-| --------------------------------------------- | ------------------------- | --------------------------------------- | ---------------------------- |
-| `pnpm staging:check`                          | No                        | Manifest                                | No                           |
-| `pnpm staging:web:build`                      | No                        | Publishable key                         | No                           |
-| `pnpm staging:worker:plan`                    | No                        | Cloudflare token, for the account check | No                           |
-| `pnpm staging:worker:deploy`                  | **Yes**                   | Cloudflare token                        | Type `co-vibe-api-staging`   |
-| `pnpm staging:web:deploy`                     | **Yes**                   | Cloudflare token, staging build         | Type `co-vibe-web-staging`   |
-| `pnpm staging:db:plan`                        | No                        | Staging database URL and certificate    | No                           |
-| `pnpm staging:db:migrate`                     | **Yes**                   | Staging database URL and certificate    | Type the project reference   |
-| `pnpm staging:runtime`                        | Pairs when approved       | Staging runtime file, Docker            | Pairing code in the terminal |
-| `pnpm staging:test`                           | **Yes**, test data        | Test keys                               | Type `staging`               |
-| `pnpm staging:load` (**not built**)           | **Yes**, test data        | Test keys                               | Type `staging`               |
-| `pnpm staging:test:leftovers` (**not built**) | Only if IDs are confirmed | Test secret key                         | Confirm the listed IDs       |
+| Command                                                                    | Changes something remote?  | Needs                                            | Confirmation                          |
+| -------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------ | ------------------------------------- |
+| `pnpm staging:check`                                                       | No                         | Manifest                                         | No                                    |
+| `pnpm staging:web:build`                                                   | No                         | Publishable key                                  | No                                    |
+| `pnpm staging:worker:plan`                                                 | No                         | Cloudflare token, for the account check          | No                                    |
+| `pnpm staging:worker:deploy`                                               | **Yes**                    | Cloudflare token                                 | Type `co-vibe-api-staging`            |
+| `pnpm staging:web:deploy`                                                  | **Yes**                    | Cloudflare token, staging build                  | Type `co-vibe-web-staging`            |
+| `pnpm staging:db:plan`                                                     | No                         | Staging database URL and certificate             | No                                    |
+| `pnpm staging:db:migrate`                                                  | **Yes**                    | Staging database URL and certificate             | Type the project reference            |
+| `pnpm staging:runtime`                                                     | Pairs when approved        | Staging runtime file, Docker                     | Pairing code in the terminal          |
+| `pnpm staging:test`                                                        | **Yes**, test data         | Test keys                                        | Type `staging`                        |
+| `pnpm staging:load` (**not built**, see the [design](load-test-design.md)) | **Yes**, test data         | Test keys                                        | Type `staging`                        |
+| `pnpm staging:test:leftovers`                                              | No                         | Nothing, or the test secret key to check staging | No                                    |
+| `pnpm staging:test:cleanup --id=<id>`                                      | **Yes**, deletes test data | Test secret key                                  | Type the number and project reference |
 
 ### Staging web build
 
@@ -90,14 +93,16 @@ This changes only repository scripts. It does not touch production resources.
 
 Do these only after Phase C is reviewed. I cannot create accounts, accept terms or enter secrets for you.
 
-- [ ] **Cloudflare:** create a separate account for staging. Turn on two-factor authentication. Note the account ID.
-- [ ] **Cloudflare:** choose a `workers.dev` name and create the Pages project `co-vibe-web-staging` with direct upload. Note both addresses. Cloudflare may add characters to the Pages address.
-- [ ] **Cloudflare:** create a token with only Workers Scripts and Pages edit permissions. I could not confirm that a token can be limited to one Worker, which is another reason for a separate account. Set an expiry date.
-- [ ] **Supabase:** create the project with [these settings](migration-runbook.md#project-setup).
-- [ ] **Secrets:** generate `RUNTIME_JWT_SECRET` and, if the project uses ES256, a separate `SUPABASE_JWT_SECRET`.
+- [x] **Cloudflare:** create a separate account for staging. Done on 2026-12-23. Its ID is in the manifest. The owner reports that two-factor authentication is on. This could not be checked from here.
+- [x] **Cloudflare:** create the empty Pages project `co-vibe-web-staging`. Done on 2026-12-23, with production branch `main`, no Git connection and no deployments. When an AI agent runs `wrangler pages project create`, Wrangler 4.133 redirects it to a Workers deployment. `--force` creates a plain Pages project instead.
+- [x] **Cloudflare:** note the `workers.dev` name. It is `cicada3301`, confirmed from the owner's dashboard on 2026-12-23. The account held no Workers then.
+- [x] **Cloudflare:** create an account API token for the staging account with Workers Scripts Edit, Cloudflare Pages Edit and Account Settings Read. The last one is read-only and is included because the guard looks up which account the token belongs to. On 2026-12-23 the owner ran `staging:worker:plan` with the token and reported that it passed, so the guard accepts it. The later Worker and site deployments used the two Edit permissions. Set an expiry date and replace the token before it passes. Cloudflare can limit a token to named Workers, but the first deployment creates the Worker, so consider a narrower token after that.
+- [x] **Supabase:** create the project with [these settings](migration-runbook.md#project-setup). Created on 2026-12-23. Its name, reference, region and pooler host were verified, and it signs with ES256. The site address, both redirect addresses, sign-ups off and SSL enforcement were saved and checked on 2026-12-23: the public settings report sign-ups disabled, and the database refuses an unencrypted connection.
+- [x] **Supabase:** the secret keys `staging_worker` and `staging_tests` exist and work. On 2026-12-23 the owner ran the disposable user check from the migration runbook and reported that it passed. The user list was empty afterwards. The `default` publishable key already exists. Save dashboard settings from one tab at a time, because a second open page can write back old values.
+- [x] **Secrets:** generate `RUNTIME_JWT_SECRET` and, if the project uses ES256, a separate `SUPABASE_JWT_SECRET`. Set with the first deployment on 2026-12-23. The deployment refuses equal values, and the Worker reports its configuration as `ok`. The temporary secrets file is gone.
 - [ ] **AI provider:** create a staging-only key with a spending limit.
-- [ ] **GitHub:** create the `staging` environment with the rules below.
-- [ ] **Manifest:** send me the non-secret values, or fill them in and commit after review.
+- [x] **GitHub:** create the `staging` environment with the rules below. Created and verified on 2026-12-23, ID `31803401168`. Reviewer `Jinansh28`, `main` only, administrator bypass off. It has no secrets or variables yet.
+- [x] **Manifest:** all values are filled in and verified, and `apps/api/wrangler.staging.toml` matches them. `staging:check` passes.
 
 ## Normal procedure
 
@@ -105,8 +110,8 @@ Do these only after Phase C is reviewed. I cannot create accounts, accept terms 
 2. Run `staging:check`, `staging:worker:plan` and `staging:db:plan`.
 3. Run `staging:db:migrate` if anything is pending. Database first, because new code may need new columns. Migrations must therefore keep the running version working.
 4. Run `staging:worker:deploy`, then `staging:web:build` and `staging:web:deploy`.
-5. Check the browser's local-network prompt with one manual pairing.
-6. Run `staging:test`. The load test for p95 has to be built first.
+5. Check the browser's local-network prompt with one manual pairing. Done in [gate 5](gate-5-report.md) with Chromium: the permission is needed, and then it works.
+6. Run `staging:test`. The deployment must include TASK-068 for the failed-writes test and the TASK-061 fix for the two runtime tests. The load test for p95 is [designed](load-test-design.md) but not built.
 7. Record the results, commit, Worker version and approver in the release report.
 
 ## Rollback
@@ -133,7 +138,7 @@ Do these only after Phase C is reviewed. I cannot create accounts, accept terms 
 
 ### What was checked
 
-- `Jinansh28/Co-Vibe` is **public** and owned by a personal account. It has no environments.
+- `Jinansh28/Co-Vibe` is **public** and owned by a personal account. It had no environments before `staging` was created on 2026-12-23.
 - The account's paid plan is not visible publicly. It does not matter while the repository is public: GitHub offers [required reviewers, wait timers and branch rules on public repositories](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) with every plan.
 - If the repository becomes private, required reviewers are lost on Free, Pro and Team. On Free, environment secrets are lost too. Staging deployment must then move back to the owner's computer.
 - Repository variables and secrets could not be listed without a sign-in.
@@ -151,7 +156,7 @@ Do these only after Phase C is reviewed. I cannot create accounts, accept terms 
 
 ### Workflow
 
-[`.github/workflows/staging.yml`](../../.github/workflows/staging.yml). GitHub shows the manual start button only when the file is on `main`. It has not run yet.
+[`.github/workflows/staging.yml`](../../.github/workflows/staging.yml). The file is on `main`, so GitHub shows its manual start button. **Do not start it until the secrets are set and the operation is approved.** It has not run yet.
 
 | Operation       | Does                                                        | `confirm` input       |
 | --------------- | ----------------------------------------------------------- | --------------------- |
@@ -189,4 +194,5 @@ The repository is public, so assume anyone can read logs and download reports.
 - The `staging-e2e` job is gone. It would have run on every push to `main` once `E2E_BASE_URL` was set, without checking the target or asking for approval.
 - It receives no secrets or variables, and its token can only read the repository. A test keeps it that way.
 - It now also typechecks the scripts and rehearses the migrations on a throwaway database.
-- The coverage failure is fixed locally. GitHub confirms it only after a push.
+- It downloads the public sandbox image of the runtime. The Docker sandbox tests then fail if they cannot run, instead of being skipped.
+- The coverage failure is fixed. CI passed on `main` on 2026-12-23.

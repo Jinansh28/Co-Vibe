@@ -1,6 +1,6 @@
 # Environment matrix
 
-**Status:** The repository enforces these rules, 2026-12-23. No staging or production value has been created. See [architecture.md](architecture.md) for the design and [the deployment runbook](deployment-runbook.md) for the commands.
+**Status:** The repository enforces these rules, 2026-12-23. Staging values exist for the database, Worker and site. The AI key and the GitHub environment values do not. No production value has been created. See [architecture.md](architecture.md) for the design and [the deployment runbook](deployment-runbook.md) for the commands.
 
 This file lists names only. Never add a secret value to it.
 
@@ -35,6 +35,7 @@ Two points differ from the task description:
 | `SUPABASE_URL`                                                            | C    | `apps/api/.dev.vars` | Staging Wrangler file, checked against the manifest           | Refuse. Today it falls back to memory               |
 | `EXPECTED_SUPABASE_REF` (new)                                             | C    | Optional             | Staging Wrangler file, checked against the manifest           | Refuse                                              |
 | `DEPLOY_COMMIT` (new)                                                     | C    | Not set              | Set by the deploy script                                      | Refuse to deploy                                    |
+| `ROOM_LOCATION_HINT` (new)                                                | C    | Not set              | Staging Wrangler file, always `apac`, near the database       | Refuse to deploy                                    |
 | `ALLOWED_ORIGINS`, `FRONTEND_URL`                                         | C    | `localhost:5173`     | Staging Wrangler file, checked against the manifest           | Refuse. Today it falls back to `localhost`          |
 | `SUPABASE_SERVICE_ROLE_KEY`                                               | S    | `apps/api/.dev.vars` | Worker secret holding a new `sb_secret_` key                  | Refuse. Today it falls back to memory               |
 | `SUPABASE_JWT_SECRET`                                                     | S    | `apps/api/.dev.vars` | Worker secret, see below                                      | Already refused outside development                 |
@@ -61,16 +62,16 @@ Vite loads `apps/web/.env.local` in every mode, including `staging`. The staging
 
 ### Local runtime
 
-| Name                                                             | Type | Development         | Staging source                                 | If missing in staging                             |
-| ---------------------------------------------------------------- | ---- | ------------------- | ---------------------------------------------- | ------------------------------------------------- |
-| `RUNTIME_SERVER_URL`                                             | C    | `apps/runtime/.env` | Manifest Worker URL                            | Refuse. Today it falls back to `localhost:8787`   |
-| `WORKER_WS_URL`                                                  | C    | Fallback name       | Must be empty                                  | Refuse if set                                     |
-| `RUNTIME_PORT`                                                   | C    | 7890                | Manifest, 7891                                 | Refuse                                            |
-| `RUNTIME_ALLOWED_ORIGINS`                                        | C    | `localhost:5173`    | Manifest web origin                            | Refuse                                            |
-| `BASE_WORKSPACE_ROOT`                                            | C    | Current folder      | New folder used only for staging               | Refuse. Today it falls back to the current folder |
-| `SANDBOX_DOCKER_IMAGE`                                           | C    | `co-vibe-sandbox`   | Same image, built from the tested commit       | Refuse                                            |
-| `GEMINI_API_KEY`                                                 | S    | `apps/runtime/.env` | Tester's staging-only key, in the staging file | Allowed only with a local Ollama model            |
-| `GEMINI_MODEL`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `AI_PROVIDER` | C    | `apps/runtime/.env` | Staging runtime file                           | Refuse if no provider is chosen                   |
+| Name                                                             | Type | Development         | Staging source                                                                                            | If missing in staging                             |
+| ---------------------------------------------------------------- | ---- | ------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `RUNTIME_SERVER_URL`                                             | C    | `apps/runtime/.env` | Manifest Worker URL                                                                                       | Refuse. Today it falls back to `localhost:8787`   |
+| `WORKER_WS_URL`                                                  | C    | Fallback name       | Must be empty                                                                                             | Refuse if set                                     |
+| `RUNTIME_PORT`                                                   | C    | 7890                | Manifest, 7891                                                                                            | Refuse                                            |
+| `RUNTIME_ALLOWED_ORIGINS`                                        | C    | `localhost:5173`    | Manifest web origin                                                                                       | Refuse                                            |
+| `BASE_WORKSPACE_ROOT`                                            | C    | Current folder      | New folder used only for staging                                                                          | Refuse. Today it falls back to the current folder |
+| `SANDBOX_DOCKER_IMAGE`                                           | C    | `co-vibe-sandbox`   | `node:22-bookworm-slim`, the image that CI tests. `staging:test` sets it itself, with the approved digest | Refuse                                            |
+| `GEMINI_API_KEY`                                                 | S    | `apps/runtime/.env` | Tester's staging-only key, in the staging file                                                            | Allowed only with a local Ollama model            |
+| `GEMINI_MODEL`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `AI_PROVIDER` | C    | `apps/runtime/.env` | Staging runtime file                                                                                      | Refuse if no provider is chosen                   |
 
 The runtime reads `.env` files again whenever agent information is requested, and fills any name that is still empty. `RUNTIME_ID` and `RUNTIME_AUTH_SECRET` appear in the local files, but the source no longer reads them.
 

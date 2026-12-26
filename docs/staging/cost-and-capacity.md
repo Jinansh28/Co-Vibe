@@ -86,7 +86,7 @@ Each save writes the whole document. That still counts as one row, but takes lon
 
 - A room with constant activity uses 450 GB-s an hour. The Free limit allows about 29 room-hours a day.
 - Idle rooms can hibernate and then cost no duration. An open room wakes every 30 seconds to check access. Each wake is one request and one row written, about 2,900 of each per day for one room that stays open.
-- Each connected runtime sends a heartbeat every 15 seconds, and the Worker checks the database each time. That is 5,760 checks a day for each runtime. It is small for staging, but should be reviewed for production.
+- Each connected runtime sends a heartbeat every 15 seconds, and the Worker checks the database each time. That is 5,760 checks a day for each runtime. By calculation, not measurement, one runtime connected all day also uses about 290 charged Durable Object requests and about 150 GB-s of duration. It is small for staging, but should be reviewed for production.
 - Functional tests are far below every limit.
 
 ## Runtime and people

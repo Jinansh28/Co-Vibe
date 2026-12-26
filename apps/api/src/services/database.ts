@@ -35,3 +35,12 @@ export function useMemoryForMissingTable(err: unknown, env?: Bindings): boolean 
 export function requireMemoryAllowed(env?: Bindings): void {
   if (!isDevOrTestEnvironment(env)) throw new ServiceUnavailableError('database configuration');
 }
+
+export const WRITE_TIMEOUT_MS = 5_000;
+
+/** Ends a write that gets no answer, so the request can report that its result is unknown. */
+export const databaseFetch: typeof fetch = (input, init) => {
+  const reads = ['GET', 'HEAD'].includes(init?.method ?? 'GET');
+  if (reads || init?.signal) return fetch(input, init);
+  return fetch(input, { ...init, signal: AbortSignal.timeout(WRITE_TIMEOUT_MS) });
+};

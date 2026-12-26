@@ -13,169 +13,10 @@ import { WorkerClient } from '../../apps/runtime/src/server/workerClient.js';
 import { registerRuntimeRpcHandlers } from '../../apps/runtime/src/server/runtimeRpcHandlers.js';
 import { DockerManager } from '../../apps/runtime/src/docker/DockerManager.js';
 import { ProcessManager } from '../../apps/runtime/src/process/ProcessManager.js';
-import { hostedTarget } from './hostedTarget.js';
-
-interface Identity {
-  id: string;
-  email: string;
-  password: string;
-  token: string;
-}
-interface Project {
-  id: string;
-  name: string;
-  joinCode: string;
-}
-
-async function hostedFixture() {
-  const target = hostedTarget();
-  const { supabase, api, publishableKey } = target;
-  const suffix = randomUUID().slice(0, 12);
-  const createdUsers: string[] = [];
-  const createdProjects: string[] = [];
-  const adminHeaders = {
-    // A new secret key is not a JWT, so it must not be sent as a bearer token.
-    apikey: target.secretKey,
-    'Content-Type': 'application/json',
-  };
-  const admin = (path: string, init: RequestInit = {}) =>
-    fetch(supabase + path, {
-      ...init,
-      headers: { ...adminHeaders, ...init.headers },
-      signal: AbortSignal.timeout(30000),
-    });
-  async function identity(label: string): Promise<Identity> {
-    const email = target.email(suffix, label);
-    const password = 'Aa1!' + randomBytes(24).toString('base64url');
-    const response = await admin('/auth/v1/admin/users', {
-      method: 'POST',
-      body: JSON.stringify({
-        email,
-        password,
-        email_confirm: true,
-        user_metadata: { full_name: 'Release ' + label },
-      }),
-    });
-    if (!response.ok)
-      throw new Error('Hosted test identity creation returned HTTP ' + response.status);
-    const data = (await response.json()) as { id?: string; user?: { id?: string } };
-    const id = data.id || data.user?.id;
-    if (!id) throw new Error('Hosted identity creation did not return an ID');
-    createdUsers.push(id);
-    const signed = await fetch(supabase + '/auth/v1/token?grant_type=password', {
-      method: 'POST',
-      headers: { apikey: publishableKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-      signal: AbortSignal.timeout(30000),
-    });
-    if (!signed.ok)
-      throw new Error('Hosted password authentication returned HTTP ' + signed.status);
-    const session = (await signed.json()) as { access_token?: string; user?: { id?: string } };
-    if (!session.access_token || session.user?.id !== id)
-      throw new Error('Hosted sign-in did not confirm the dedicated identity');
-    return { id, email, password, token: session.access_token };
-  }
-  function request(actor: Identity, path: string, init: RequestInit = {}) {
-    return fetch(api + path, {
-      ...init,
-      headers: {
-        Authorization: 'Bearer ' + actor.token,
-        'Content-Type': 'application/json',
-        ...init.headers,
-      },
-      signal: AbortSignal.timeout(30000),
-    });
-  }
-  async function project(actor: Identity, label: string): Promise<Project> {
-    const name = `Release ${suffix} ${label}`;
-    const response = await request(actor, '/api/v1/projects', {
-      method: 'POST',
-      body: JSON.stringify({ name }),
-    });
-    if (response.status !== 201)
-      throw new Error('Fixture project creation returned HTTP ' + response.status);
-    const result = (await response.json()) as { project: Project };
-    if (!result.project?.id || !result.project.joinCode)
-      throw new Error('Fixture project was not confirmed');
-    createdProjects.push(result.project.id);
-    const hosted = await admin(
-      '/rest/v1/projects?select=id&id=eq.' + encodeURIComponent(result.project.id)
-    );
-    if (
-      !hosted.ok ||
-      !((await hosted.json()) as { id: string }[]).some((row) => row.id === result.project.id)
-    )
-      throw new Error('Project was not persisted in the actual hosted database');
-    return result.project;
-  }
-  async function workspace(actor: Identity, projectId: string) {
-    const response = await request(actor, `/api/v1/projects/${projectId}/workspaces`, {
-      method: 'POST',
-      body: JSON.stringify({ name: 'Release workspace', activeBranch: 'main' }),
-    });
-    if (response.status !== 201)
-      throw new Error('Fixture workspace creation returned HTTP ' + response.status);
-    const data = (await response.json()) as { workspace: { id: string } };
-    return data.workspace.id;
-  }
-  async function setViewer(actor: Identity, projectId: string) {
-    const user = await admin(
-      '/rest/v1/users?select=id&auth_user_id=eq.' + encodeURIComponent(actor.id)
-    );
-    if (!user.ok) throw new Error('Fixture user lookup failed');
-    const rows = (await user.json()) as { id: string }[];
-    if (rows.length !== 1) throw new Error('Fixture user mapping was not unique');
-    const response = await admin(
-      '/rest/v1/project_members?project_id=eq.' +
-        encodeURIComponent(projectId) +
-        '&user_id=eq.' +
-        encodeURIComponent(rows[0].id),
-      {
-        method: 'PATCH',
-        headers: { Prefer: 'return=representation' },
-        body: JSON.stringify({ role: 'viewer' }),
-      }
-    );
-    if (!response.ok || ((await response.json()) as unknown[]).length !== 1)
-      throw new Error('Fixture viewer role change was not confirmed');
-  }
-  async function cleanup() {
-    let failures = 0;
-    for (const id of createdUsers) {
-      try {
-        const response = await admin('/auth/v1/admin/users/' + encodeURIComponent(id), {
-          method: 'DELETE',
-          body: JSON.stringify({ should_soft_delete: false }),
-        });
-        if (!response.ok) failures++;
-      } catch {
-        failures++;
-      }
-    }
-    for (const id of createdProjects) {
-      try {
-        const response = await admin('/rest/v1/projects?select=id&id=eq.' + encodeURIComponent(id));
-        if (!response.ok || ((await response.json()) as unknown[]).length !== 0) failures++;
-      } catch {
-        failures++;
-      }
-    }
-    if (failures)
-      throw new Error(
-        'Dedicated hosted fixture cleanup could not be confirmed for ' + failures + ' operations'
-      );
-  }
-  return {
-    target,
-    identity,
-    project,
-    workspace,
-    setViewer,
-    request,
-    cleanup,
-    api,
-  };
-}
+import { createFixture, type Identity } from '../acceptance/fixture.js';
+import { reviewDecisionsScenario } from '../acceptance/scenarios/reviewDecisions.js';
+import { hostedRequested, hostedTarget } from './hostedTarget.js';
+import { allowLocalRuntime } from './localRuntimePermission.js';
 
 async function login(page: Page, actor: Identity, label: string) {
   await page.getByLabel('Email Address').fill(actor.email);
@@ -198,9 +39,9 @@ test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 test('hosted Supabase same-browser BUG-024 acceptance with dedicated accounts', async ({
   page,
 }) => {
-  test.skip(process.env.COVIBE_HOSTED_RELEASE !== '1', 'Dedicated hosted verification is opt-in.');
+  test.skip(!hostedRequested(), 'Dedicated hosted verification is opt-in.');
   test.setTimeout(180000);
-  const fixture = await hostedFixture();
+  const fixture = await createFixture(hostedTarget());
   try {
     const a = await fixture.identity('A');
     const b = await fixture.identity('B');
@@ -308,14 +149,17 @@ test('hosted Supabase same-browser BUG-024 acceptance with dedicated accounts', 
   }
 });
 
+/** `staging:test` keeps this line. The reason is a fixed word with a number at most. */
+const reportRefusal = (reason: string) => console.log(`HOSTED_PAIRING_FAILED: ${reason}`);
+
 test('hosted identities, real Worker room and local runtime pairing', async ({
   page,
   browser,
   baseURL,
 }) => {
-  test.skip(process.env.COVIBE_HOSTED_RELEASE !== '1', 'Dedicated hosted verification is opt-in.');
+  test.skip(!hostedRequested(), 'Dedicated hosted verification is opt-in.');
   test.setTimeout(420000);
-  const fixture = await hostedFixture();
+  const fixture = await createFixture(hostedTarget());
   const tempRoot = await mkdtemp(join(tmpdir(), 'covibe-staging-test-'));
   const env = {
     BASE_WORKSPACE_ROOT: process.env.BASE_WORKSPACE_ROOT,
@@ -324,7 +168,7 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
   };
   process.env.BASE_WORKSPACE_ROOT = tempRoot;
   process.env.RUNTIME_ALLOWED_ORIGINS = new URL(baseURL!).origin;
-  process.env.SANDBOX_DOCKER_IMAGE ||= 'co-vibe-sandbox:latest';
+  process.env.SANDBOX_DOCKER_IMAGE = fixture.target.sandboxImage;
   const tokens = new TokenManager();
   const docker = new DockerManager();
   const processManager = new ProcessManager(docker);
@@ -347,7 +191,8 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
       const code = pairingCode;
       pairingCode = '';
       return code;
-    }
+    },
+    reportRefusal
   );
   const server = createPairingServer(tokens, {
     dockerManager: docker,
@@ -400,6 +245,8 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
       server.once('error', rej);
       server.listen(Number(fixture.target.runtime.port), '127.0.0.1', res);
     });
+    for (const context of [page.context(), second])
+      await allowLocalRuntime(context, fixture.target.web);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await login(page, a, 'A');
@@ -432,6 +279,11 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
     );
     expect((await runtime('', '/api/v1/files')).status).toBe(401);
     containerId = await docker.ensureWorkspaceContainer(workspace, root);
+    const engine = docker.getDockerInstance();
+    const container = await engine.getContainer(containerId).inspect();
+    const image = await engine.getImage(container.Image).inspect();
+    const digest = fixture.target.sandboxImage.split('@')[1];
+    expect(image.RepoDigests).toContain('node@' + digest);
     const execution = await runtime(aGrant, '/api/v1/exec', 'POST', {
       cmd: 'node',
       args: ['--version'],
@@ -552,34 +404,13 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
             'Real provider did not complete the requested read/write tool sequence after three attempts'
           );
         }
-        const rejected = await propose('rejected');
-        expect(await readFile(join(root, 'review.txt'), 'utf8')).toBe('before\n');
-        expect((await runtime(aGrant, `/api/v1/changesets/${rejected}`)).status).toBe(200);
-        expect((await runtime(bGrant, `/api/v1/changesets/${rejected}`)).status).toBe(200);
-        expect(
-          (await runtime(bGrant, `/api/v1/changesets/${rejected}/reject`, 'POST', {})).status
-        ).toBe(200);
-        expect((await runtime(aGrant, `/api/v1/changesets/${rejected}`)).status).toBe(404);
-        expect(await readFile(join(root, 'review.txt'), 'utf8')).toBe('before\n');
-        const approved = await propose('approved');
-        expect((await runtime(bGrant, `/api/v1/changesets/${approved}`)).status).toBe(200);
-        expect(
-          (await runtime(aGrant, `/api/v1/changesets/${approved}/accept`, 'POST', {})).status
-        ).toBe(200);
-        expect(await readFile(join(root, 'review.txt'), 'utf8')).toBe('approved\n');
-        expect(
-          (await runtime(bGrant, `/api/v1/changesets/${approved}/accept`, 'POST', {})).status
-        ).toBe(404);
-        await git('git', ['add', 'review.txt'], { cwd: root });
-        await git('git', ['commit', '-m', 'Approved fixture'], { cwd: root });
-        const stale = await propose('stale-proposal');
-        await writeFile(join(root, 'review.txt'), 'human edit\n');
-        expect(
-          (await runtime(bGrant, `/api/v1/changesets/${stale}/accept`, 'POST', {})).status
-        ).toBe(409);
-        expect(await readFile(join(root, 'review.txt'), 'utf8')).toBe('human edit\n');
+        const as =
+          (grant: string) =>
+          (path: string, body?: unknown): Promise<Response> =>
+            runtime(grant, path, body === undefined ? 'GET' : 'POST', body);
+        await reviewDecisionsScenario({ root, propose, first: as(aGrant), second: as(bGrant) });
         console.log(
-          'HOSTED_AI_REVIEW: actual Gemini read/write tool calls, pending original files, two runtime clients, rejection and approval, duplicate decision denied'
+          'HOSTED_AI_REVIEW: actual Gemini read/write tool calls, pending original files, two runtime clients, rejection and approval, repeated and outdated approvals changed nothing'
         );
       } catch (error) {
         expect
@@ -603,6 +434,8 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
     expect(denied.status).toBe(403);
     const viewer = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
+      // Without this, a blocked browser alone could disable the buttons below.
+      await allowLocalRuntime(viewer, fixture.target.web);
       const view = await viewer.newPage();
       await view.goto('/');
       await login(view, b, 'B');
@@ -656,9 +489,9 @@ test('hosted identities, real Worker room and local runtime pairing', async ({
 });
 
 test('hosted membership downgrade revokes an existing issued runtime grant', async () => {
-  test.skip(process.env.COVIBE_HOSTED_RELEASE !== '1', 'Dedicated hosted verification is opt-in.');
+  test.skip(!hostedRequested(), 'Dedicated hosted verification is opt-in.');
   test.setTimeout(180000);
-  const fixture = await hostedFixture();
+  const fixture = await createFixture(hostedTarget());
   const tempRoot = await mkdtemp(join(tmpdir(), 'covibe-staging-test-'));
   const previousRoot = process.env.BASE_WORKSPACE_ROOT;
   process.env.BASE_WORKSPACE_ROOT = tempRoot;
@@ -671,7 +504,8 @@ test('hosted membership downgrade revokes an existing issued runtime grant', asy
     (_grant, token) => {
       lastWorkerGrant = token;
     },
-    async () => code
+    async () => code,
+    reportRefusal
   );
   const server = createPairingServer(tokens, { approvePairing });
   try {
@@ -761,7 +595,7 @@ test('hosted membership downgrade revokes an existing issued runtime grant', asy
 });
 
 test('hosted room denies document writes from a connection opened before role downgrade', async () => {
-  test.skip(process.env.COVIBE_HOSTED_RELEASE !== '1', 'Dedicated hosted verification is opt-in.');
+  test.skip(!hostedRequested(), 'Dedicated hosted verification is opt-in.');
   test.setTimeout(180000);
   const webRequire = createRequire(join(process.cwd(), 'apps/web/package.json'));
   const Y = webRequire('yjs');
@@ -769,7 +603,7 @@ test('hosted room denies document writes from a connection opened before role do
   const protocolRequire = createRequire(webRequire.resolve('y-protocols/sync'));
   const decoding = protocolRequire('lib0/decoding');
   const encoding = protocolRequire('lib0/encoding');
-  const fixture = await hostedFixture();
+  const fixture = await createFixture(hostedTarget());
   const sockets: WebSocket[] = [];
   const documents: Array<{ destroy: () => void }> = [];
   try {

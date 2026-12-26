@@ -6,7 +6,6 @@ import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
 import { TokenManager } from '../../runtime/src/auth/tokenManager.js';
 import app from '../src/index.js';
-import { runtimeBridge } from '../src/services/runtimeBridge.js';
 import {
   USER_SECRET,
   WORKSPACE_ID,
@@ -38,7 +37,6 @@ describe('One workspace UUID has one identity (BUG-028)', () => {
   let env: ReturnType<typeof stubEnv>;
 
   beforeEach(() => {
-    runtimeBridge.reset();
     db = installSupabaseStub();
     sockets = installWorkerSockets();
     const namespace = createRoomNamespace(() => env);
@@ -46,7 +44,6 @@ describe('One workspace UUID has one identity (BUG-028)', () => {
     env = stubEnv({ WORKSPACE_ROOM: namespace.binding });
   });
   afterEach(() => {
-    runtimeBridge.reset();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -111,6 +108,7 @@ describe('One workspace UUID has one identity (BUG-028)', () => {
         '/api/v1/runtime/pairing/exchange',
         {
           method: 'POST',
+          headers: { 'X-CoVibe-Runtime-Protocol': '2' },
           body: JSON.stringify({
             workspaceId: id,
             challengeId: '018d82aa-a302-7040-93ab-85393eff5e5c',
@@ -142,6 +140,7 @@ describe('One workspace UUID has one identity (BUG-028)', () => {
       '/api/v1/runtime/pairing/exchange',
       {
         method: 'POST',
+        headers: { 'X-CoVibe-Runtime-Protocol': '2' },
         body: JSON.stringify({
           ...challenge,
           workspaceId: MIXED,

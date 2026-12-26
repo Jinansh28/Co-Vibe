@@ -1,6 +1,6 @@
 # Staging security checklist
 
-**Status:** Local tests cover the items marked "local" below, 2026-12-23. Every other item is open. Tick those only with evidence from the real staging system.
+**Status:** Local tests cover the items marked "local" below, 2026-12-23. Tick the others only with evidence from the real staging system. The items ticked on 2026-12-23 without the "local" mark were checked on the deployed Worker, site and database.
 
 ## Boundaries
 
@@ -31,7 +31,7 @@
 - [ ] The Cloudflare staging account holds no other resources.
 - [ ] Two-factor authentication is on for Cloudflare, Supabase and GitHub.
 - [ ] The Cloudflare token has only the needed permissions and an expiry date.
-- [ ] That token cannot list any other account.
+- [x] That token cannot list any other account. Read in [gate 1](gate-1-report.md).
 - [ ] Collaborators with write access to the repository are known. They can edit workflows.
 
 ## Secrets
@@ -41,15 +41,15 @@
 - [ ] The Worker and the tests use different Supabase secret keys.
 - [ ] Legacy `anon` and `service_role` keys are disabled in the staging project.
 - [ ] Secrets are entered at a prompt, not as command arguments. Arguments stay in shell history.
-- [ ] The finished web build contains no `sb_secret_` value or service-role token.
-- [ ] Replacing each secret has been tried once.
+- [x] The finished web build contains no `sb_secret_` value or service-role token.
+- [ ] Replacing each secret has been tried once. Done on 2026-12-26 for the three secrets of the Worker. Older Worker versions keep the old values.
 
 ## Worker
 
 - [ ] With `SUPABASE_URL` missing or wrong, all routes except health return 503 and nothing is stored in memory.
 - [ ] With a table missing, requests return 503.
-- [ ] Health reports `staging` and the right commit, and reveals no secret or connection detail.
-- [ ] Only the staging web origin is allowed. `localhost` is refused.
+- [x] Health reports `staging` and the right commit, and reveals no secret or connection detail.
+- [x] Only the staging web origin is allowed. `localhost` is refused.
 - [ ] Preview addresses are off.
 - [ ] A development user token is refused by staging, and a staging token by development.
 
@@ -57,11 +57,11 @@
 
 ## Database
 
-- [ ] TLS is verified with the project's certificate.
-- [ ] The publishable key can read and write no table.
+- [x] TLS is verified with the project's certificate. The migration, the backup and the gate checks all required it.
+- [x] The publishable key can read and write no table. Reads were refused from outside. For writes, the migration's final check confirmed that public roles have no permission.
 - [ ] Only the Worker's role has grants on application tables.
 - [ ] Data came only from tests. Nothing was copied from development.
-- [ ] Public sign-up is off, or its effect is understood.
+- [x] Public sign-up is off, or its effect is understood.
 
 ## Runtime
 
@@ -78,10 +78,10 @@
 - [ ] A write after a downgrade is not delivered and is not saved after a room restart.
 - [ ] A removed member receives nothing after the removal is recognized.
 - [ ] Reconnecting does not restore access.
-- [ ] A promoted viewer can write.
+- [x] A promoted viewer can write. See the [gate 9 report](gate-9-report.md).
 - [ ] Two people connected through different networks share one room.
-- [ ] An outage gives a retry, not a denial.
-- [ ] p95 authorization wait is below 300 ms with 5 and with 20 people.
+- [x] An outage gives a retry, not a denial. Shown by local tests only, which the owner accepted on 2026-12-26. See [BUG-026](../bugs.md#bug-026--an-already-open-collaboration-socket-retains-its-former-editing-role).
+- [x] p95 authorization wait is below 300 ms with 5 and with 20 people. See the [gate 8 report](gate-8-report.md).
 
 BUG-026 stays open until every item in this section has recorded evidence.
 
@@ -98,7 +98,7 @@ BUG-026 stays open until every item in this section has recorded evidence.
 
 - [ ] Accounts use the staging prefix and `example.invalid`.
 - [ ] Cleanup removes exact IDs and confirms they are gone.
-- [ ] Leftover accounts are listed after each run.
+- [ ] `staging:test:leftovers` shows nothing after each run.
 - [ ] Leftover room storage is known and accepted.
 
 ## If something goes wrong
@@ -108,5 +108,5 @@ BUG-026 stays open until every item in this section has recorded evidence.
 | A command reached the wrong environment | Stop. Do not try to undo it with another command. Record the target, time and output, and tell the owner |
 | A secret appeared in a log or report    | Revoke it first. Then delete the log or report and create a new secret                                   |
 | A user saw another user's data          | Take the staging Worker offline, keep the logs, and record a bug                                         |
-| Test accounts remain after a run        | List them and confirm the exact IDs before deleting                                                      |
+| Test accounts remain after a run        | `staging:test:leftovers`, then `staging:test:cleanup` with the exact IDs                                 |
 | Unexpected usage or cost                | Stop the load test and revoke the test key                                                               |

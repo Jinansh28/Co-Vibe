@@ -2,14 +2,27 @@ import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { User, Project, Workspace, ProjectMember, Repository } from '@co-vibe/shared';
 import type {
+  AssignableRole,
   CreateProjectInput,
   CreateWorkspaceInput,
   ProjectMemberRole,
+  ProjectMemberSummary,
 } from '@co-vibe/protocol';
-import { canonicalWorkspaceId, isValidUuid, ProjectMemberRoleSchema } from '@co-vibe/protocol';
+import {
+  AssignableRoleSchema,
+  canonicalWorkspaceId,
+  isValidUuid,
+  ProjectMemberRoleSchema,
+} from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
-import { assertQueryAvailable, ServiceUnavailableError } from './serviceErrors.js';
-import { requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
+import {
+  assertQueryAvailable,
+  assertWritten,
+  ServiceUnavailableError,
+  WriteError,
+} from './serviceErrors.js';
+import { firstWorkspaceId, inOpeningOrder } from './firstWorkspace.js';
+import { databaseFetch, requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -20,6 +33,12 @@ function generateUUID(): string {
     const v = c === 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
+}
+
+/** Whoever knows this code can join as an editor, so it must not be predictable. */
+function newJoinCode(): string {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  return Array.from({ length: 6 }, () => letters[crypto.randomInt(letters.length)]).join('');
 }
 
 export { isValidUuid };
@@ -37,7 +56,8 @@ export type GetProjectResult =
   | { status: 'forbidden' };
 
 export type CreateWorkspaceResult =
-  | { status: 'ok'; workspace: Workspace }
+  /** `created` is false if the project already had this workspace. */
+  | { status: 'ok'; workspace: Workspace; created: boolean }
   | { status: 'invalid_id' }
   | { status: 'not_found' }
   | { status: 'forbidden'; message?: string };
@@ -52,6 +72,25 @@ export type JoinProjectResult =
   | { status: 'ok'; project: Project; member: ProjectMember }
   | { status: 'not_found' }
   | { status: 'already_member' };
+
+export type ListMembersResult =
+  | { status: 'ok'; members: ProjectMemberSummary[] }
+  | { status: 'invalid_id' }
+  | { status: 'forbidden' };
+
+export type ChangeMemberResult =
+  | {
+      status: 'ok';
+      /** The person whose access changed, as in their sign-in. */
+      authUserId: string;
+      workspaceIds: string[];
+      /** The new code after a removal. The old one no longer works. */
+      joinCode?: string;
+    }
+  | { status: 'invalid_id' }
+  | { status: 'forbidden' }
+  | { status: 'not_found' }
+  | { status: 'owner_protected' };
 
 export type WorkspaceMembershipResult =
   | { status: 'ok'; projectId: string; workspaceId: string; role: ProjectMemberRole }
@@ -106,6 +145,57 @@ export interface IProjectService {
     authUserId: string,
     email: string
   ): Promise<JoinProjectResult>;
+  /** Everybody with access. Any member may read it, and only the owner sees email addresses. */
+  listMembers(projectId: string, authUserId: string): Promise<ListMembersResult>;
+  /** Only the owner may change a role, and never the role of an owner. */
+  changeMemberRole(
+    projectId: string,
+    authUserId: string,
+    memberId: string,
+    role: AssignableRole
+  ): Promise<ChangeMemberResult>;
+  /** Only the owner may remove a member, and never an owner. It also replaces the join code. */
+  removeMember(
+    projectId: string,
+    authUserId: string,
+    memberId: string
+  ): Promise<ChangeMemberResult>;
+}
+
+interface MemberRecord {
+  id: string;
+  role: ProjectMemberRole;
+  authUserId: string;
+  email: string;
+  displayName?: string;
+}
+
+function summarizeMembers(members: MemberRecord[], authUserId: string): ListMembersResult {
+  const you = members.find((member) => member.authUserId === authUserId);
+  if (!you) return { status: 'forbidden' };
+  return {
+    status: 'ok',
+    members: members.map((member) => ({
+      id: member.id,
+      name: member.displayName || member.email.split('@')[0],
+      role: member.role,
+      isYou: member === you,
+      ...(you.role === 'owner' ? { email: member.email } : {}),
+    })),
+  };
+}
+
+/** The member that the owner may change, or the reason why not. */
+function changeableMember(
+  members: MemberRecord[],
+  authUserId: string,
+  memberId: string
+): MemberRecord | 'forbidden' | 'not_found' | 'owner_protected' {
+  if (members.find((member) => member.authUserId === authUserId)?.role !== 'owner')
+    return 'forbidden';
+  const member = members.find(({ id }) => id === memberId.toLowerCase());
+  if (!member) return 'not_found';
+  return member.role === 'owner' ? 'owner_protected' : member;
 }
 
 // ---------------------------------------------------------------------------
@@ -287,12 +377,11 @@ export class SupabaseProjectService implements IProjectService {
   ): Promise<{ project: Project; member: ProjectMember }> {
     const user = await this.getOrCreateUser(authUserId, email);
     const now = new Date().toISOString();
-    const joinCode = Array.from(
-      { length: 6 },
-      () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 36)]
-    ).join('');
+    const joinCode = newJoinCode();
 
+    const projectId = generateUUID();
     const newProject = {
+      id: projectId,
       owner_id: user.id,
       name: input.name,
       description: input.description ?? null,
@@ -301,18 +390,20 @@ export class SupabaseProjectService implements IProjectService {
       updated_at: now,
     };
 
-    const { data: projectRow, error: pErr } = await this.client
-      .from('projects')
-      .insert(newProject)
-      .select('*')
-      .single();
+    const created = await this.client.from('projects').insert(newProject).select('*').single();
+    const projectRow = created.data;
 
-    if (this.tableMissing(pErr)) {
+    if (this.tableMissing(created.error)) {
       return this.fallback.createProject(authUserId, email, input);
     }
 
-    if (pErr || !projectRow) {
-      throw new Error(`Failed to create project: ${pErr?.message}`);
+    try {
+      assertWritten('create project', created);
+    } catch (err) {
+      // Without an answer, the project may exist. Nobody knows its ID, so nobody can use it.
+      if (err instanceof WriteError && err.outcome === 'unknown')
+        await this.discardProject(projectId);
+      throw err;
     }
 
     const newMember = {
@@ -323,25 +414,23 @@ export class SupabaseProjectService implements IProjectService {
       updated_at: now,
     };
 
-    const { data: memberRow, error: mErr } = await this.client
-      .from('project_members')
-      .insert(newMember)
-      .select('*')
-      .single();
+    const owner = await this.client.from('project_members').insert(newMember).select('*').single();
+    const memberRow = owner.data;
 
-    if (this.tableMissing(mErr)) {
+    if (this.tableMissing(owner.error)) {
       return this.fallback.createProject(authUserId, email, input);
     }
 
-    if (mErr || !memberRow) {
-      throw new Error(`Failed to add project owner: ${mErr?.message}`);
+    if (owner.error) {
+      await this.discardProject(projectRow.id);
+      assertWritten('add project owner', owner);
     }
 
     const project = mapProject(projectRow);
 
     if (input.repoUrl) {
       const parsedRepo = parseRepoUrl(input.repoUrl);
-      const { data: repoRow, error: rErr } = await this.client
+      const repository = await this.client
         .from('repositories')
         .insert({
           project_id: projectRow.id,
@@ -355,7 +444,7 @@ export class SupabaseProjectService implements IProjectService {
         .select('*')
         .single();
 
-      if (this.tableMissing(rErr)) {
+      if (this.tableMissing(repository.error)) {
         // Fallback if repositories table is not migrated yet
         project.repository = {
           id: generateUUID(),
@@ -367,10 +456,11 @@ export class SupabaseProjectService implements IProjectService {
           createdAt: now,
           updatedAt: now,
         };
-      } else if (rErr) {
-        throw new Error(`Failed to save repository metadata: ${rErr.message}`);
-      } else if (repoRow) {
-        project.repository = mapRepository(repoRow);
+      } else if (repository.error) {
+        await this.discardProject(projectRow.id);
+        assertWritten('save project repository', repository);
+      } else {
+        project.repository = mapRepository(repository.data);
       }
     }
 
@@ -378,6 +468,17 @@ export class SupabaseProjectService implements IProjectService {
       project,
       member: mapMember(memberRow),
     };
+  }
+
+  /** Removes a project that was only partly created, so that a retry does not add a second one. */
+  private async discardProject(projectId: string): Promise<void> {
+    const { error } = await this.client.from('projects').delete().eq('id', projectId);
+    if (!error) return;
+    console.error('[database] A partly created project was not removed', { code: error.code });
+    throw new WriteError(
+      'partial',
+      'The project could not be created completely, and a part of it may remain.'
+    );
   }
 
   public async getProject(projectId: string, authUserId: string): Promise<GetProjectResult> {
@@ -426,7 +527,10 @@ export class SupabaseProjectService implements IProjectService {
       return { status: 'forbidden' };
     }
 
-    const workspaces: Workspace[] = (projectRow.workspaces || []).map(mapWorkspace);
+    const workspaces = inOpeningOrder(
+      projectRow.id,
+      (projectRow.workspaces || []).map(mapWorkspace)
+    );
 
     return {
       status: 'ok',
@@ -484,13 +588,10 @@ export class SupabaseProjectService implements IProjectService {
       if (row.projects) {
         const rawProject = row.projects as any;
         const project = mapProject(rawProject);
-        const workspaces: Workspace[] = Array.isArray(rawProject.workspaces)
-          ? rawProject.workspaces
-              .map(mapWorkspace)
-              .sort((a: Workspace, b: Workspace) =>
-                (a.createdAt || '').localeCompare(b.createdAt || '')
-              )
-          : [];
+        const workspaces = inOpeningOrder(
+          project.id,
+          Array.isArray(rawProject.workspaces) ? rawProject.workspaces.map(mapWorkspace) : []
+        );
         result.push({
           ...project,
           role: row.role as ProjectMemberRole | undefined,
@@ -553,21 +654,40 @@ export class SupabaseProjectService implements IProjectService {
       return { status: 'forbidden', message: 'Viewer role cannot create workspaces' };
     }
 
+    const existing = await this.readWorkspaces(projectRow.id);
+    if (!existing) return this.fallback.createWorkspace(projectId, authUserId, input);
+    if (input.onlyIfNone && existing.length)
+      return { status: 'ok', workspace: existing[0], created: false };
+
     const now = new Date().toISOString();
-    const workspaceRow = {
-      project_id: projectId,
-      name: input.name,
-      active_branch: input.activeBranch || 'main',
-      created_at: now,
-      updated_at: now,
-    };
+    const insert = (id?: string) =>
+      this.client
+        .from('workspaces')
+        .insert({
+          ...(id ? { id } : {}),
+          project_id: projectRow.id,
+          name: input.name,
+          active_branch: input.activeBranch || 'main',
+          created_at: now,
+          updated_at: now,
+        })
+        .select('*')
+        .single();
 
-    const { data: wsData, error: wsErr } = await this.client
-      .from('workspaces')
-      .insert(workspaceRow)
-      .select('*')
-      .single();
+    // Another ID is used only after a saved workspace was seen. So the first one that is saved
+    // always has the fixed ID, and the database refuses a second one (BUG-049).
+    let answer = await insert(existing.length ? undefined : firstWorkspaceId(projectRow.id));
+    if (!existing.length && answer.error?.code === '23505') {
+      // Somebody else saved the first workspace since the list was read.
+      if (input.onlyIfNone) {
+        const [first] = (await this.readWorkspaces(projectRow.id)) ?? [];
+        if (!first) throw new WriteError('not_saved');
+        return { status: 'ok', workspace: first, created: false };
+      }
+      answer = await insert();
+    }
 
+    const { data: wsData, error: wsErr } = answer;
     if (this.tableMissing(wsErr)) {
       return this.fallback.createWorkspace(projectId, authUserId, input);
     }
@@ -576,7 +696,21 @@ export class SupabaseProjectService implements IProjectService {
       throw new Error(`Failed to create workspace: ${wsErr?.message}`);
     }
 
-    return { status: 'ok', workspace: mapWorkspace(wsData) };
+    return { status: 'ok', workspace: mapWorkspace(wsData), created: true };
+  }
+
+  /** All workspaces of a project in opening order, or null if the table does not exist. */
+  private async readWorkspaces(projectId: string): Promise<Workspace[] | null> {
+    const { data, error } = await this.client
+      .from('workspaces')
+      .select('*')
+      .eq('project_id', projectId)
+      .order('created_at')
+      .order('id');
+    if (this.tableMissing(error)) return null;
+    // An empty list lets a workspace be created, so a failure must not look like one.
+    assertQueryAvailable('list workspaces', error);
+    return inOpeningOrder(projectId, (data ?? []).map(mapWorkspace));
   }
 
   public async listWorkspaces(
@@ -625,19 +759,9 @@ export class SupabaseProjectService implements IProjectService {
       return { status: 'forbidden' };
     }
 
-    const { data: wsRows, error: wsErr } = await this.client
-      .from('workspaces')
-      .select('*')
-      .eq('project_id', projectId);
-
-    if (this.tableMissing(wsErr)) {
-      return this.fallback.listWorkspaces(projectId, authUserId);
-    }
-
-    // An empty list lets the dashboard create a workspace, so a failure must not look like one.
-    assertQueryAvailable('list workspaces', wsErr);
-
-    return { status: 'ok', workspaces: (wsRows ?? []).map(mapWorkspace) };
+    const workspaces = await this.readWorkspaces(projectRow.id);
+    if (!workspaces) return this.fallback.listWorkspaces(projectId, authUserId);
+    return { status: 'ok', workspaces };
   }
 
   public async checkWorkspaceMembership(
@@ -749,18 +873,19 @@ export class SupabaseProjectService implements IProjectService {
 
   public async updateWorkspaceBranch(requestedId: string, branchName: string): Promise<void> {
     const workspaceId = canonicalWorkspaceId(requestedId);
-    if (!workspaceId) {
-      return;
-    }
+    if (!workspaceId) throw new WriteError('refused');
 
-    const { error } = await this.client
+    const answer = await this.client
       .from('workspaces')
       .update({ active_branch: branchName, updated_at: new Date().toISOString() })
-      .eq('id', workspaceId);
+      .eq('id', workspaceId)
+      .select('id');
 
-    if (this.tableMissing(error)) {
-      await this.fallback.updateWorkspaceBranch(workspaceId, branchName);
+    if (this.tableMissing(answer.error)) {
+      return this.fallback.updateWorkspaceBranch(workspaceId, branchName);
     }
+    assertWritten('save branch name', answer);
+    if (!answer.data?.length) throw new WriteError('conflict', 'The workspace no longer exists.');
   }
 
   public async addMember(
@@ -853,11 +978,119 @@ export class SupabaseProjectService implements IProjectService {
       throw new Error(`Failed to join project: ${mErr?.message}`);
     }
 
+    // A removal replaces the code before it deletes the member. If the code is no longer valid now,
+    // this may be the removed person with a request that began before, so the join is undone.
+    const { data: valid, error: validErr } = await this.client
+      .from('projects')
+      .select('id')
+      .eq('id', projectRow.id)
+      .eq('join_code', joinCode)
+      .maybeSingle();
+    if (validErr || !valid) {
+      const undone = await this.client.from('project_members').delete().eq('id', createdMember.id);
+      assertWritten('undo joining with a replaced code', undone);
+      assertQueryAvailable('confirm join code', validErr);
+      return { status: 'not_found' };
+    }
+
     return {
       status: 'ok',
       project: mapProject(projectRow),
       member: mapMember(createdMember),
     };
+  }
+
+  /** The members from one database snapshot, or null if the table does not exist. */
+  private async readMembers(projectId: string): Promise<MemberRecord[] | null> {
+    const { data, error } = await this.client
+      .from('project_members')
+      .select('id, role, created_at, users!inner(auth_user_id, email, display_name)')
+      .eq('project_id', projectId)
+      .order('created_at');
+    if (this.tableMissing(error)) return null;
+    assertQueryAvailable('read project members', error);
+    return ((data ?? []) as any[]).map((row) => {
+      const user = Array.isArray(row.users) ? row.users[0] : row.users;
+      return {
+        id: row.id,
+        role: row.role,
+        authUserId: user.auth_user_id,
+        email: user.email,
+        displayName: user.display_name ?? undefined,
+      };
+    });
+  }
+
+  public async listMembers(projectId: string, authUserId: string): Promise<ListMembersResult> {
+    if (!isValidUuid(projectId)) return { status: 'invalid_id' };
+    const members = await this.readMembers(projectId);
+    if (!members) return this.fallback.listMembers(projectId, authUserId);
+    return summarizeMembers(members, authUserId);
+  }
+
+  public async changeMemberRole(
+    projectId: string,
+    authUserId: string,
+    memberId: string,
+    role: AssignableRole
+  ): Promise<ChangeMemberResult> {
+    if (!isValidUuid(projectId) || !isValidUuid(memberId)) return { status: 'invalid_id' };
+    const members = await this.readMembers(projectId);
+    if (!members) return this.fallback.changeMemberRole(projectId, authUserId, memberId, role);
+    const member = changeableMember(members, authUserId, memberId);
+    if (typeof member === 'string') return { status: member };
+
+    const answer = await this.client
+      .from('project_members')
+      .update({ role, updated_at: new Date().toISOString() })
+      .eq('id', member.id)
+      .eq('project_id', projectId)
+      // The database decides again, so an owner stays one whatever was read before.
+      .in('role', AssignableRoleSchema.options)
+      .select('id');
+    assertWritten('change member role', answer);
+    if (!answer.data?.length) return { status: 'not_found' };
+    return { status: 'ok', ...(await this.affected(projectId, member)) };
+  }
+
+  public async removeMember(
+    projectId: string,
+    authUserId: string,
+    memberId: string
+  ): Promise<ChangeMemberResult> {
+    if (!isValidUuid(projectId) || !isValidUuid(memberId)) return { status: 'invalid_id' };
+    const members = await this.readMembers(projectId);
+    if (!members) return this.fallback.removeMember(projectId, authUserId, memberId);
+    const member = changeableMember(members, authUserId, memberId);
+    if (typeof member === 'string') return { status: member };
+
+    // The code comes first. If the removal then fails, nobody lost or gained access. The other way
+    // round, the removed person could join again with the code that they know.
+    const joinCode = newJoinCode();
+    const replaced = await this.client
+      .from('projects')
+      .update({ join_code: joinCode, updated_at: new Date().toISOString() })
+      .eq('id', projectId)
+      .select('id');
+    assertWritten('replace join code', replaced);
+    if (!replaced.data?.length) return { status: 'not_found' };
+
+    const removed = await this.client
+      .from('project_members')
+      .delete()
+      .eq('id', member.id)
+      .eq('project_id', projectId)
+      .in('role', AssignableRoleSchema.options)
+      .select('id');
+    assertWritten('remove member', removed);
+    if (!removed.data?.length) return { status: 'not_found' };
+    return { status: 'ok', ...(await this.affected(projectId, member)), joinCode };
+  }
+
+  /** The change is already saved, so a failure here must not be reported as a failed change. */
+  private async affected(projectId: string, { authUserId }: MemberRecord) {
+    const workspaces = await this.readWorkspaces(projectId).catch(() => null);
+    return { authUserId, workspaceIds: (workspaces ?? []).map(({ id }) => id) };
   }
 }
 
@@ -910,10 +1143,7 @@ export class InMemoryProjectService implements IProjectService {
   ): Promise<{ project: Project; member: ProjectMember }> {
     const user = await this.getOrCreateUser(authUserId, email);
     const now = new Date().toISOString();
-    const joinCode = Array.from(
-      { length: 6 },
-      () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 36)]
-    ).join('');
+    const joinCode = newJoinCode();
 
     const project: Project = {
       id: generateUUID(),
@@ -984,12 +1214,7 @@ export class InMemoryProjectService implements IProjectService {
       }
     }
 
-    const workspaces: Workspace[] = [];
-    for (const ws of this.workspaces.values()) {
-      if (ws.projectId === projectId) {
-        workspaces.push(ws);
-      }
-    }
+    const workspaces = this.workspacesOf(projectId);
 
     return {
       status: 'ok',
@@ -1025,9 +1250,7 @@ export class InMemoryProjectService implements IProjectService {
     for (const [projectId, role] of accessibleMemberships.entries()) {
       const proj = this.projects.get(projectId);
       if (proj) {
-        const projectWorkspaces = Array.from(this.workspaces.values())
-          .filter((ws) => ws.projectId === projectId)
-          .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+        const projectWorkspaces = this.workspacesOf(projectId);
         result.push({
           ...proj,
           role,
@@ -1069,9 +1292,13 @@ export class InMemoryProjectService implements IProjectService {
       return { status: 'forbidden', message: 'Viewer role cannot create workspaces' };
     }
 
+    const existing = this.workspacesOf(projectId);
+    if (input.onlyIfNone && existing.length)
+      return { status: 'ok', workspace: existing[0], created: false };
+
     const now = new Date().toISOString();
     const workspace: Workspace = {
-      id: generateUUID(),
+      id: existing.length ? generateUUID() : firstWorkspaceId(projectId),
       projectId,
       name: input.name,
       activeBranch: input.activeBranch || 'main',
@@ -1080,7 +1307,14 @@ export class InMemoryProjectService implements IProjectService {
     };
 
     this.workspaces.set(workspace.id, workspace);
-    return { status: 'ok', workspace };
+    return { status: 'ok', workspace, created: true };
+  }
+
+  private workspacesOf(projectId: string): Workspace[] {
+    return inOpeningOrder(
+      projectId,
+      Array.from(this.workspaces.values()).filter((ws) => ws.projectId === projectId)
+    );
   }
 
   public async listWorkspaces(
@@ -1107,14 +1341,7 @@ export class InMemoryProjectService implements IProjectService {
       return { status: 'forbidden' };
     }
 
-    const result: Workspace[] = [];
-    for (const ws of this.workspaces.values()) {
-      if (ws.projectId === projectId) {
-        result.push(ws);
-      }
-    }
-
-    return { status: 'ok', workspaces: result };
+    return { status: 'ok', workspaces: this.workspacesOf(projectId) };
   }
 
   public async checkWorkspaceMembership(
@@ -1163,10 +1390,9 @@ export class InMemoryProjectService implements IProjectService {
 
   public async updateWorkspaceBranch(workspaceId: string, branchName: string): Promise<void> {
     const workspace = this.workspaces.get(workspaceId);
-    if (workspace) {
-      workspace.activeBranch = branchName;
-      workspace.updatedAt = new Date().toISOString();
-    }
+    if (!workspace) throw new WriteError('conflict', 'The workspace no longer exists.');
+    workspace.activeBranch = branchName;
+    workspace.updatedAt = new Date().toISOString();
   }
 
   public async addMember(
@@ -1225,6 +1451,54 @@ export class InMemoryProjectService implements IProjectService {
 
     return { status: 'ok', project: targetProject, member };
   }
+
+  private membersOf(projectId: string): MemberRecord[] {
+    return Array.from(this.projectMembers.values())
+      .filter((member) => member.projectId === projectId)
+      .map(({ id, role, userId }) => {
+        const { authUserId, email, displayName } = this.users.get(userId)!;
+        return { id, role, authUserId, email, displayName };
+      });
+  }
+
+  private affected(projectId: string, { authUserId }: MemberRecord) {
+    return { authUserId, workspaceIds: this.workspacesOf(projectId).map(({ id }) => id) };
+  }
+
+  public async listMembers(projectId: string, authUserId: string): Promise<ListMembersResult> {
+    if (!isValidUuid(projectId)) return { status: 'invalid_id' };
+    return summarizeMembers(this.membersOf(projectId), authUserId);
+  }
+
+  public async changeMemberRole(
+    projectId: string,
+    authUserId: string,
+    memberId: string,
+    role: AssignableRole
+  ): Promise<ChangeMemberResult> {
+    if (!isValidUuid(projectId) || !isValidUuid(memberId)) return { status: 'invalid_id' };
+    const member = changeableMember(this.membersOf(projectId), authUserId, memberId);
+    if (typeof member === 'string') return { status: member };
+    const stored = [...this.projectMembers.values()].find(({ id }) => id === member.id)!;
+    stored.role = role;
+    stored.updatedAt = new Date().toISOString();
+    return { status: 'ok', ...this.affected(projectId, member) };
+  }
+
+  public async removeMember(
+    projectId: string,
+    authUserId: string,
+    memberId: string
+  ): Promise<ChangeMemberResult> {
+    if (!isValidUuid(projectId) || !isValidUuid(memberId)) return { status: 'invalid_id' };
+    const member = changeableMember(this.membersOf(projectId), authUserId, memberId);
+    if (typeof member === 'string') return { status: member };
+    const joinCode = newJoinCode();
+    this.projects.get(projectId)!.joinCode = joinCode;
+    for (const [key, { id }] of this.projectMembers)
+      if (id === member.id) this.projectMembers.delete(key);
+    return { status: 'ok', ...this.affected(projectId, member), joinCode };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1252,6 +1526,7 @@ export function getProjectService(env?: Env['Bindings']): IProjectService {
           persistSession: false,
           autoRefreshToken: false,
         },
+        global: { fetch: databaseFetch },
       });
       cachedKey = keyPair;
     }

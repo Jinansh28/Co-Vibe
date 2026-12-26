@@ -219,6 +219,10 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     () => (readOnly ? shownCollaboration.sharedFiles : flattenFileTree(fileTree)),
     [fileTree, readOnly, shownCollaboration.sharedFiles]
   );
+  const openableFiles = useMemo(
+    () => [...new Set([...flattenedFiles, ...shownCollaboration.sharedFiles])],
+    [flattenedFiles, shownCollaboration.sharedFiles]
+  );
 
   useEffect(() => {
     setLiveBranchName(branchName ?? null);
@@ -284,6 +288,16 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     );
     return () => dismissNotice?.(id);
   }, [saveFailed, notify, dismissNotice]);
+  const noAccess = Boolean(projectId && session) && access.state === 'denied';
+  useEffect(() => {
+    if (!noAccess || !notify) return;
+    const id = notify(
+      'You do not have access to this project any more. Ask its owner, or go back to your projects.',
+      'error',
+      0
+    );
+    return () => dismissNotice?.(id);
+  }, [noAccess, notify, dismissNotice]);
   const [activeDiff, setActiveDiff] = useState<DiffData | null>(null);
   const [reviewContext, setReviewContext] = useState<ReviewContext>();
   const reviewSelections = useRef(new Map<string, ReviewSelection>());
@@ -871,7 +885,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
           onRetryCollaboration={retryCollaboration}
           accessState={access.state}
           readOnly={readOnly}
-          sharedFiles={readOnly ? flattenedFiles : undefined}
+          sharedFiles={shownCollaboration.sharedFiles}
           gitSummary={gitSummary}
           branch={liveBranchName}
           workspaceId={workspaceId}
@@ -977,7 +991,8 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
         <DiffReviewModal
           readOnly={readOnly}
           diffData={activeDiff}
-          runtimeUrl={RUNTIME_URL}
+          // The server saves the decision before it asks this user's runtime to act on it.
+          runtimeUrl={reviewContext?.saved ? undefined : RUNTIME_URL}
           workspaceId={workspaceId}
           onClose={() => setActiveDiff(null)}
           accessToken={session?.access_token}
@@ -1027,7 +1042,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
       <QuickOpenModal
         isOpen={isQuickOpen}
         onClose={() => setIsQuickOpen(false)}
-        files={flattenedFiles}
+        files={openableFiles}
         sharedOnly={readOnly}
         workspaceId={workspaceId}
       />

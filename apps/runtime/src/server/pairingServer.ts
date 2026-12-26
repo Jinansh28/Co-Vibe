@@ -1,23 +1,23 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import syncFs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import {
   ChangeSetAcceptBodySchema,
   PairingVerifySchema,
   RuntimeWorkspaceIdSchema,
   normalizeWorkspaceId,
+  toolPolicy,
   type AgentTaskProgressPayload,
+  type ChangeSetState,
+  type SavedChangeSet,
 } from '@co-vibe/protocol';
 import { TokenManager } from '../auth/tokenManager.js';
 import type { ApproveRuntimePairing } from './runtimePairing.js';
 import { DockerManager } from '../docker/DockerManager.js';
 import { ProcessManager } from '../process/ProcessManager.js';
-import { TestRunner } from '../process/TestRunner.js';
+import { TestRunner, testCommandFor } from '../process/TestRunner.js';
 import {
   assertWorkspacePath,
   assertModelWorkspacePath,
@@ -25,7 +25,7 @@ import {
   redactSecrets,
   validateCommandPolicy,
 } from '@co-vibe/security';
-import { GitWorktreeManager, extractPatchHunkIds } from '@co-vibe/git';
+import { GitWorktreeManager, extractPatchHunkIds, runHostGit } from '@co-vibe/git';
 import {
   AgentOrchestrator,
   AgentStateMachine,
@@ -35,10 +35,20 @@ import {
   createShellTools,
   createAIProvider,
   type ShellCommandExecutor,
+  type TestResult,
 } from '@co-vibe/agent';
 import { ContextRetriever } from '@co-vibe/context';
-
-const execFileAsync = promisify(execFile);
+import { AgentRun, cancelRun, isolationKey, removeWorktree, worktreePathOf } from './agentRuns.js';
+import { readRecord, removeRecord, writeRecord, type ChangeRecord } from './operationJournal.js';
+import {
+  OperationGate,
+  OperationNotRun,
+  OperationStopped,
+  OperationUnresolved,
+  type OperationRequest,
+} from './operationGate.js';
+import type { OperationsClient } from './operationsClient.js';
+import { snapshotsOf } from './snapshots.js';
 
 const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 
@@ -62,6 +72,7 @@ export interface PairingServerDependencies {
 
 export interface PendingChangeSet {
   id: string;
+  runId?: string;
   filePath: string;
   originalContent: string;
   originalExists?: boolean;
@@ -83,152 +94,285 @@ function protectedReviewContent(filePath: string, original: string, proposed: st
 }
 
 export const pendingChangeSets = new Map<string, PendingChangeSet>();
-export const applyingWorkspaces = new Set<string>();
+/** The change that is being applied in each workspace. Only one at a time. */
+export const applyingWorkspaces = new Map<
+  string,
+  { changeSetId: string; result: Promise<ApplyResult> }
+>();
 const activeFileWrites = new Map<string, number>();
 
-export async function applyChangeSetInWorkspace(
-  workspaceRoot: string,
-  opts: {
-    changeSetId: string;
-    acceptedHunks?: string[];
-    expectedBaseRevision?: string;
-    pending?: PendingChangeSet;
-    remoteChangeSet?: {
-      id?: string;
-      taskId?: string;
-      baseRevision?: string;
-      patch?: string;
-      changedFiles?: string[];
-    };
-  }
-): Promise<{
-  status: 'accepted' | 'rejected' | 'conflicted' | 'unavailable';
+/** `unknown` means that some files may have changed. Every other status is certain. */
+export interface ApplyResult {
+  status: 'accepted' | 'rejected' | 'conflicted' | 'unavailable' | 'unknown';
   filePath?: string;
   message?: string;
-}> {
-  if (applyingWorkspaces.has(workspaceRoot) || activeFileWrites.has(workspaceRoot))
+}
+
+const OUTCOME_UNKNOWN =
+  'Applying this change was interrupted, and its files match neither the state before it nor the state after it. Restore or complete them, then check again.';
+
+function isProtectedProposal(proposal: SavedChangeSet): boolean {
+  const { patch, filePath, originalContent = '', modifiedContent = '' } = proposal;
+  const files = [filePath, ...(proposal.changedFiles ?? [])].filter((name) => name !== undefined);
+  const patchedText = (patch ?? '')
+    .split('\n')
+    .filter((line) => /^[-+ ]/.test(line) && !/^(---|\+\+\+) /.test(line))
+    .map((line) => line.slice(1))
+    .join('\n');
+  return (
+    files.some((name) => isSensitiveWorkspacePath(name)) ||
+    [originalContent, modifiedContent, patchedText].some((text) => redactSecrets(text) !== text)
+  );
+}
+
+async function readWorkspaceFile(workspaceRoot: string, filePath: string) {
+  const safePath = assertWorkspacePath(workspaceRoot, filePath);
+  try {
+    return { safePath, exists: true, content: await fs.readFile(safePath, 'utf8') };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return { safePath, exists: false, content: '' };
+  }
+}
+
+/** Compares the files with a change whose application was interrupted. Changes nothing. */
+async function inspectProposal(
+  workspaceRoot: string,
+  proposal: SavedChangeSet | undefined,
+  acceptedHunks?: string[]
+): Promise<'applied' | 'absent' | 'unclear'> {
+  if (proposal?.patch?.trim())
+    return new ChangeSetManager(workspaceRoot).inspectPatch(proposal.patch, acceptedHunks);
+  if (!proposal?.filePath || proposal.modifiedContent === undefined) return 'unclear';
+  const { exists, content } = await readWorkspaceFile(workspaceRoot, proposal.filePath);
+  if (exists && content === proposal.modifiedContent) return 'applied';
+  return content === proposal.originalContent && exists === (proposal.originalExists ?? exists)
+    ? 'absent'
+    : 'unclear';
+}
+
+/** What this computer knows about a change. It settles an interrupted one if the files tell. */
+export async function changeSetStateInWorkspace(
+  workspaceRoot: string,
+  changeSetId: string,
+  remote?: SavedChangeSet
+): Promise<ChangeSetState> {
+  const isApplying = () => applyingWorkspaces.get(workspaceRoot)?.changeSetId === changeSetId;
+  const read = () => readRecord(workspaceRoot, 'changes', changeSetId);
+  if (isApplying()) return 'applying';
+  const record = read();
+  if (record?.state !== 'applying') return record ? 'accepted' : 'none';
+  if (applyingWorkspaces.has(workspaceRoot)) return 'interrupted';
+  const pending = pendingChangeSets.get(changeSetId);
+  const proposal = pending?.workspaceRoot === workspaceRoot ? pending : remote;
+  const found = await inspectProposal(workspaceRoot, proposal, record.acceptedHunks);
+  if (isApplying()) return 'applying';
+  const latest = read();
+  if (latest?.state !== 'applying') return latest ? 'accepted' : 'none';
+  if (found === 'unclear') return 'interrupted';
+  if (found === 'applied') {
+    writeRecord(workspaceRoot, 'changes', { ...latest, state: 'accepted' });
+    return 'accepted';
+  }
+  removeRecord(workspaceRoot, 'changes', changeSetId);
+  return 'none';
+}
+
+interface ApplyOptions {
+  changeSetId: string;
+  acceptedHunks?: string[];
+  expectedBaseRevision?: string;
+  pending?: PendingChangeSet;
+  remoteChangeSet?: SavedChangeSet;
+}
+
+/**
+ * Applies a change that a person has approved, at most once. The journal has the intention before
+ * the first file changes, so a repeated request never applies the change a second time.
+ */
+export async function applyChangeSetInWorkspace(
+  workspaceRoot: string,
+  opts: ApplyOptions
+): Promise<ApplyResult> {
+  const current = applyingWorkspaces.get(workspaceRoot);
+  if (current?.changeSetId === opts.changeSetId) return current.result;
+  const record = readRecord(workspaceRoot, 'changes', opts.changeSetId);
+  if (record?.state === 'accepted') {
+    pendingChangeSets.delete(opts.changeSetId);
+    return { status: 'accepted', filePath: record.filePath };
+  }
+  if (current || activeFileWrites.has(workspaceRoot))
     return {
-      status: 'unavailable',
+      status: record ? 'unknown' : 'unavailable',
       message: 'Another changeset is being applied. Retry after it finishes.',
     };
   if (opts.pending && pendingChangeSets.get(opts.changeSetId) !== opts.pending)
     return { status: 'unavailable', message: 'The proposal is no longer pending.' };
-  applyingWorkspaces.add(workspaceRoot);
-  try {
-    const removePending = () => {
-      if (opts.pending && pendingChangeSets.get(opts.changeSetId) === opts.pending) {
-        pendingChangeSets.delete(opts.changeSetId);
-      }
-    };
-    if (
-      opts.pending &&
-      protectedReviewContent(
-        opts.pending.filePath,
-        opts.pending.originalContent,
-        opts.pending.modifiedContent
-      )
-    )
-      return { status: 'unavailable', message: 'This proposal contains protected content.' };
-    const patch = opts.pending?.patch ?? opts.remoteChangeSet?.patch;
-    const baseRevision = opts.pending?.baseRevision ?? opts.remoteChangeSet?.baseRevision;
-    const changedFiles =
-      opts.pending?.changedFiles ??
-      opts.remoteChangeSet?.changedFiles ??
-      (opts.pending?.filePath ? [opts.pending.filePath] : []);
-    const filePath = opts.pending?.filePath ?? changedFiles[0];
-    if (opts.expectedBaseRevision && opts.expectedBaseRevision !== baseRevision)
-      return {
-        status: 'conflicted',
-        filePath,
-        message: 'The proposal base revision has changed. Reopen the latest review.',
-      };
 
-    let isGitRepo = false;
+  const result = applyRecorded(workspaceRoot, opts, record).finally(() =>
+    applyingWorkspaces.delete(workspaceRoot)
+  );
+  applyingWorkspaces.set(workspaceRoot, { changeSetId: opts.changeSetId, result });
+  return result;
+}
+
+async function applyRecorded(
+  workspaceRoot: string,
+  opts: ApplyOptions,
+  interrupted: ChangeRecord | undefined
+): Promise<ApplyResult> {
+  const { changeSetId, acceptedHunks } = opts;
+  const proposal: SavedChangeSet = opts.pending ?? opts.remoteChangeSet ?? {};
+  const { patch, baseRevision } = proposal;
+  const changedFiles = proposal.changedFiles ?? (proposal.filePath ? [proposal.filePath] : []);
+  const filePath = proposal.filePath ?? changedFiles[0];
+  const removePending = () => {
+    if (opts.pending && pendingChangeSets.get(changeSetId) === opts.pending)
+      pendingChangeSets.delete(changeSetId);
+  };
+  const accepted = (hunks?: string[]): ApplyResult => {
+    removePending();
     try {
-      await fs.access(path.join(workspaceRoot, '.git'));
-      await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: workspaceRoot });
-      isGitRepo = true;
-    } catch {
-      isGitRepo = false;
+      writeRecord(workspaceRoot, 'changes', {
+        id: changeSetId,
+        state: 'accepted',
+        filePath,
+        acceptedHunks: hunks,
+      });
+    } catch (error) {
+      // The files show it too, so a later check finds the same answer.
+      console.error('[Runtime] An applied change could not be recorded:', error);
     }
+    return { status: 'accepted', filePath };
+  };
 
-    if (isGitRepo && patch && patch.trim() && baseRevision) {
-      const manager = new ChangeSetManager(workspaceRoot);
-      const status = await manager.applyChangeSet(
+  if (interrupted) {
+    const found = await inspectProposal(workspaceRoot, proposal, interrupted.acceptedHunks);
+    if (found === 'applied') return accepted(interrupted.acceptedHunks);
+    if (found === 'unclear') return { status: 'unknown', filePath, message: OUTCOME_UNKNOWN };
+    removeRecord(workspaceRoot, 'changes', changeSetId);
+  }
+
+  if (isProtectedProposal(proposal))
+    return { status: 'unavailable', message: 'This proposal contains protected content.' };
+  if (opts.expectedBaseRevision && opts.expectedBaseRevision !== baseRevision)
+    return {
+      status: 'conflicted',
+      filePath,
+      message: 'The proposal base revision has changed. Reopen the latest review.',
+    };
+
+  let isGitRepo = false;
+  try {
+    await fs.access(path.join(workspaceRoot, '.git'));
+    await runHostGit(['rev-parse', 'HEAD'], { root: workspaceRoot });
+    isGitRepo = true;
+  } catch {
+    isGitRepo = false;
+  }
+
+  /** Records the intention, runs the operation and removes the record if no file has changed. */
+  const recorded = async (apply: () => Promise<ApplyResult>): Promise<ApplyResult> => {
+    writeRecord(workspaceRoot, 'changes', {
+      id: changeSetId,
+      state: 'applying',
+      filePath,
+      acceptedHunks,
+    });
+    let result: ApplyResult;
+    try {
+      result = await apply();
+    } catch (error) {
+      const found = await inspectProposal(workspaceRoot, proposal, acceptedHunks).catch(
+        () => 'unclear' as const
+      );
+      if (found === 'applied') return accepted(acceptedHunks);
+      if (found === 'unclear') return { status: 'unknown', filePath, message: OUTCOME_UNKNOWN };
+      removeRecord(workspaceRoot, 'changes', changeSetId);
+      throw error;
+    }
+    if (result.status === 'accepted') return accepted(acceptedHunks);
+    removeRecord(workspaceRoot, 'changes', changeSetId);
+    if (result.status === 'rejected') removePending();
+    return result;
+  };
+
+  if (isGitRepo && patch && patch.trim() && baseRevision)
+    return recorded(async () => {
+      const status = await new ChangeSetManager(workspaceRoot).applyChangeSet(
         {
-          id: opts.changeSetId,
-          taskId: opts.remoteChangeSet?.taskId || opts.changeSetId,
+          id: changeSetId,
+          taskId: opts.remoteChangeSet?.taskId || changeSetId,
           baseRevision,
           status: 'pending',
           patch,
           changedFiles,
         },
-        opts.acceptedHunks
+        acceptedHunks
       );
-
-      if (status === 'conflicted') {
+      if (status === 'conflicted')
         return {
-          status: 'conflicted',
+          status,
           filePath,
           message: 'Merge conflict detected while applying changeset',
         };
-      }
-      if (status === 'rejected') {
-        removePending();
-        return { status: 'rejected', filePath };
-      }
-      removePending();
-      return { status: 'accepted', filePath };
-    }
+      return { status: status === 'rejected' ? 'rejected' : 'accepted', filePath };
+    });
 
-    if (patch || baseRevision)
-      return { status: 'unavailable', message: 'The Git workspace is unavailable for this patch.' };
-    if (opts.pending) {
-      if (Array.isArray(opts.acceptedHunks) && opts.acceptedHunks.length === 0) {
-        removePending();
-        return { status: 'rejected', filePath: opts.pending.filePath };
-      }
-      if (Array.isArray(opts.acceptedHunks))
-        return {
-          status: 'unavailable',
-          filePath,
-          message: 'This proposal supports whole-file approval only.',
-        };
-      const safePath = assertWorkspacePath(workspaceRoot, opts.pending.filePath);
-      let currentContent = '';
-      let exists = true;
-      try {
-        currentContent = await fs.readFile(safePath, 'utf8');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        exists = false;
-      }
-      if (
-        currentContent !== opts.pending.originalContent ||
-        (opts.pending.originalExists !== undefined && exists !== opts.pending.originalExists)
-      )
-        return {
-          status: 'conflicted',
-          filePath,
-          message:
-            'The original file changed after this proposal. Regenerate the change or restore the reviewed version.',
-        };
+  if (patch || baseRevision)
+    return { status: 'unavailable', message: 'The Git workspace is unavailable for this patch.' };
+  const { originalContent, originalExists, modifiedContent } = proposal;
+  if (filePath && originalContent !== undefined && modifiedContent !== undefined) {
+    if (Array.isArray(acceptedHunks) && acceptedHunks.length === 0) {
+      removePending();
+      return { status: 'rejected', filePath };
+    }
+    if (Array.isArray(acceptedHunks))
+      return {
+        status: 'unavailable',
+        filePath,
+        message: 'This proposal supports whole-file approval only.',
+      };
+    const { safePath, exists, content } = await readWorkspaceFile(workspaceRoot, filePath);
+    if (content !== originalContent || (originalExists !== undefined && exists !== originalExists))
+      return {
+        status: 'conflicted',
+        filePath,
+        message:
+          'The original file changed after this proposal. Regenerate the change or restore the reviewed version.',
+      };
+    return recorded(async () => {
       await fs.mkdir(path.dirname(safePath), { recursive: true });
-      await fs.writeFile(safePath, opts.pending.modifiedContent, {
+      await fs.writeFile(safePath, modifiedContent, {
         encoding: 'utf8',
         flag: exists ? 'w' : 'wx',
       });
-      removePending();
-      return { status: 'accepted', filePath: opts.pending.filePath };
-    }
-
-    return {
-      status: 'unavailable',
-      message: 'No applicable changeset is available in the runtime',
-    };
-  } finally {
-    applyingWorkspaces.delete(workspaceRoot);
+      return { status: 'accepted', filePath };
+    });
   }
+
+  return {
+    status: 'unavailable',
+    message: 'No applicable changeset is available in the runtime',
+  };
+}
+
+/** Proposals of one run that this process still has, except the ones that are already saved. */
+export function pendingProposals(workspaceRoot: string, runId: string, saved: string[]) {
+  return [...pendingChangeSets.values()]
+    .filter(
+      (pending) =>
+        pending.workspaceRoot === workspaceRoot &&
+        pending.runId === runId &&
+        !saved.includes(pending.id)
+    )
+    .map(proposalData);
+}
+
+/** The proposal as the website and the database get it. */
+function proposalData(pending: PendingChangeSet) {
+  const { id: changeSetId, workspaceRoot: _root, runId: _run, ...data } = pending;
+  return { changeSetId, ...data };
 }
 
 function loadEnvConfig() {
@@ -360,6 +504,7 @@ function isProtectedRoute(pathname: string): boolean {
     pathname.startsWith('/api/v1/exec/') ||
     pathname === '/api/v1/agent/run' ||
     pathname === '/api/v1/agent/task' ||
+    pathname.startsWith('/api/v1/agent/runs/') ||
     pathname.startsWith('/api/v1/changesets/')
   );
 }
@@ -406,6 +551,7 @@ export function createPairingRequestHandler(
 
     let workspaceId = '';
     let workspaceRoot = '';
+    let operations: OperationsClient | undefined;
     if (isProtectedRoute(pathname)) {
       const token = extractBearerToken(req);
       const grant = token ? tokenManager.verifyLocalGrant(token) : null;
@@ -441,6 +587,7 @@ export function createPairingRequestHandler(
         return;
       }
       workspaceId = grant.workspaceId;
+      operations = grant.operations;
       try {
         workspaceRoot = resolveWorkspaceRoot(workspaceId);
       } catch (err) {
@@ -537,7 +684,8 @@ export function createPairingRequestHandler(
       const tokenInfo = tokenManager.createLocalGrant(
         grant.workspaceId,
         grant.exp * 1000,
-        approval.checkAccess
+        approval.checkAccess,
+        approval.operations
       );
       res.setHeader('Cache-Control', 'no-store');
       res.writeHead(200);
@@ -736,12 +884,21 @@ export function createPairingRequestHandler(
       const executionId = parts.length === 6 ? parts[4] : '';
       const proc = executionId ? processManager.getProcess(executionId) : undefined;
       if (proc?.workspaceId === workspaceId) {
-        await processManager.killProcess(executionId, 'SIGKILL');
-        res.writeHead(200);
-        res.end(JSON.stringify({ ok: true, message: 'Process terminated' }));
+        if (await processManager.killProcess(executionId, 'SIGKILL')) {
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, message: 'Process terminated' }));
+        } else {
+          res.writeHead(504);
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: 'Docker did not confirm that the process stopped. It may still be running.',
+            })
+          );
+        }
       } else {
         res.writeHead(404);
-        res.end(JSON.stringify({ ok: false, error: 'Process not found or already exited' }));
+        res.end(JSON.stringify({ ok: false, error: 'Process not found' }));
       }
       return;
     }
@@ -786,6 +943,34 @@ export function createPairingRequestHandler(
         return;
       }
 
+      const taskId = body.taskId || crypto.randomUUID();
+      const runId = body.runId || crypto.randomUUID();
+      const isolationId = crypto.randomUUID();
+      let run: AgentRun | undefined;
+      try {
+        await fs.mkdir(workspaceRoot, { recursive: true });
+        run = AgentRun.start(workspaceRoot, runId, isolationId);
+      } catch (error) {
+        console.error('[Runtime] An agent run could not be recorded:', error);
+        res.writeHead(500);
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: 'The run could not be recorded, so it was not started.',
+          })
+        );
+        return;
+      }
+      if (!run) {
+        res.writeHead(409);
+        res.end(
+          JSON.stringify({ ok: false, error: 'This agent run was already started or cancelled' })
+        );
+        return;
+      }
+      const unresolved = new AbortController();
+      const signal = AbortSignal.any([run.signal, unresolved.signal]);
+
       const rawImage = body.image || (body.images && body.images[0]);
       let attachedImage: { mimeType: string; data: string } | undefined;
       if (rawImage) {
@@ -798,15 +983,10 @@ export function createPairingRequestHandler(
         }
       }
 
-      await fs.mkdir(workspaceRoot, { recursive: true });
-
       // Stream progress events as NDJSON
       res.setHeader('Content-Type', 'application/x-ndjson');
       res.setHeader('Transfer-Encoding', 'chunked');
       res.writeHead(200);
-
-      const taskId = body.taskId || crypto.randomUUID();
-      const runId = body.runId || crypto.randomUUID();
 
       const writeProgress = (payload: AgentTaskProgressPayload) => {
         try {
@@ -831,29 +1011,27 @@ export function createPairingRequestHandler(
         });
       }
 
-      const isolationId = crypto.randomUUID();
       let worktreePath: string | null = null;
       let worktreeManager: GitWorktreeManager | null = null;
-      let isolatedContainerId: string | undefined;
       let baseRevision: string | null = null;
       let executionRoot = workspaceRoot;
+      let usesSandbox = false;
+      let outcome: Pick<AgentTaskProgressPayload, 'state' | 'stepName' | 'message'>;
+      const toolRegistry = new ToolRegistry({ policy: toolPolicy });
 
       try {
         // Initialize isolated Git worktree only if workspaceRoot itself is a Git repo with a HEAD commit
         try {
           await fs.access(path.join(workspaceRoot, '.git'));
-          const { stdout: headSha } = await execFileAsync('git', ['rev-parse', 'HEAD'], {
-            cwd: workspaceRoot,
+          await dockerManager.protectGitMetadata(workspaceId, workspaceRoot);
+          const { stdout: headSha } = await runHostGit(['rev-parse', 'HEAD'], {
+            root: workspaceRoot,
           });
           const trimmedSha = headSha.trim();
           if (trimmedSha) {
             baseRevision = trimmedSha;
             worktreeManager = new GitWorktreeManager(workspaceRoot);
-            worktreePath = path.join(
-              os.tmpdir(),
-              'co-vibe-worktrees',
-              `${workspaceId}-${isolationId}`
-            );
+            worktreePath = worktreePathOf(workspaceRoot, isolationId);
             await fs.mkdir(path.dirname(worktreePath), { recursive: true });
             await worktreeManager.createWorktree(baseRevision, worktreePath);
             executionRoot = worktreePath;
@@ -906,34 +1084,76 @@ export function createPairingRequestHandler(
         await readFilesRecursively(executionRoot, '');
 
         // Initialize tool registry with worktree-scoped filesystem & sandboxed shell execution tools
-        const sandboxContainerKey = worktreePath ? `${workspaceId}-wt-${isolationId}` : workspaceId;
-        const sandboxExecutor: ShellCommandExecutor = async (command, args, opts) => {
-          if (!worktreePath)
+        const changedFiles = new Set<string>();
+        const gate = new OperationGate({
+          client: operations,
+          docker: dockerManager,
+          processes: processManager,
+          workspaceRoot,
+          workspaceId,
+          taskId,
+          runId,
+          executionRoot,
+          snapshotFolder: snapshotsOf(workspaceRoot, isolationId),
+          sandboxKey: isolationKey(workspaceRoot, isolationId),
+          noteSandbox: () => {
+            run.noteSandbox();
+            usesSandbox = true;
+          },
+          changedFiles: () => [...changedFiles].sort(),
+          report: (operation) =>
+            writeProgress({
+              taskId,
+              runId,
+              state: 'EXECUTING',
+              stepName: 'Approval',
+              message:
+                operation.status === 'pending'
+                  ? 'A command waits for approval'
+                  : `Command ${operation.status}`,
+              operation: { id: operation.id, status: operation.status },
+            }),
+          signal,
+        });
+        /** The only path from the agent to running code. */
+        const runApproved = async (request: OperationRequest) => {
+          // The person sees no question for these, so they have to be told why nothing ran.
+          const explain = (message: string) =>
+            writeProgress({ taskId, runId, state: 'EXECUTING', stepName: 'Approval', message });
+          if (!worktreePath) {
+            explain(
+              'A command was not run. Commands of the agent need a Git repository with at least one commit in the workspace folder.'
+            );
             throw new Error('AGENT_ISOLATION_REQUIRED: commands require an isolated Git worktree');
-          if (containsProtectedContent)
+          }
+          if (containsProtectedContent) {
+            explain(
+              'A command was not run, because the workspace has a protected file or something that looks like a secret.'
+            );
             throw new Error(
               'AGENT_PROTECTED_CONTEXT: commands require a workspace snapshot without protected files or recognized secrets'
             );
-          const containerId = await dockerManager.ensureWorkspaceContainer(
-            sandboxContainerKey,
-            executionRoot
-          );
-          isolatedContainerId = containerId;
-          const requestedCwd = opts?.cwd
-            ? assertWorkspacePath(executionRoot, opts.cwd)
-            : executionRoot;
-          const containerCwd = toContainerCwd(executionRoot, requestedCwd);
-          const execResult = await processManager.execCommand(containerId, [command, ...args], {
-            workspaceId: sandboxContainerKey,
-            cwd: containerCwd,
-            timeoutMs: opts?.timeoutMs ?? 60000,
-          });
-          return {
-            stdout: execResult.stdout,
-            stderr: execResult.stderr,
-            exitCode: execResult.exitCode,
-          };
+          }
+          try {
+            return await gate.run(request);
+          } catch (error) {
+            // The model would only see this as a failed tool, and would continue.
+            if (error instanceof OperationUnresolved) unresolved.abort(error);
+            throw error;
+          }
         };
+        const sandboxExecutor: ShellCommandExecutor = (command, args, opts) =>
+          runApproved({
+            tool: opts?.tool ?? 'run_command',
+            command: [command, ...args],
+            cwd: path
+              .relative(
+                executionRoot,
+                opts?.cwd ? assertWorkspacePath(executionRoot, opts.cwd) : executionRoot
+              )
+              .replace(/\\/g, '/'),
+            timeoutMs: opts?.timeoutMs,
+          });
 
         const { readFileTool, writeFileTool, listDirTool } = createFilesystemTools(executionRoot);
         const { runCommandTool, runTestsTool } = createShellTools({
@@ -948,21 +1168,14 @@ export function createPairingRequestHandler(
             let originalContent = '';
             let originalExists = true;
             const relPath = path.relative(executionRoot, safeExecPath).replace(/\\/g, '/');
-            if (worktreePath && baseRevision) {
-              try {
-                await execFileAsync('git', ['cat-file', '-e', baseRevision + ':' + relPath], {
-                  cwd: executionRoot,
-                });
-              } catch {
-                originalExists = false;
-              }
-              if (originalExists)
-                originalContent = (
-                  await execFileAsync('git', ['show', baseRevision + ':' + relPath], {
-                    cwd: executionRoot,
-                    maxBuffer: 16 * 1024 * 1024,
-                  })
-                ).stdout;
+            if (worktreeManager && worktreePath && baseRevision) {
+              const committed = await worktreeManager.readCommittedFile(
+                executionRoot,
+                baseRevision,
+                relPath
+              );
+              originalExists = committed !== null;
+              originalContent = committed ?? '';
             } else {
               try {
                 originalContent = await fs.readFile(safeExecPath, 'utf8');
@@ -983,9 +1196,7 @@ export function createPairingRequestHandler(
               await fs.mkdir(path.dirname(safeExecPath), { recursive: true });
               await fs.writeFile(safeExecPath, content, 'utf8');
 
-              await execFileAsync('git', ['--literal-pathspecs', 'add', '-N', '--', relPath], {
-                cwd: executionRoot,
-              }).catch(() => {});
+              await worktreeManager.trackNewFile(executionRoot, relPath).catch(() => {});
 
               patch = await worktreeManager.generatePatch(executionRoot, baseRevision, relPath);
               hunks = extractPatchHunkIds(patch);
@@ -993,8 +1204,12 @@ export function createPairingRequestHandler(
 
             const changeSetId = crypto.randomUUID();
             const createdAt = Date.now();
-            pendingChangeSets.set(changeSetId, {
+            changedFiles.add(relPath);
+            // No proposal appears after a cancellation.
+            signal.throwIfAborted();
+            const proposal: PendingChangeSet = {
               id: changeSetId,
+              runId,
               filePath: relPath,
               originalContent,
               originalExists,
@@ -1005,7 +1220,8 @@ export function createPairingRequestHandler(
               changedFiles: [relPath],
               ...(hunks && hunks.length > 0 ? { hunks } : {}),
               createdAt,
-            });
+            };
+            pendingChangeSets.set(changeSetId, proposal);
 
             writeProgress({
               taskId,
@@ -1014,25 +1230,13 @@ export function createPairingRequestHandler(
               stepName: 'Diff Review',
               message: `Proposed modifications to ${targetPath}`,
               percentage: 70,
-              diffData: {
-                changeSetId,
-                filePath: relPath,
-                originalContent,
-                originalExists,
-                createdAt,
-                modifiedContent: content,
-                ...(patch ? { patch } : {}),
-                ...(baseRevision ? { baseRevision } : {}),
-                changedFiles: [relPath],
-                ...(hunks && hunks.length > 0 ? { hunks } : {}),
-              },
+              diffData: proposalData(proposal),
             });
 
             return `File modification staged for ${targetPath}. Side-by-side diff awaiting human review before saving to disk.`;
           },
         };
 
-        const toolRegistry = new ToolRegistry();
         toolRegistry.register(readFileTool);
         toolRegistry.register(stagingWriteFileTool);
         toolRegistry.register(listDirTool);
@@ -1040,7 +1244,7 @@ export function createPairingRequestHandler(
         toolRegistry.register(runTestsTool);
 
         // Wire TestRunner validation when workspace has a runnable JS test suite
-        let validateTask: (() => Promise<{ passed: boolean; failedSpecs: any[] }>) | undefined;
+        let validateTask: (() => Promise<TestResult>) | undefined;
         try {
           const pkgRaw = await fs.readFile(path.join(executionRoot, 'package.json'), 'utf8');
           const pkg = JSON.parse(pkgRaw);
@@ -1049,12 +1253,24 @@ export function createPairingRequestHandler(
           if (hasTestRunner && worktreePath && !containsProtectedContent) {
             const runner = new TestRunner(processManager);
             validateTask = async () => {
-              const containerId = await dockerManager.ensureWorkspaceContainer(
-                sandboxContainerKey,
-                executionRoot
-              );
-              isolatedContainerId = containerId;
-              return runner.runTests(containerId, '/workspace');
+              // The agent may have changed this file, so it is read again each time.
+              const packageJson = await fs
+                .readFile(path.join(executionRoot, 'package.json'), 'utf8')
+                .catch(() => null);
+              try {
+                const { stdout, stderr, exitCode } = await runApproved({
+                  tool: 'automatic_tests',
+                  command: testCommandFor(packageJson),
+                  cwd: '',
+                });
+                return runner.parseOutput(stdout, stderr, exitCode);
+              } catch (error) {
+                if (error instanceof OperationNotRun)
+                  return { passed: false, failedSpecs: [], notRun: error.reason };
+                if (error instanceof OperationStopped)
+                  return { passed: false, failedSpecs: [], notRun: error.message };
+                throw error;
+              }
             };
           }
         } catch {
@@ -1077,35 +1293,76 @@ export function createPairingRequestHandler(
           workspaceFiles,
           validateTask,
           onProgress: writeProgress,
+          signal,
         });
 
         const result = await orchestrator.runTask(body.prompt, attachedImage);
 
-        writeProgress({
-          taskId,
-          runId,
+        outcome = {
           state: 'SUCCESS',
           stepName: 'Task Complete',
           message: redactSecrets(result) || 'Agent completed task successfully.',
-          percentage: 100,
-        });
+        };
       } catch (err: any) {
-        writeProgress({
-          taskId,
-          runId,
-          state: 'FAILED',
-          stepName: 'Execution Error',
-          message: redactSecrets(err?.message || String(err)),
-          percentage: 100,
-        });
-      } finally {
-        if (isolatedContainerId)
-          await dockerManager.removeContainer(isolatedContainerId).catch(() => {});
-        if (worktreeManager && worktreePath) {
-          await worktreeManager.removeWorktree(worktreePath).catch(() => {});
-          await fs.rm(worktreePath, { recursive: true, force: true }).catch(() => {});
-        }
-        res.end();
+        const lost = unresolved.signal.reason;
+        outcome =
+          lost && !run.signal.aborted
+            ? { state: 'FAILED', stepName: 'Execution Error', message: redactSecrets(lost.message) }
+            : signal.aborted
+              ? {
+                  state: 'CANCELLED',
+                  stepName: 'Task Cancelled',
+                  message: 'The agent has stopped. It changed none of your project files.',
+                }
+              : {
+                  state: 'FAILED',
+                  stepName: 'Execution Error',
+                  message: redactSecrets(err?.message || String(err)),
+                };
+      }
+
+      // A result is reported only when nothing of this run is active any more.
+      let stopped = true;
+      try {
+        await toolRegistry.settled();
+        // Each command removed its own sandbox. This finds one that could not be removed then.
+        if (usesSandbox)
+          await dockerManager.removeWorkspaceContainers(isolationKey(workspaceRoot, isolationId));
+      } catch (error) {
+        stopped = false;
+        console.error('[Runtime] The sandbox of an agent run could not be removed:', error);
+      }
+      if (worktreePath) await removeWorktree(workspaceRoot, isolationId);
+      if (outcome.state === 'CANCELLED' && !stopped) {
+        run.finish();
+      } else {
+        const state = { SUCCESS: 'completed', CANCELLED: 'cancelled' } as const;
+        run.finish(state[outcome.state as keyof typeof state] ?? 'failed', outcome.message);
+        writeProgress({ taskId, runId, ...outcome, percentage: 100 });
+      }
+      res.end();
+      return;
+    }
+
+    // POST /api/v1/agent/runs/:runId/cancel — Stop a run. Safe to repeat.
+    const cancelRoute = /^\/api\/v1\/agent\/runs\/([^/]+)\/cancel$/.exec(pathname);
+    if (cancelRoute && method === 'POST') {
+      try {
+        const report = await cancelRun(
+          workspaceRoot,
+          decodeURIComponent(cancelRoute[1]),
+          dockerManager
+        );
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true, ...report }));
+      } catch (error) {
+        res.writeHead(500);
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: redactSecrets(error instanceof Error ? error.message : String(error)),
+          })
+        );
       }
       return;
     }
@@ -1132,9 +1389,11 @@ export function createPairingRequestHandler(
           return;
         }
         const { acceptedHunks, expectedBaseRevision } = parsed.data;
-        const pending = pendingChangeSets.get(id);
-        if (pending?.workspaceRoot === workspaceRoot) {
+        const proposal = pendingChangeSets.get(id);
+        const pending = proposal?.workspaceRoot === workspaceRoot ? proposal : undefined;
+        if (pending || readRecord(workspaceRoot, 'changes', id)) {
           try {
+            await dockerManager.protectGitMetadata(workspaceId, workspaceRoot);
             const result = await applyChangeSetInWorkspace(workspaceRoot, {
               changeSetId: id,
               acceptedHunks,
@@ -1155,12 +1414,13 @@ export function createPairingRequestHandler(
               return;
             }
 
-            if (result.status === 'unavailable') {
+            if (result.status === 'unavailable' || result.status === 'unknown') {
               res.writeHead(409, { 'Content-Type': 'application/json' });
               res.end(
                 JSON.stringify({
                   ok: false,
                   success: false,
+                  ...(result.status === 'unknown' ? { code: 'CHANGESET_OUTCOME_UNKNOWN' } : {}),
                   error: result.message || 'Proposal unavailable',
                 })
               );
@@ -1172,7 +1432,7 @@ export function createPairingRequestHandler(
                 ok: true,
                 success: true,
                 status: result.status,
-                filePath: pending.filePath,
+                filePath: result.filePath,
               })
             );
           } catch (error) {
@@ -1197,6 +1457,11 @@ export function createPairingRequestHandler(
         if (applyingWorkspaces.has(workspaceRoot)) {
           res.writeHead(409);
           res.end(JSON.stringify({ ok: false, error: 'A changeset is being applied.' }));
+          return;
+        }
+        if (readRecord(workspaceRoot, 'changes', id)) {
+          res.writeHead(409);
+          res.end(JSON.stringify({ ok: false, error: 'This change may already be in the files.' }));
           return;
         }
         if (pendingChangeSets.get(id)?.workspaceRoot !== workspaceRoot) {
@@ -1228,7 +1493,7 @@ export function createPairingRequestHandler(
           return;
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        const { workspaceRoot: _root, ...review } = pending;
+        const { workspaceRoot: _root, runId: _run, ...review } = pending;
         res.end(JSON.stringify({ ok: true, changeset: review }));
         return;
       }

@@ -9,7 +9,15 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import { createPairingServer } from '../../apps/runtime/src/server/pairingServer.js';
 import { TokenManager } from '../../apps/runtime/src/auth/tokenManager.js';
-import { InMemoryAgentHistoryService } from '../../apps/api/src/services/agentHistoryService.js';
+import { DockerManager } from '../../apps/runtime/src/docker/DockerManager.js';
+import { ProcessManager } from '../../apps/runtime/src/process/ProcessManager.js';
+import { registerRuntimeRpcHandlers } from '../../apps/runtime/src/server/runtimeRpcHandlers.js';
+import type { RpcHandler, WorkerClient } from '../../apps/runtime/src/server/workerClient.js';
+import {
+  InMemoryAgentHistoryService,
+  replayableChange,
+  settleReview,
+} from '../../apps/api/src/services/agentHistoryService.js';
 
 const listen = (server: Server, port: number) =>
   new Promise<void>((resolveListen, reject) => {
@@ -98,6 +106,8 @@ test('agent panel consumes real runtime progress, stages changes, preserves stat
       response.end('{}');
       return;
     }
+    // Never answers, so only stopping the run can end it.
+    if (prompt.includes('Wait until stopped')) return;
     if (prompt.includes('Explain the greeting')) {
       response.end(
         JSON.stringify({
@@ -178,6 +188,52 @@ test('agent panel consumes real runtime progress, stages changes, preserves stat
       };
     },
   });
+  // Plays the Worker for decisions and cancellations. The runtime's own handlers do the work.
+  const handlers = new Map<string, RpcHandler>();
+  const dockerManager = new DockerManager();
+  registerRuntimeRpcHandlers(
+    {
+      registerRpcHandler: (method: string, handler: RpcHandler) => handlers.set(method, handler),
+    } as unknown as WorkerClient,
+    { dockerManager, processManager: new ProcessManager(dockerManager) }
+  );
+  const askRuntime = (
+    method: 'changeset.accept' | 'changeset.reject' | 'agent.cancel',
+    params: object
+  ) =>
+    handlers.get(method)!(params as Record<string, unknown>, {
+      type: 'rpc.request',
+      requestId: randomUUID(),
+      method,
+      workspaceId: workspace,
+      params: params as Record<string, unknown>,
+    }) as Promise<{ status: string; state: string; filePath?: string }>;
+  const decide = async (id: string, action: 'accept' | 'reject', body: object) => {
+    const change = (await history.getChangeSetById(id))!;
+    const save = async (
+      from: 'pending' | 'applying',
+      to: 'applying' | 'accepted' | 'rejected' | 'conflicted'
+    ) =>
+      expect(
+        await history.changeDecision(id, { status: [from] }, { status: to, decidedBy: user.id })
+      ).toBe(true);
+    if (action === 'accept') await save('pending', 'applying');
+    try {
+      const result = await askRuntime(`changeset.${action}`, {
+        changeSetId: id,
+        changeSet: replayableChange(change),
+        ...body,
+      });
+      await save(action === 'accept' ? 'applying' : 'pending', `${action}ed`);
+      await settleReview(history, change.taskId);
+      return { status: 200, json: { ok: true, success: true, ...result } };
+    } catch (error) {
+      const { code, message } = error as { code?: string; message: string };
+      if (code !== 'CHANGESET_CONFLICT') throw error;
+      await save('applying', 'conflicted');
+      return { status: 409, json: { ok: false, success: false, status: 'conflicted', message } };
+    }
+  };
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const shot = async (name: string) => {
@@ -254,7 +310,11 @@ test('agent panel consumes real runtime progress, stages changes, preserves stat
         return route.fulfill({
           json:
             request.method() === 'POST'
-              ? await history.createTask(workspace, request.postDataJSON().prompt)
+              ? await history.createTask(
+                  workspace,
+                  request.postDataJSON().prompt,
+                  request.postDataJSON()
+                )
               : { tasks: await history.listWorkspaceTasks(workspace) },
         });
       }
@@ -268,16 +328,31 @@ test('agent panel consumes real runtime progress, stages changes, preserves stat
         if (!subpath) return route.fulfill({ json: { task: await history.getTaskDetails(id) } });
         if (subpath === 'conversations') {
           const body = request.postDataJSON();
-          await history.addConversation(id, body.role, body.content);
+          await history.addConversation(id, body.role, body.content, undefined, body.id);
+          if (body.runId) await history.startRun(id, body.runId);
         } else if (subpath === 'status') {
           const body = request.postDataJSON();
-          await history.updateTaskStatus(id, body.status, body.error);
+          await history.updateTaskStatus(id, body.status, body.error, body.runId);
+        } else if (subpath === 'reconcile') {
+          return route.fulfill({ json: { ok: true, task: await history.getTaskDetails(id) } });
+        } else if (/^runs\/[^/]+\/cancel$/.test(subpath)) {
+          const runId = subpath.split('/')[1];
+          await history.requestCancel(id, runId);
+          const { state } = await askRuntime('agent.cancel', { runId });
+          await history.updateTaskStatus(id, state, undefined, runId);
+          return route.fulfill({ json: { ok: true, status: state } });
         } else {
           const progress = /^runs\/([^/]+)\/progress$/.exec(subpath);
           if (!progress) return route.fulfill({ status: 404, body: '' });
           await history.recordProgressEvent(id, progress[1], request.postDataJSON());
         }
         return route.fulfill({ json: { ok: true } });
+      }
+      const decision = /^\/api\/v1\/changesets\/([^/]+)\/(accept|reject)$/.exec(path);
+      if (decision) {
+        expect(request.headers().authorization).toBe('Bearer fixture-user-token');
+        const [, id, action] = decision as unknown as [string, string, 'accept' | 'reject'];
+        return route.fulfill(await decide(id, action, request.postDataJSON() ?? {}));
       }
       if (path.endsWith('/status'))
         return route.fulfill({ json: { status: { branch: 'main', modified: [] } } });
@@ -352,9 +427,11 @@ test('agent panel consumes real runtime progress, stages changes, preserves stat
     expect(verifiedStage).toBe(true);
     expect(modelCalls).toBe(3);
     expect(await readFile(join(root, file), 'utf8')).toBe(original);
+    // The panel shows the result first and saves it right after.
+    await expect
+      .poll(async () => (await history.listWorkspaceTasks(workspace)).map(({ status }) => status))
+      .toEqual(['awaiting_review']);
     const summaries = await history.listWorkspaceTasks(workspace);
-    expect(summaries).toHaveLength(1);
-    expect(summaries[0].status).toBe('awaiting_review');
     await shot('review');
     await agent.getByTestId('review-diff-button').click();
     await expect(page.getByTestId('diff-review-modal')).toBeVisible();
@@ -487,6 +564,17 @@ test('agent panel consumes real runtime progress, stages changes, preserves stat
     );
     await expect(agent.getByTestId('agent-outcome')).toContainText('Response complete');
     await shot('completed');
+    await agent.getByRole('button', { name: 'New conversation' }).click();
+    await prompt.fill('Wait until stopped');
+    await agent.getByRole('button', { name: 'Send prompt' }).click();
+    await expect(agent.getByTestId('agent-timeline')).toContainText('Querying LLM');
+    await agent.getByTestId('agent-stop-button').click();
+    await expect(agent.getByTestId('agent-outcome')).toContainText('Cancelled');
+    await expect(agent.getByTestId('agent-stop-button')).toBeHidden();
+    await expect
+      .poll(async () => (await history.listWorkspaceTasks(workspace))[0].status)
+      .toBe('cancelled');
+    await shot('cancelled');
     await agent.getByRole('button', { name: 'New conversation' }).click();
     await prompt.fill('Force provider failure');
     await agent.getByRole('button', { name: 'Send prompt' }).click();

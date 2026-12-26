@@ -932,6 +932,19 @@ Errors:
 | POST   | `/projects/:id/import` | owner/editor |
 | POST   | `/projects/:id/invite` | owner        |
 
+**Members.** People join with the project's collaboration code as editors (`POST /projects/join`). `/invite` does not exist.
+
+| Method | Path                              | Role   | Result                                                   |
+| ------ | --------------------------------- | ------ | -------------------------------------------------------- |
+| GET    | `/projects/:id/members`           | member | Names and roles. Only the owner receives email addresses |
+| PATCH  | `/projects/:id/members/:memberId` | owner  | Sets the role `editor` or `viewer`                       |
+| DELETE | `/projects/:id/members/:memberId` | owner  | Removes the person and returns the new `joinCode`        |
+
+- The Worker reads the requester's role from the database for each request. The write itself excludes owners, so an owner cannot be changed or removed, and nobody can be made an owner.
+- A removal replaces the collaboration code before it deletes the member. A join that began with the old code is undone. So the removed person needs the new code to return.
+- After a saved change, the Worker asks the project's rooms to close that person's connections with 4403. Their page then reads the new role. This is for speed only: the room checks membership for every operation, also if the signal is lost.
+- An outsider receives the same 403 for the members of a project that exists and of one that does not.
+
 Example project creation:
 
 ```json
@@ -992,6 +1005,59 @@ Acceptance request:
 ```
 
 The server must reject acceptance if the base revision is stale unless a fresh three-way/patch applicability check succeeds.
+
+Accepting saves the approval, then asks the caller's runtime, then saves the result. Answers new since TASK-062:
+
+| Status          | Fields                             | Meaning                                                                         |
+| --------------- | ---------------------------------- | ------------------------------------------------------------------------------- |
+| 409             | `code: RUN_CANCELLING`             | The run is being cancelled. Decide once it has stopped                          |
+| 409             | `code: CHANGESET_OUTCOME_UNKNOWN`  | The runtime cannot tell whether the files have the change. It stays `applying`  |
+| 409             | `status: conflicted`               | It did not fit, and no file changed                                             |
+| 503, 504 or 409 | `code: DECISION_NOT_SAVED`         | `applied` says what the files have. The result could not be saved               |
+| 504             | The runtime codes, with `applying` | The request may have run. Accepting again asks the same runtime, which knows it |
+
+Another member's unconfirmed approval, and an approval that lost against a rejection, also return 409.
+
+### Reporting about a run
+
+`PATCH /agent/tasks/:taskId/status` and the routes for progress, changes and messages accept reports only from the person who started the run.
+
+| Answer                   | Meaning                                                                                |
+| ------------------------ | -------------------------------------------------------------------------------------- |
+| 403 `NOT_YOUR_RUN`       | Another member started this run. Without a run ID, the newest run counts               |
+| 409 `RUN_IN_PROGRESS`    | A new run was refused, because another member's run in this conversation is unfinished |
+| 409 `STATUS_NOT_APPLIED` | The run has a result, or a newer run decides about the task                            |
+
+### Approving a command
+
+```text
+POST /agent/operations/:id/approve        body: { digest }
+POST /agent/operations/:id/reject         body: { digest }
+```
+
+Only the person who started the run can decide, with a current role of owner or editor. `GET /agent/tasks/:taskId` lists the operations of a task. The runtime uses its own routes with its signed grant and the header `X-CoVibe-Runtime-Protocol`:
+
+```text
+POST /runtime/operations                  propose
+GET  /runtime/operations/:id              read the decision
+POST /runtime/operations/:id/claim        start it, once
+POST /runtime/operations/:id/result       save how it ended
+```
+
+A proposal whose command starts a script that it does not show gets 422 `SCRIPT_NOT_SHOWN`. A refusal has a `code` and changes nothing. States, limits and guarantees are in ADR-018 in [architecture.md](architecture.md).
+
+### Stopping and checking a run
+
+```text
+POST /agent/tasks/:taskId/runs/:runId/cancel
+POST /agent/tasks/:taskId/reconcile
+```
+
+- **Cancel:** 200 when the run has ended, and `status` says how. 202 with `status: cancelling` and a `code` when the request is saved but not confirmed. 403 `NOT_YOUR_RUN` for anyone but the person who started the run. It is safe to repeat.
+- **Reconcile:** returns the task as it is saved after asking the caller's runtime. `unresolved` has a `code` and a `message` if something is still not certain. It never starts a run or applies a change.
+- The local runtime also offers `POST /api/v1/agent/runs/:runId/cancel`. The website uses it only if the Worker could not save the request.
+
+States and guarantees are in ADR-017 in [architecture.md](architecture.md).
 
 ## 13.5 Git
 
@@ -1165,6 +1231,8 @@ Mount only the workspace directory.
 
 Do not expose arbitrary host directories.
 
+The `.git` of the project, or of an agent's copy, is mounted read-only. A `.git` that is a link is refused. A sandbox that started before the project had a `.git` is removed before Git runs on the host.
+
 ## 16.3 Network
 
 Default policy should be restrictive. Dependency installation and Git operations may require outbound access, so network access is capability-driven rather than assumed safe.
@@ -1320,6 +1388,15 @@ The runtime receives a scoped capability for the requested Git operation rather 
 - container environment unless explicitly required and securely scoped.
 
 Push is approval-gated.
+
+## 19.5 Git in an untrusted project
+
+A sandbox and a cloned repository can control the project folder, so the runtime starts Git only through `packages/git/src/hostGit.ts` (BUG-039):
+
+- Git is started by its full path, for the `.git` of the project itself. An agent's copy uses the metadata in the project, never its own `.git`.
+- No hook, filter, monitor, merge program, external diff, text converter, signing program or background maintenance runs.
+- Writing a file that needs a filter fails. A change that needs a custom merge program is a conflict.
+- Git 2.31 or later is required.
 
 ---
 
@@ -1486,6 +1563,8 @@ interface AgentTool<Input, Output> {
 | `inspect_preview`        | preview.read |               20s |
 | `capture_preview`        | preview.read |               30s |
 | `inspect_runtime_errors` | runtime.read |               10s |
+
+`run_command`, `run_tests` and the automatic tests after a change also need a saved approval for that exact operation (ADR-018). A name alone allows nothing: a tool without a rule is refused.
 
 ## 22.2 Path validation
 
@@ -2974,9 +3053,44 @@ P0, M. Presence/cursors/selections synchronize.
 **RT-001 — Runtime pairing**  
 P0, M. Local runtime securely registers.
 
-The signed runtime credential includes the pairing account, runtime identity and workspace. `POST /api/v1/runtime/pairing/validate` accepts the Worker-issued runtime bearer credential and returns 204 for current owner/editor membership, 401 for an invalid credential, 403 for revoked access, or 503 when authorization is unavailable. Protected local runtime HTTP operations require a successful membership recheck. Existing deployments require a coordinated Worker/runtime update and new pairing.
+The signed runtime credential includes the pairing account, runtime identity and workspace. `POST /api/v1/runtime/pairing/validate` accepts the Worker-issued runtime bearer credential and returns 204 for current owner/editor membership, 401 for an invalid credential, 403 for revoked access, 503 when authorization is unavailable, and 403 for a runtime older than protocol version 2. Protected local runtime HTTP operations require a successful membership recheck. Existing deployments require a coordinated Worker/runtime update and new pairing.
 
-The Worker closes a runtime WebSocket with 1008 when access is revoked, which the daemon treats as final, and with 1013 when authorization is unavailable, which the daemon retries. Workspace UUIDs are lowercased before they are used as a room, grant or runtime key. A room reports failed document saves to its clients with message type 64 (`ROOM_SAVE_STATUS_MESSAGE`).
+The Worker closes a runtime WebSocket with 1008 when access is revoked, which the daemon treats as final, and with 1013 when authorization is unavailable, which the daemon retries. It also closes with 1008 when another connection replaces the runtime or the pairing expires, and with 1013 when the runtime was silent for 50 seconds.
+
+#### Runtime connection to the Worker
+
+The daemon keeps at most one connection, one attempt or one planned attempt for each pairing.
+
+| Event                                                      | What the daemon does                                                                     |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| An attempt reports `error` or `close`, or nothing for 10 s | Tries again, and asks the validation route above whether the pairing is still accepted   |
+| The validation route answers 401 or 403                    | Stops. The person has to pair again. Any other answer, or none, keeps the attempts going |
+| An open connection is lost                                 | Tries again. Three heartbeats without any message count as a loss                        |
+| The Worker closes with 1008                                | Stops                                                                                    |
+| The pairing expires, or the daemon stops                   | Stops, and removes its timers and connection                                             |
+
+When it stops for good by itself, it writes the reason once to its terminal: access revoked, pairing not accepted any more, pairing expired, or a newer runtime in use.
+
+It waits 1, 2 and then 5 seconds before each next attempt, and starts again with 1 second after a successful connection. Reconnecting never repeats a request or sends an earlier answer.
+
+A Git or changeset request that gets no result from the runtime answers with one of these codes. `code` is new since TASK-061:
+
+| Status | Code                      | Meaning                                                                             |
+| ------ | ------------------------- | ----------------------------------------------------------------------------------- |
+| 503    | `RUNTIME_OFFLINE`         | The runtime never received the request                                              |
+| 503    | `RUNTIME_DISCONNECTED`    | The connection was lost while reading Git status or a diff. It is safe to repeat    |
+| 504    | `RUNTIME_OUTCOME_UNKNOWN` | The connection was lost during a change. It may have run, so check before repeating |
+| 504    | `RUNTIME_TIMEOUT`         | No answer within 15 seconds, or 30 for a clone. A change may still finish           |
+
+The `message` for each case:
+
+- **Offline, unchanged:** Git requests return `Runtime daemon offline for workspace <workspace ID>`. Accepting a change returns `Workspace runtime is offline`.
+- **Timeout, new wording:** `The runtime did not answer within 15 seconds.`, or 30 for a clone. It replaces `Runtime RPC '<method>' timed out after <n>ms`.
+- **Connection lost, new:** `The connection to the runtime was lost before it answered.` Until TASK-061, Git requests and accepting a change returned the offline message with 503 in this case, and a rejection was saved.
+
+For every request except Git status and diff, the timeout and connection-lost messages continue with `It may still have finished. Check the result before you repeat it.`
+
+Workspace UUIDs are lowercased before they are used as a room, grant or runtime key. A room reports failed document saves to its clients with message type 64 (`ROOM_SAVE_STATUS_MESSAGE`).
 
 A collaboration room closes with 4403 when current membership does not permit the operation. The client reads its role again before it reconnects. The room closes with 1013 when membership cannot be read or the room is overloaded, and the client reconnects by itself. See ADR-015 in [architecture.md](architecture.md).
 

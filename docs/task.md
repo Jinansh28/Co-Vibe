@@ -21,7 +21,7 @@
 
 ```text
 Current Sprint:     UX Refinements & Pre-Deployment Hardening
-Current Task:       TASK-065 (Isolated staging, "Task 15") — repository changes implemented, awaiting review
+Current Task:       TASK-062 (durable changesets, cancellation, and approval before sensitive tools) — built and checked locally, waiting for review. No hosted test has run
 Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verification)
                     AUDIT — Final release-readiness audit complete (2026-09-23)
                     TASK-042 — Replace Email Invitation with Join Code (COMPLETE)
@@ -44,9 +44,10 @@ Completed Tasks:    TASK-001 through TASK-041 (TASK-040 pending live verificatio
                     TASK-059 — Playwright E2E Suite, CRDT Benchmark/Soak, DO Hardening & 80% Coverage Gate (CODE COMPLETE; LIVE DOCKER/AI VERIFIED, STAGING/E2E PENDING ENV)
                     TASK-060 — Require Runtime Confirmation for Change-Set Acceptance (COMPLETE)
                     NOTE: Audit (2026-11-26) reclassified TASK-040 as INCOMPLETE (STUB) and identified P0 wiring/hardening work (TASK-055..TASK-059).
-Next Task:          TASK-061 live Worker RPC, then TASK-062 durable outcomes, approval and cancellation, then the remaining TASK-059 staged release checks. The Zod remediation and staging prerequisites can proceed in parallel.
-Blocked Tasks:      - Staging deployment, migrations and hosted tests: the staging accounts do not exist, so `config/staging.manifest.json` is incomplete and every `staging:*` command stops. Production deployment is refused.
-                    - TASK-061 live RPC for Git and change sets uses a WebSocket opened by a separate Worker request. Local Wrangler reproduced the cross-request I/O restriction and a 503.
+Next Task:          The owner's review of the pull request, and the decision about production. All staging gates from 0 to 10 passed, the last one on 2026-12-26 ([final report](staging/gate-10-report.md)). Staging runs `f8caa8c`. Production has no environment yet, see the [launch plan](production-launch-plan.md), a proposal.
+Blocked Tasks:      - Hosted tests: they need their own approval and a staging deployment from the commit under test. Production deployment is refused.
+                    - TASK-061 is verified on staging, on one computer. Its acceptance test, `hosted-runtimes.spec.ts`, passed on staging on 2026-12-24 ([report](staging/gate-6e-report.md)). Gate 6 has passed, and so has gate 7 row 6.
+                    - TASK-062 passed its nine checks on staging in gate 7. No automatic hosted test for it exists.
 Known Risks:        - Long-lived 24h DO memory soak (`SOAK_DURATION_MS=86400000`) remains to be executed on staging Worker environment (local 60s soak `60159ms`/`894` cycles/`45849` persistedBytes/`70.88MB` peakHeapDelta and simulated-network CRDT bench `CRDT_NETWORK_DELAY_MS=50 CRDT_JITTER_MS=20` `p95=195.3ms` pass).
                     - Live Playwright E2E browser run (`COL-01`–`COL-03`, `CS-01`, `BUG-021`) and `AUTH-03` live verification require target staging/dev services and user credentials before production release.
 ```
@@ -2672,7 +2673,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 ### TASK-061 — Bind runtime credentials and enforce workspace and realtime roles (Priority P0)
 
-- **Status:** IMPLEMENTED — LIVE WORKER RPC AND STAGING VERIFICATION BLOCKED (2026-12-01)
+- **Status:** READY FOR REVIEW (2026-12-23). The Worker bridge, known as "Task 19", works locally. Staging verification is outstanding
 - **Depends on:** TASK-055, TASK-056, TASK-057
 
 - The web workspace requests a short-lived, single-use code from the authenticated Worker. An owner or editor enters it in the runtime terminal. The Worker checks workspace membership and the daemon's instance key before issuing dedicated runtime claims. The daemon issues a separate scope-bound local grant and uses authenticated scope for files, processes, agent runs, and change sets. Existing users must pair again. Browser grants are held in page memory. Pair again after a reload, account change, daemon restart, or 24-hour expiry. [Runtime setup](../README.md#development)
@@ -2680,11 +2681,16 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - Regression tests cover authorized editor and daemon paths, denied pairing for viewers and non-members, missing/mismatched/expired grants, cross-workspace resources, reply sender and replacement, and viewer writes after wake and reconnect. Local Wrangler and the real daemon verified terminal approval, Worker WebSocket registration, authorized loopback file access, denied missing or mismatched scope, and two room sync handshakes.
 - `pnpm test` and `pnpm test:coverage` passed 468 tests in 77 files. Coverage met the 80% gate with 83.46% statements and lines, 80.71% branches, and 83.86% functions. `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm build`, Playwright typechecking, and `pnpm test:e2e --list --reporter=list` passed. Three live Docker cases returned early because the daemon was unreachable during the suites.
 - Live Worker Git RPC returned 503 in local Wrangler after successful runtime registration. A native WebSocket from the upgrade request could not perform I/O from the later Git HTTP request. Sender binding is verified in the regression tests. Live bridged Git and change-set operations require an architectural decision for connection coordination. This tracks the remaining RPC portion of [SEC-03](audit.md#176-security-audit).
+- **Worker bridge, 2026-12-23.** One Durable Object now owns each user's runtime connection in a workspace, so any later request can use it: [ADR-016](architecture.md#adr-016--one-durable-object-owns-each-runtime-connection), [audit](audit.md#follow-up--task-061-runtime-connection-audit-2026-12-23), [local results](testing.md#task-061-verification--2026-12-23).
+  - **Worker:** `RuntimeConnection.ts` and `workspaceObject.ts` are new. `runtimeBridge.ts` and `runtimeWs.ts` use them. No configuration, binding, migration or environment variable changed, and `WorkspaceRoom.ts` is untouched.
+  - **Runtime:** `workerClient.ts` reconnects after three unanswered heartbeats.
+  - **Change to `changesets.ts`:** a rejection is no longer saved when the runtime received it and its answer is missing. It is still saved when no runtime is connected. How decisions are saved (BUG-030) did not change.
+  - **Not proven:** anything on staging. The release decision is still **NO-GO**.
 - `pnpm verify:staging` stopped because `STAGING_API_URL` is unset. Live Playwright requires the staging sign-ins, target services, and interactive runtime approval for both browser contexts. The existing staging CI job needs an approved way to exercise that approval.
 
 ### TASK-062 — Enforce agent approval and reconcile durable change-set outcomes (Priority P0)
 
-- **Status:** OPEN
+- **Status:** BUILT AND TESTED LOCALLY, STAGING PENDING. Parts 1, 2, 4 and 5 on 2026-12-23 ("Task 20"), part 3 on 2026-12-24
 - **Depends on:** TASK-060, TASK-061
 
 - Carry authorized scope and approval to sensitive tool execution. Propagate cancellation through provider, tool, and process boundaries.
@@ -2698,6 +2704,25 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 3. **Approval before sensitive tools.** The tool registry has no approval input. Accept when a sensitive tool cannot start without an approval bound to the actor, workspace, tool and arguments, and a denied, expired or mismatched approval causes no side effect.
 4. **Real cancellation.** A registry timeout settles the response while the tool keeps running. Accept when cancelling or timing out stops the provider request, tool and process, with no later file, process or Git effect.
 5. **Separate computers.** Each browser talks to its own machine's daemon. Task 13 used one shared daemon, so review by two people on two computers still needs a defined contract and a test.
+
+**Local result, 2026-12-23.** [Design](architecture.md#adr-017--durable-runs-cancellation-and-review-decisions), [audit](audit.md#follow-up--task-062-run-and-changeset-audit-2026-12-23), [test results](testing.md#task-062-verification--2026-12-23).
+
+- **Part 1:** decisions go through the Worker, which saves the approval before a file changes. The runtime keeps a journal, so a change is applied at most once per computer, also after a crash.
+- **Part 2:** the actual commit is saved with each proposal. A change that does not fit is reported as a conflict, and no file changes.
+- **Part 4:** a Stop button, a saved cancellation request, and a run that ends only when the model request, tool and command have stopped. The same applies to a tool that passes its time limit.
+- **Part 5:** the first saved decision is shared by all. Another member can apply an accepted change on their own computer. A rejected change cannot be applied.
+- **Main files:** migration 011, `agentRecovery.ts`, `agentHistoryService.ts` and `changesets.ts` in the Worker, `operationJournal.ts` and `agentRuns.ts` in the runtime, the agent package, and the agent panel and review window of the website.
+- **Deployment order:** migration 011, then the Worker, then the website and runtimes.
+- **Not proven:** anything on staging, and stopping a command in a real Docker sandbox. The release decision is still **NO-GO**.
+
+**Before part 3, 2026-12-23.** The approval design found that sandboxed code could run programs on the host through Git. An approval would have been worthless with that hole. It is fixed locally as [BUG-039](bugs.md#bug-039--code-in-the-sandbox-can-run-a-program-on-the-host-through-git).
+
+**Part 3, 2026-12-24.** [Design](architecture.md#adr-018--approval-before-sensitive-agent-tools), [audit](audit.md#follow-up--task-062-commands-of-the-agent-2026-12-24), [test results](testing.md#approval-before-sensitive-tools--2026-12-24).
+
+- **Done:** every command and test of the agent needs an approval by the person who started the run. It covers one exact operation, starts once, and expires after 30 minutes, or 2 minutes after the approval.
+- **Main files:** migration 012, `operations.ts` in the protocol package, `agentOperations.ts` in the Worker, `operationGate.ts` and `snapshots.ts` in the runtime, and `AgentOperations.tsx` in the website.
+- **Deployment order:** migrations 011 and 012, the Worker, the website, the runtimes. Older runtimes are refused.
+- **Not proven:** anything on staging, and Linux or macOS computers.
 
 ### TASK-063 — Outage classification, workspace identity and room persistence visibility (Priority P0)
 
@@ -2714,16 +2739,80 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Depends on:** TASK-063. Tracks BUG-026 ("Task 14"). The approved design is ADR-015 in [architecture.md](architecture.md).
 - **Done:** `roomAuthorization.ts` (queue and membership checks), `WorkspaceRoom.ts` (enforcement), `workspaceWs.ts` (verified identity headers), `projectService.ts` (`getWorkspaceRoles`). The web client reads its role again after close code 4403. No migration or UI redesign.
 - **Validation:** 665 tests in 92 files, two-Worker acceptance, the browser presence spec, typecheck, lint and build passed. Results and measurements are in [testing.md](testing.md).
+- **Audited again, 2026-12-24:** no path was found that uses an outdated role for documents or runtime requests, so only tests were added: `tests/acceptance/local/liveRoles.test.ts` and two in `roomAuthorization.test.ts`. [Results](testing.md#bug-026-second-audit--2026-12-24).
 - **Not done:** p95 overhead below 300 ms in dedicated staging, and acceptance on a deployed Worker. BUG-026 stays open until both pass.
 
 ### TASK-065 — Isolated staging environment (Priority P0)
 
-- **Status:** REPOSITORY CHANGES IMPLEMENTED, AWAITING REVIEW (2026-12-23). No cloud resource exists.
+- **Status:** MERGED to `main` in `3a902c0` (2026-12-23). It created no cloud resource.
 - **Depends on:** TASK-064. Known as "Task 15". The design is in [docs/staging](staging/architecture.md).
 - **Done:** CI fix, staging manifest and target checks, Worker self-check, runtime ownership per user, migration runner and 010, staging commands, and the manual staging workflow. Tracks BUG-031 to BUG-035.
 - **Validation:** see [testing.md](testing.md#task-065-verification--2026-12-23).
 - **Not done:** the p95 load test, the leftover-account command, and everything that needs real staging accounts.
 - **Next, each with its own approval:** create the accounts, fill in the manifest, migrate, deploy, run hosted tests, measure p95.
+
+### TASK-066 — Staging provisioning (Priority P0)
+
+- **Status:** IN PROGRESS (2026-12-23). Known as "Task 16". Depends on TASK-065.
+- **Done:** the merge and CI were verified, the `staging-infrastructure` branch was created, and tools and account access were checked without changing anything.
+- **Created and verified:** the GitHub `staging` environment, without secrets, the Supabase project, the Cloudflare account and the Pages project.
+- **Configured:** the manifest and the staging Worker file. `staging:check` passes. This proves the files agree, not that staging works.
+- **Supabase settings:** site and redirect addresses, sign-ups off and SSL enforcement are saved and checked.
+- **Keys:** the owner reports that both Supabase secret keys and the Cloudflare token passed their checks.
+- **Database:** the owner applied the first ten migrations with `staging:db:migrate` and reported that its final check passed. The dashboard showed the expected 15 tables. Migrations 011 and 012 followed on 2026-12-24, see the [gate 2 report](staging/gate-2-report.md).
+- **Deployed:** the owner deployed the Worker and the site from commit `78d75a7` on 2026-12-23. From outside, the Worker reports `staging`, that commit and a working database, and refuses a request without a sign-in. The site serves the matching build and names only the staging project and Worker. The public key is refused on all 15 tables. BUG-036 was found.
+- **Not proven:** sign-in, saving, collaboration, permission removal, runtime pairing and p95. No hosted test has run.
+- **Next:** the tests listed below, a staging-only AI key, and separate approval for the hosted tests. Those need the Worker and site redeployed from the commit under test.
+- **Still to build:** the load test. Its design is part of TASK-067, with the other tests that were listed here.
+- **Gates:** creating resources, migrating, deploying the Worker, deploying Pages and running hosted tests each need separate approval.
+
+### TASK-067 — Hosted acceptance preparation and load-test design (Priority P0)
+
+- **Status:** COMMITTED LOCALLY (2026-12-23). Known as "Task 17". Depends on TASK-066. Local work only.
+- **Test resources:** every hosted test records exact IDs in a local journal. `staging:test:leftovers` lists, and `staging:test:cleanup` deletes named IDs after a typed confirmation. See the [migration runbook](staging/migration-runbook.md#test-identities-and-cleanup).
+- **Acceptance scenarios:** member removal, large documents, failed writes and two runtimes, in `tests/acceptance/scenarios/`. The same scenarios run in two places: `tests/acceptance/local/` against local fakes, labelled `SIMULATED`, and `tests/e2e/hosted-*.spec.ts` against staging, labelled `HOSTED`.
+- **Load test:** [design proposal](staging/load-test-design.md) only. No collaboration code changed.
+- **Found, not fixed:** BUG-030 is recorded with evidence. BUG-037 and BUG-038 are new.
+- **Local result:** 69 of the 94 acceptance rehearsals pass. The other 25 are [expected failures](testing.md#expected-failures) for BUG-030, BUG-037 and TASK-061, and are not acceptance.
+- **Expected to fail on staging:** failed writes (BUG-030), Git and approvals through the Worker, and the existing runtime pairing test (both TASK-061).
+- **Not proven:** anything on staging. BUG-026 stays open and the release decision is still **NO-GO**.
+- **Next, each with its own approval:** the load-test design, the BUG-030 fix, a redeployment from the commit under test, and the hosted tests.
+
+### Reliability of the local acceptance tests — 2026-12-23
+
+- **Status:** READY FOR REVIEW. Test code only. Removes the four causes of intermittent failures that TASK-062 recorded.
+- **Files:** `roomClient.ts` and `local/localWorker.ts` in `tests/acceptance/`, with the new tests `local/roomClient.test.ts` and `local/localWorker.test.ts`.
+- **Validation:** [causes, fixes and results](testing.md#reliability-of-the-local-acceptance-tests--2026-12-23).
+- **Found:** BUG-040. A runtime stops reconnecting after one failed attempt. Fixed separately, see below. BUG-026 stays open and the release decision is still **NO-GO**.
+
+### BUG-040 — Runtime reconnection — 2026-12-23
+
+- **Status:** READY FOR REVIEW. Fixed and verified locally. No deployment, hosted test or migration.
+- **Cause, fix and limits:** [BUG-040](bugs.md#bug-040--a-runtime-stops-reconnecting-after-one-failed-attempt).
+- **Files:** `workerClient.ts`, `runtimePairing.ts` and `index.ts` in `apps/runtime/src/`. New tests `apps/runtime/tests/workerClientReconnect.test.ts` and `tests/acceptance/local/runtimeReconnect.test.ts`. `localWorker.ts` can now stay down for a given time.
+- **Validation:** [results](testing.md#bug-040-verification--2026-12-23).
+- **Still needed:** a check against a deployed Worker. The release decision is still **NO-GO**.
+- **Integration:** `integration/bug039-bug040` merges this fix with the one for BUG-039. [Combined results](testing.md#combined-verification-of-bug-039-and-bug-040--2026-12-24).
+
+### BUG-037 — Agent task status — 2026-12-24
+
+- **Status:** FIXED LOCALLY, STAGING PENDING. No migration, deployment or hosted test.
+- **Cause, fix and limits:** [BUG-037](bugs.md#bug-037--the-website-cannot-save-the-status-of-an-agent-task).
+- **Files:** `index.ts`, `routes/agentHistory.ts`, `services/agentHistoryService.ts` and `services/agentRecovery.ts` in `apps/api/src/`, and `AgentPanel.tsx`.
+- **Validation:** [results](testing.md#bug-037-verification--2026-12-24).
+- **Deploy** the Worker and the website from the same commit.
+
+### TASK-068 — Persistence integrity for agent history, decisions and branch names (Priority P0)
+
+- **Status:** READY FOR REVIEW (2026-12-23). Known as "Task 18". Fixes BUG-030 locally. No migration, deployment or hosted test.
+- **Root causes and design:** [BUG-030](bugs.md#bug-030--the-worker-reports-success-for-database-writes-that-failed).
+- **Worker:** `serviceErrors.ts`, `database.ts`, `agentHistoryService.ts`, `projectService.ts`, and the routes `agentHistory.ts`, `changesets.ts` and `git.ts`.
+- **Runtime:** `pairingServer.ts` and `runtimeRpcHandlers.ts` remember applied changes and started runs, in memory.
+- **Website:** `historyWriter.ts` is new and `AgentPanel.tsx` uses it. The layout did not change.
+- **Validation:** [local results](testing.md#task-068-verification--2026-12-23).
+- **Not proven:** behavior with a real PostgreSQL and on staging. BUG-030 stays open until the hosted failed-writes test passes, and the release decision is still **NO-GO**.
+- **Deployment note:** deploy the Worker before the website, and both from the same commit. An older website with the new Worker shows its notice about unsynchronized history for further messages.
+- **Left for their own tasks:** TASK-061 and BUG-037 (both since fixed locally), and TASK-062.
 
 ### Engineering audit follow-up — 2026-12-16
 
@@ -2853,3 +2942,64 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - Reconciled Task 13 with the source. The two failing browser cases are both in `tests/e2e/hosted-release.spec.ts`: `hosted identities, real Worker room and local runtime pairing` (TASK-061) and `hosted room denies document writes from a connection opened before role downgrade` (BUG-026). The skipped case is the staged lifecycle in `tests/e2e/workspace.spec.ts`.
 - Zod `3.25.76` is the single installed version. The advisory's patched release is `4.6.6`, a major-version migration that must preserve agent tool schemas (BUG-015).
 - New findings are BUG-027, BUG-028 and BUG-029. TASK-062 is expanded above. The release decision remains **NO-GO**.
+
+### Zod security upgrade — 2026-12-24
+
+- **Status:** Complete locally. The production dependency audit of 2026-12-24 has no critical or high finding.
+- Upgraded Zod from 3.25.76 to 4.6.7 in `apps/api`, `packages/agent` and `packages/protocol`. No other entry in `pnpm-lock.yaml` changed. The conversion of tool schemas (BUG-015) reads the structures of Zod 4, and IDs use `z.guid()`, which accepts the same IDs as before.
+- Added `packages/protocol/tests/validation.test.ts` and an exact check of the tool declarations. Results and differences are in [testing.md](testing.md#zod-467-upgrade--2026-12-24).
+- Every list in the request schemas has a maximum (`packages/protocol/src/limits.ts`), because Zod only stops early at such a list. A test fails if a new schema of the protocol package has none.
+
+### BUG-042: hidden script in the approval card — 2026-12-24
+
+- **Status:** Fixed locally, staging pending. Details, limits and tests are in [bugs.md](bugs.md).
+- The runtime, the Worker and the website now refuse a command whose script is not shown. The runtime runs only its own proposal.
+
+### BUG-029: large documents are saved — 2026-12-24
+
+- **Status:** Fixed locally, staging pending. Details, limits and tests are in [bugs.md](bugs.md).
+- A room saves a document above 120,000 bytes in parts, in one transaction, up to 7,680,000 bytes.
+
+### BUG-036: no other site can embed the web app — 2026-12-24
+
+- **Status:** Fixed locally, staging pending. Details and tests are in [bugs.md](bugs.md).
+- `apps/web/public/_headers` forbids frames on other sites. It takes effect with the next website deployment.
+
+### BUG-038: a room answers a client that leaves — 2026-12-24
+
+- **Status:** Fixed locally, staging pending. Details and tests are in [bugs.md](bugs.md).
+- An edit sent just before the connection closes is still checked, saved and shared.
+
+### BUG-043: a terminal on Linux can change the project — 2026-12-24
+
+- **Status:** Fixed, and verified with real Docker on Linux in CI (`996cf43`). Staging pending. Details and limits are in [bugs.md](bugs.md), the decision is [ADR-019](architecture.md#adr-019--the-account-of-a-terminals-sandbox-on-linux).
+- On Linux, the sandbox of a person's terminal runs as the account that started the runtime. Root, rootless Docker and user namespaces are refused. The agent's sandbox is unchanged.
+- **Next:** the owner decides about the [staging rollout and acceptance plan](staging/rollout-plan.md). Nothing in it has been approved or run.
+
+### BUG-044: a stopped command is reported as stopped — 2026-12-24
+
+- **Status:** Fixed locally, staging pending. Details and tests are in [bugs.md](bugs.md).
+- Found because the CI run after BUG-043 failed once in `TEST-RUN-002`.
+- Second part, during gate 0: a stop that Docker did not confirm is reported as "may still be running", never as stopped. The kill route answers 504 in that case.
+
+### Staging gates 0 to 5 — 2026-12-24
+
+- **Status:** Done. Reports: [gate 0](staging/gate-0-report.md), [gate 1](staging/gate-1-report.md), [gate 2](staging/gate-2-report.md), [gate 3](staging/gate-3-report.md), [gate 4](staging/gate-4-report.md), [gate 5](staging/gate-5-report.md).
+- **Changed on staging:** the database, with migrations 011 and 012, and the Worker and the site, now `000f2e7`, with the fix for BUG-046 ([step 6d](staging/gate-6d-report.md)). The way back is `84cfa9f`. One test account, project and workspace exist until gate 10. No fix is verified there yet.
+- **BUG-045:** the hosted tests get the browser permission, the approved sandbox image by digest, and checks that stop before the first account. Files: `scripts/staging/tests.ts`, `tests/e2e/localRuntimePermission.ts`, `tests/e2e/hostedTarget.ts`, `staging.yml`.
+- **Gate 6 did not pass:** 5 of 9 hosted tests passed, 4 failed while pairing, see the [report](staging/gate-6-report.md). The cause is very likely [BUG-046](bugs.md#bug-046--a-computer-with-a-slightly-slow-clock-cannot-pair).
+- **BUG-046:** fixed locally, staging pending. A runtime accepts a grant if its clock is at most 30 seconds behind, and says why a pairing failed. Files: `packages/protocol/src/runtime.ts`, `apps/runtime/src/server/runtimePairing.ts`, and the hosted tests for the reason.
+- **Second hosted run:** 6 passed, 1 failed, 2 did not run, see the [report](staging/gate-6e-report.md). Every pairing worked. The failure is an outdated line in the test, [BUG-047](bugs.md#bug-047--a-hosted-test-expects-the-former-answer-to-a-repeated-approval).
+- **BUG-047:** fixed locally, staging pending. Files: `tests/acceptance/scenarios/reviewDecisions.ts`, its local test, `tests/e2e/hosted-release.spec.ts` and `apps/runtime/tests/pairing.test.ts`.
+- **Next:** the owner decides about publishing that commit and repeating all 9 tests.
+- **Open for the owner:** a second tester and a Linux computer.
+
+### Member management in the product — 2026-12-25
+
+**Status: IMPLEMENTED LOCALLY — STAGING PENDING.** The owner sees everybody with access on the project card under "Members", makes a person an editor or a viewer, and removes a person. Other members see the list without email addresses or controls. The rules are in [trd.md](trd.md#132-projects). No migration is needed.
+
+- **Found on the way:** the collaboration code stayed valid after a removal, so a removed person could join again as an editor. A removal now replaces the code. New codes come from a cryptographic random source instead of `Math.random`.
+- **Tests:** `projectMembers.test.ts` (who may do what), `memberManagement.test.ts` (real Worker and room in the local engine, simulated database, with races and failures), `MembersDialog.test.tsx`.
+- **Linux CI for `b2d1eaf`:** 1,637 passed, 0 failed, 1 skipped (1,638 in 146 files). The three test files ran there with 11, 8 and 5 tests.
+- **Not included:** transferring ownership, leaving a project, and invitations by email.
+- **Acceptance:** rows 4 and 18 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers) with two people on staging.

@@ -6,16 +6,51 @@ import {
   type RuntimeRpcResponse,
 } from '@co-vibe/protocol';
 import { redactSecrets } from '@co-vibe/security';
+import type { CheckRuntimeGrantAccess } from '../auth/tokenManager.js';
 
 export type ConnectionState =
   'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'closed';
+
+/** Why the client stopped for good. `refused` also covers a pairing that is not valid any more. */
+export type StopReason = 'revoked' | 'expired' | 'replaced' | 'refused';
+
+/** What the Worker says when it ends a connection for good. */
+const FINAL_CLOSES: Record<string, StopReason> = {
+  'Runtime access revoked': 'revoked',
+  'Runtime pairing expired': 'expired',
+  'Runtime connection replaced': 'replaced',
+};
+
+const STOP_MESSAGES: Record<StopReason, string> = {
+  revoked:
+    'Your access was revoked. You were removed from the project, or your role may not use a runtime any more. Ask the owner of the project for access, then pair again from the browser.',
+  refused:
+    'The Worker does not accept this pairing any more. Your access may have been revoked. Check in the browser that you can still open the project, then pair again.',
+  expired: 'The pairing expired. Pair again from the browser.',
+  replaced: 'A newer runtime of yours was paired with this workspace and is used instead.',
+};
+
+/** The text for the terminal. It holds nothing that came from the Worker. */
+export const describeStop = (workspaceId: string, reason: StopReason): string =>
+  `[Runtime Daemon] Disconnected from workspace ${workspaceId}. ${STOP_MESSAGES[reason]}`;
+
+/** After this many heartbeats without any message from the Worker, the connection is dead. */
+const MAX_UNANSWERED_HEARTBEATS = 3;
 
 export interface WorkerClientOptions {
   workerUrl: string;
   token: string | (() => string | null);
   grant: Pick<RuntimeGrant, 'workspaceId' | 'exp'>;
   heartbeatIntervalMs?: number;
+  /** The delay before each attempt. The last one repeats. A successful connection starts over. */
   reconnectBackoffMs?: number[];
+  /** An attempt that has not opened by then has failed. Node may report nothing at all. */
+  connectTimeoutMs?: number;
+  /**
+   * Asks whether the pairing is still accepted. A WebSocket does not tell why the Worker did not
+   * accept it, so without this the client would repeat a refused pairing until it expires.
+   */
+  checkAccess?: CheckRuntimeGrantAccess;
   webSocketCtor?: typeof WebSocket;
 }
 
@@ -44,6 +79,10 @@ export class WorkerClient {
   private grant: WorkerClientOptions['grant'];
   private heartbeatIntervalMs: number;
   private reconnectBackoffMs: number[];
+  private connectTimeoutMs: number;
+  private checkAccess: CheckRuntimeGrantAccess | undefined;
+  private stopReason: StopReason | null = null;
+  private checkingAccess = false;
   private WebSocketCtor: typeof WebSocket;
 
   private socket: WebSocket | null = null;
@@ -51,7 +90,9 @@ export class WorkerClient {
   private reconnectAttempts: number = 0;
 
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private unansweredHeartbeats = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private connectTimer: ReturnType<typeof setTimeout> | undefined;
 
   private stateListeners: Set<StateChangeListener> = new Set();
   private messageListeners: Set<MessageListener> = new Set();
@@ -63,6 +104,8 @@ export class WorkerClient {
     this.grant = options.grant;
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15000;
     this.reconnectBackoffMs = options.reconnectBackoffMs ?? [1000, 2000, 5000];
+    this.connectTimeoutMs = options.connectTimeoutMs ?? 10_000;
+    this.checkAccess = options.checkAccess;
     this.WebSocketCtor = options.webSocketCtor || (globalThis as any).WebSocket;
 
     if (!this.WebSocketCtor) {
@@ -78,6 +121,11 @@ export class WorkerClient {
 
   public getState(): ConnectionState {
     return this.state;
+  }
+
+  /** Null unless the client itself stopped for good. */
+  public getStopReason(): StopReason | null {
+    return this.stopReason;
   }
 
   public onStateChange(listener: StateChangeListener): () => void {
@@ -99,20 +147,16 @@ export class WorkerClient {
 
   public connect(): void {
     if (this.grant.exp * 1000 <= Date.now()) {
-      this.disconnect();
+      this.stop('expired');
       return;
     }
-    if (
-      this.state === 'connected' ||
-      this.state === 'connecting' ||
-      (this.state === 'reconnecting' && this.reconnectTimer !== null)
-    ) {
-      return;
-    }
+    // One connection or attempt at a time, or one timer that will start the next attempt.
+    if (this.socket || this.reconnectTimer) return;
 
     if (this.state === 'closed') {
       // Re-opening from closed state
       this.reconnectAttempts = 0;
+      this.stopReason = null;
     }
 
     const token = this.getToken();
@@ -120,27 +164,38 @@ export class WorkerClient {
     if (token) targetUrl.searchParams.set('token', token);
     else targetUrl.searchParams.delete('token');
 
-    const newState: ConnectionState = this.reconnectAttempts > 0 ? 'reconnecting' : 'connecting';
-    this.setState(newState);
-
+    let socket: WebSocket;
     try {
-      this.socket = new this.WebSocketCtor(targetUrl.toString());
+      socket = new this.WebSocketCtor(targetUrl.toString());
     } catch (err) {
       this.handleDisconnect();
       return;
     }
 
-    const socket = this.socket;
+    this.socket = socket;
+    let opened = false;
+    /** The first sign of a loss ends this socket. Whatever it reports later has no effect. */
+    const lost = () => {
+      if (this.socket !== socket) return;
+      this.handleDisconnect();
+      if (!opened) void this.stopIfRevoked();
+    };
+    this.connectTimer = setTimeout(lost, this.connectTimeoutMs);
+
     socket.onopen = () => {
+      if (this.socket !== socket) return;
+      opened = true;
+      clearTimeout(this.connectTimer);
       this.reconnectAttempts = 0;
-      this.setState('connected');
       this.startHeartbeat();
+      this.setState('connected');
     };
 
     socket.onmessage = (event: MessageEvent) => {
       if (this.socket !== socket) return;
+      this.unansweredHeartbeats = 0;
       if (this.grant.exp * 1000 <= Date.now()) {
-        this.disconnect();
+        this.stop('expired');
         return;
       }
       let data: unknown = event.data;
@@ -170,15 +225,17 @@ export class WorkerClient {
       });
     };
 
-    socket.onerror = () => {
-      // socket.onclose will trigger reconnection logic
-    };
+    // Node 22 reports a failed attempt with `error` only, so this cannot wait for `close`.
+    socket.onerror = lost;
 
     socket.onclose = (event) => {
       if (this.socket !== socket) return;
-      if (event?.code === 1008) this.disconnect();
-      else this.handleDisconnect();
+      if (event?.code === 1008) this.stop(FINAL_CLOSES[event.reason] ?? 'refused');
+      else lost();
     };
+
+    // Last, because a listener may disconnect the client again.
+    this.setState(this.reconnectAttempts > 0 ? 'reconnecting' : 'connecting');
   }
 
   public send(payload: unknown): void {
@@ -190,28 +247,19 @@ export class WorkerClient {
     this.socket.send(messageStr);
   }
 
-  public disconnect(): void {
-    this.setState('closed');
-    this.stopHeartbeat();
+  /** Ends the connection for good. The reason is known before the listeners hear about it. */
+  private stop(reason: StopReason): void {
+    this.stopReason = reason;
+    this.disconnect();
+  }
 
+  public disconnect(): void {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-
-    if (this.socket) {
-      const sock = this.socket;
-      this.socket = null;
-      sock.onopen = null;
-      sock.onmessage = null;
-      sock.onerror = null;
-      sock.onclose = null;
-      try {
-        sock.close();
-      } catch (_e) {
-        // Socket already closed or errored
-      }
-    }
+    this.releaseSocket();
+    this.setState('closed');
   }
 
   public getBackoffDelay(): number {
@@ -310,38 +358,60 @@ export class WorkerClient {
     }
   }
 
-  private handleDisconnect(): void {
+  /** Ends the current socket and its timers. It can report nothing to this client afterwards. */
+  private releaseSocket(): void {
     this.stopHeartbeat();
+    clearTimeout(this.connectTimer);
+    const socket = this.socket;
+    if (!socket) return;
     this.socket = null;
-
-    if (this.state === 'closed') {
-      return;
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onerror = null;
+    socket.onclose = null;
+    try {
+      socket.close();
+    } catch {
+      // The socket may already be closed.
     }
+  }
 
+  /** Plans the next attempt. It restores the connection only, and never repeats an operation. */
+  private handleDisconnect(): void {
+    this.releaseSocket();
     const delay = this.getBackoffDelay();
     this.reconnectAttempts++;
-    this.setState('reconnecting');
-
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-    }
-
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      if (this.state !== 'closed') {
-        this.connect();
-      }
+      this.connect();
     }, delay);
+    this.setState('reconnecting');
+  }
+
+  /** Stops the client if the Worker refuses its pairing. Attempts continue during the check. */
+  private async stopIfRevoked(): Promise<void> {
+    if (!this.checkAccess || this.checkingAccess) return;
+    this.checkingAccess = true;
+    const access = await this.checkAccess().catch(() => 'unavailable' as const);
+    this.checkingAccess = false;
+    if (access === 'revoked' && this.state === 'reconnecting') this.stop('refused');
   }
 
   private startHeartbeat(): void {
     this.stopHeartbeat();
+    this.unansweredHeartbeats = 0;
     this.heartbeatTimer = setInterval(() => {
       if (this.grant.exp * 1000 <= Date.now()) {
-        this.disconnect();
+        this.stop('expired');
+        return;
+      }
+      if (this.unansweredHeartbeats >= MAX_UNANSWERED_HEARTBEATS) {
+        // A lost network can leave a socket open without any event, so silence counts as a loss.
+        this.handleDisconnect();
         return;
       }
       if (this.state === 'connected' && this.socket) {
+        this.unansweredHeartbeats++;
         try {
           this.send({
             id: `ping-${Date.now()}`,

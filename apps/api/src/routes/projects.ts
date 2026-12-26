@@ -1,7 +1,12 @@
-import { Hono } from 'hono';
-import { CreateProjectSchema, JoinProjectSchema } from '@co-vibe/protocol';
+import { Hono, type Context } from 'hono';
+import {
+  CreateProjectSchema,
+  JoinProjectSchema,
+  UpdateProjectMemberSchema,
+} from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
-import { getProjectService } from '../services/projectService.js';
+import { getProjectService, type ChangeMemberResult } from '../services/projectService.js';
+import { closeMemberSockets } from '../services/roomAccess.js';
 
 export const projectRoutes = new Hono<Env>();
 
@@ -42,7 +47,7 @@ projectRoutes.post('/', async (c) => {
     return c.json(
       {
         error: 'Bad Request',
-        message: result.error.errors[0]?.message || 'Validation failed',
+        message: result.error.issues[0]?.message || 'Validation failed',
         details: result.error.format(),
       },
       400
@@ -123,7 +128,7 @@ projectRoutes.post('/join', async (c) => {
     return c.json(
       {
         error: 'Bad Request',
-        message: parseResult.error.errors[0]?.message || 'Validation failed',
+        message: parseResult.error.issues[0]?.message || 'Validation failed',
         details: parseResult.error.format(),
       },
       400
@@ -148,4 +153,54 @@ projectRoutes.post('/join', async (c) => {
     { project: projectForMember(result.project, result.member.role), member: result.member },
     201
   );
+});
+
+const MEMBER_ERRORS = {
+  invalid_id: [400, 'Bad Request', 'Invalid UUID format'],
+  forbidden: [403, 'Forbidden', 'Only the project owner can manage members'],
+  not_found: [404, 'Not Found', 'This person is no longer a member of the project'],
+  owner_protected: [409, 'Conflict', 'The project owner cannot be changed or removed'],
+} as const;
+
+/** The database already holds the change. Open pages of that person follow it right away. */
+async function memberChanged(c: Context<Env>, result: ChangeMemberResult) {
+  if (result.status !== 'ok') {
+    const [status, error, message] = MEMBER_ERRORS[result.status];
+    return c.json({ error, message }, status);
+  }
+  await closeMemberSockets(c.env, result.workspaceIds, result.authUserId);
+  c.header('Cache-Control', 'private, no-store');
+  return c.json({ ok: true, ...(result.joinCode ? { joinCode: result.joinCode } : {}) });
+}
+
+// GET /api/v1/projects/:id/members - Everybody with access, for any member
+projectRoutes.get('/:id/members', async (c) => {
+  c.header('Cache-Control', 'private, no-store');
+  const service = getProjectService(c.env);
+  const result = await service.listMembers(c.req.param('id'), c.get('authUser').sub);
+  if (result.status === 'invalid_id')
+    return c.json({ error: 'Bad Request', message: 'Invalid UUID format' }, 400);
+  if (result.status === 'forbidden')
+    return c.json({ error: 'Forbidden', message: 'User is not a member of this project' }, 403);
+  return c.json({ members: result.members });
+});
+
+// PATCH /api/v1/projects/:id/members/:memberId - The owner changes a role
+projectRoutes.patch('/:id/members/:memberId', async (c) => {
+  const input = UpdateProjectMemberSchema.safeParse(await c.req.json().catch(() => null));
+  if (!input.success)
+    return c.json({ error: 'Bad Request', message: 'The role must be editor or viewer' }, 400);
+  const { id, memberId } = c.req.param();
+  const service = getProjectService(c.env);
+  return memberChanged(
+    c,
+    await service.changeMemberRole(id, c.get('authUser').sub, memberId, input.data.role)
+  );
+});
+
+// DELETE /api/v1/projects/:id/members/:memberId - The owner removes a member
+projectRoutes.delete('/:id/members/:memberId', async (c) => {
+  const { id, memberId } = c.req.param();
+  const service = getProjectService(c.env);
+  return memberChanged(c, await service.removeMember(id, c.get('authUser').sub, memberId));
 });

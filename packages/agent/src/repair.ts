@@ -1,8 +1,9 @@
 import { AgentStateMachine } from './state-machine.js';
-import { TestResult, formatTestFailures } from './validation.js';
+import { TestResult, formatTestFailures, withoutTests } from './validation.js';
 import { ContextRetriever } from '@co-vibe/context';
 import { AgentTaskProgressPayload } from '@co-vibe/protocol';
-import { AIProvider, AIMessage } from './model/interface.js';
+import { finalAnswer, MAX_STEPS } from './answer.js';
+import { AIProvider, AIMessage, GenerateResponse } from './model/interface.js';
 import { ToolRegistry } from './tools/registry.js';
 import { isSensitiveWorkspacePath, redactSecrets } from '@co-vibe/security';
 
@@ -20,6 +21,7 @@ export interface RepairLoopOptions {
     percentage?: number
   ) => void;
   maxAttempts?: number;
+  signal?: AbortSignal;
 }
 
 export async function runRepairLoop(
@@ -67,16 +69,19 @@ export async function runRepairLoop(
     await options.stateMachine.transition('executing');
 
     let loopCount = 0;
-    const MAX_LOOPS = 5;
+    let response: GenerateResponse | undefined;
 
-    while (loopCount < MAX_LOOPS) {
+    while (loopCount < MAX_STEPS) {
       loopCount++;
+      options.signal?.throwIfAborted();
 
-      const response = await options.provider.generate({
+      response = await options.provider.generate({
         model: 'default',
         messages,
         tools,
+        signal: options.signal,
       });
+      options.signal?.throwIfAborted();
 
       messages.push(response.message);
 
@@ -103,7 +108,11 @@ export async function runRepairLoop(
             continue;
           }
 
-          const toolResult = await options.toolRegistry.executeTool(call.function.name, args);
+          const toolResult = await options.toolRegistry.executeTool(
+            call.function.name,
+            args,
+            options.signal
+          );
 
           messages.push({
             role: 'tool',
@@ -117,15 +126,24 @@ export async function runRepairLoop(
       }
     }
 
+    const answer = finalAnswer(messages, response);
     await options.stateMachine.transition('validating');
     currentFailure = await options.validateTask();
+    options.signal?.throwIfAborted();
 
+    if (currentFailure.notRun) {
+      options.onProgress?.(
+        'EXECUTING',
+        'Tests not run',
+        `The repair was not tested: ${currentFailure.notRun}`,
+        95
+      );
+      return withoutTests(answer.text, currentFailure.notRun);
+    }
     if (currentFailure.passed) {
       if (options.onProgress)
         options.onProgress('SUCCESS', 'Repair Successful', 'Tests passed after repair', 100);
-      return (
-        redactSecrets(messages[messages.length - 1].content) || 'Repair completed successfully.'
-      );
+      return redactSecrets(answer.text) || 'Repair completed successfully.';
     }
   }
 

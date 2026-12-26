@@ -102,14 +102,14 @@ Unit tests validate pure functions, security policies, state machines, and data 
 
 All API endpoints under `/api/v1` are tested against standard scenario matrices to guarantee resilient error handling.
 
-| Category                            | Happy Path                                     | Validation Failure                           | Auth Failure                                | Authz Failure                  | Duplicate Request                             | Malformed Request                  | Database Failure                         |
-| ----------------------------------- | ---------------------------------------------- | -------------------------------------------- | ------------------------------------------- | ------------------------------ | --------------------------------------------- | ---------------------------------- | ---------------------------------------- |
-| **`POST /auth/login`**              | Returns `200 OK` + HTTP-only Cookie + User DTO | Missing email returns `400` + Zod error      | Invalid credentials return `401 AUTH_ERROR` | N/A                            | Multiple requests return same valid session   | Invalid JSON returns `400`         | DB disconnect returns `500` + request ID |
-| **`POST /projects`**                | Creates project + owner record (`201`)         | Empty project name returns `400`             | Missing token returns `401`                 | N/A                            | Duplicate name succeeds (UUID PK)             | Extra fields stripped by Zod       | Transaction rollback on insert fail      |
-| **`GET /projects/:id`**             | Returns project DTO + members (`200`)          | Invalid UUID format returns `400`            | Missing token returns `401`                 | Non-member user receives `403` | Idempotent `200` response                     | N/A                                | DB read failure returns `500`            |
-| **`POST /projects/:id/workspaces`** | Spawns workspace record (`201`)                | Missing `name` returns `400`                 | Missing token returns `401`                 | Viewer role receives `403`     | Re-submitting returns `409` or new record     | Invalid body returns `400`         | Foreign key violation returns `400`      |
-| **`POST /agents/:id/tasks`**        | Queues agent task (`202`)                      | Empty prompt returns `400`                   | Missing token returns `401`                 | Viewer role receives `403`     | Idempotency key prevents double task creation | Invalid workspace ID returns `404` | Task queue write failure returns `500`   |
-| **`POST /changesets/:id/accept`**   | Applies patch + updates status (`200`)         | Missing `expectedBaseRevision` returns `400` | Missing token returns `401`                 | Non-owner receives `403`       | Second accept attempt returns `409 STALE`     | Invalid JSON returns `400`         | Patch apply conflict returns `409`       |
+| Category                            | Happy Path                                     | Validation Failure                           | Auth Failure                                | Authz Failure                  | Duplicate Request                                                                       | Malformed Request                  | Database Failure                         |
+| ----------------------------------- | ---------------------------------------------- | -------------------------------------------- | ------------------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------------- |
+| **`POST /auth/login`**              | Returns `200 OK` + HTTP-only Cookie + User DTO | Missing email returns `400` + Zod error      | Invalid credentials return `401 AUTH_ERROR` | N/A                            | Multiple requests return same valid session                                             | Invalid JSON returns `400`         | DB disconnect returns `500` + request ID |
+| **`POST /projects`**                | Creates project + owner record (`201`)         | Empty project name returns `400`             | Missing token returns `401`                 | N/A                            | Duplicate name succeeds (UUID PK)                                                       | Extra fields stripped by Zod       | Transaction rollback on insert fail      |
+| **`GET /projects/:id`**             | Returns project DTO + members (`200`)          | Invalid UUID format returns `400`            | Missing token returns `401`                 | Non-member user receives `403` | Idempotent `200` response                                                               | N/A                                | DB read failure returns `500`            |
+| **`POST /projects/:id/workspaces`** | Spawns workspace record (`201`)                | Missing `name` returns `400`                 | Missing token returns `401`                 | Viewer role receives `403`     | Re-submitting returns `409` or new record                                               | Invalid body returns `400`         | Foreign key violation returns `400`      |
+| **`POST /agents/:id/tasks`**        | Queues agent task (`202`)                      | Empty prompt returns `400`                   | Missing token returns `401`                 | Viewer role receives `403`     | Idempotency key prevents double task creation                                           | Invalid workspace ID returns `404` | Task queue write failure returns `500`   |
+| **`POST /changesets/:id/accept`**   | Applies patch + updates status (`200`)         | Missing `expectedBaseRevision` returns `400` | Missing token returns `401`                 | Non-owner receives `403`       | Second accept attempt returns the known result with `200` and applies nothing (ADR-017) | Invalid JSON returns `400`         | Patch apply conflict returns `409`       |
 
 ---
 
@@ -230,7 +230,7 @@ Failure indicates:
 
 ## 6. AI AGENT & STATE MACHINE TESTING
 
-The AI sidebar's component and stream tests verify the existing request and history contracts, attachment retention on failure, task/run identity, approval state, access restrictions, and chronological progress. The opt-in browser test `agent-experience.spec.ts` (`COVIBE_LIVE_AGENT=1`) exercises the actual local runtime, real filesystem tool dispatch, the in-memory history service, and a deterministic local Ollama-compatible response endpoint. Provider inference is controlled; the runtime events, filesystem reads, staged changes and existing review action are real. The test does not require real provider credentials or Docker command execution.
+The AI sidebar's component and stream tests verify the existing request and history contracts, attachment retention on failure, task/run identity, approval state, access restrictions, and chronological progress. The opt-in browser test `durable-review.spec.ts` uses the real Worker for decisions and cancellation. `agent-experience.spec.ts` (`COVIBE_LIVE_AGENT=1`) imitates the Worker's routes and exercises the actual local runtime, real filesystem tool dispatch, the in-memory history service, and a deterministic local Ollama-compatible response endpoint. Provider inference is controlled; the runtime events, filesystem reads, staged changes and existing review action are real. The test does not require real provider credentials or Docker command execution.
 
 The agent test suite verifies state transitions, tool execution safety, context budgeting, and automated repair iterations.
 
@@ -875,3 +875,567 @@ All results are local with synthetic values. None is hosted or staging evidence.
 - `collaboration-presence.spec.ts` and `project-cache-isolation.spec.ts` passed in Chromium against the production build.
 - **Migration rehearsal:** `pnpm db:rehearse` passed on a throwaway PostgreSQL 17 container. All ten migrations applied on plain PostgreSQL and under Supabase-like limits, a second run changed nothing, and the public role was refused. Its first run stopped before any migration because of a mistake in the script, now fixed.
 - **Not run:** the staging workflow, every hosted test, and the other browser suites.
+
+## TASK-067 verification — 2026-12-23
+
+All results are local. **No hosted test ran, and none of this is staging evidence.**
+
+### Where each scenario runs
+
+| Scenario                 | Local rehearsal, `SIMULATED`                            | Staging, `HOSTED`                             |
+| ------------------------ | ------------------------------------------------------- | --------------------------------------------- |
+| BUG-026 member removal   | `memberRemoval.test.ts`                                 | `hosted-member-removal.spec.ts`               |
+| BUG-026 database outage  | `memberRemoval.test.ts`                                 | None. Staging cannot stop its own database    |
+| BUG-029 large documents  | `largeDocuments.test.ts`                                | `hosted-large-documents.spec.ts`, SQLite only |
+| BUG-030 failed writes    | `failedWrites`, `persistence` and `runtimeBridge` tests | `hosted-failed-writes.spec.ts`                |
+| Two runtimes             | `independentRuntimes.test.ts`, `runtimeBridge.test.ts`  | `hosted-runtimes.spec.ts`                     |
+| ADR-017 review decisions | `reviewDecisions.test.ts`                               | `hosted-release.spec.ts`, with Gemini         |
+| TASK-062 decisions       | `durableRuns.test.ts`, `durableRuntime.test.ts`         | None yet                                      |
+
+Local files are in `tests/acceptance/local/` and run with `pnpm test`. Hosted files are in `tests/e2e/` and run only through `pnpm staging:test`. Both call the same code in `tests/acceptance/scenarios/`, so a passing rehearsal shows that the test works, not that staging does.
+
+### What is real in the local rehearsals
+
+- **Real:** the Worker's code, Yjs clients over WebSockets, runtime processes, pairing and Git.
+- **Real local Workers engine** for every scenario, including Git and approvals through the Worker since TASK-061.
+- **Fake:** Supabase, the AI model, and the size limit of key-value storage, which the local engine does not apply.
+
+### Expected failures
+
+**There are none since 2026-12-24.** A test for a requirement that the product does not meet yet is marked with `it.fails`. Vitest includes such tests in its "passed" count, so that count must never be quoted alone.
+
+The 23 markers for BUG-030 were removed in TASK-068, and those for TASK-061 and BUG-037 with their fixes. Those tests now pass.
+
+When a defect is fixed, its test fails until the marker is removed. The hosted versions have no marker and will simply fail.
+
+### Test accounts and cleanup
+
+`scripts/testResources.test.ts` covers the journal, the listing command and exact-ID deletion against the fake. See the [migration runbook](staging/migration-runbook.md#test-identities-and-cleanup).
+
+### Results of TASK-067
+
+- **Full suite with coverage, two workers:** 103 files and 915 tests: 887 met their requirement, 25 were the expected failures above, and 3 live Docker tests were skipped. Lines 87.95%, branches 83.08%, functions 86.83%.
+- **After two later corrections to the journal code,** the 143 script tests passed again. Of the 94 acceptance rehearsals, 69 passed and 25 failed as expected. The full suite was not repeated.
+- **Hosted tests refuse to start:** without the staging command all nine are skipped, and with only the opt-in flag all nine stop before any request.
+- Typechecks, lint and formatting passed. `tests/acceptance` is now covered by the browser-test typecheck. No package source changed, so the build was not repeated.
+- `pnpm lint` on the owner's computer also reports 19 errors in old scripts in the ignored `staging-results/` folder. CI never sees them.
+
+## TASK-068 verification — 2026-12-23
+
+All results are local. **No hosted test ran, and none of this is staging evidence.**
+
+| Required case                             | Test                                                                                               |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Successful write                          | `persistence`: a whole run is saved exactly once                                                   |
+| Failed insert, failed update, unavailable | `failedWrites`: 13 writes, each with a database error and a lost connection                        |
+| Timeout                                   | `persistence`: a database that never answers                                                       |
+| Unknown outcome, repeated request         | `persistence`: the write is stored and its answer is lost, then the request is sent twice more     |
+| Tool ran, result not saved                | `persistence`: one record, first without and then with its result                                  |
+| Side effects are not repeated             | `runtimeBridge`: a change is not applied twice and a run is not started twice, with a real runtime |
+| Completion, proposed change, branch name  | `persistence` and `runtimeBridge`                                                                  |
+| Delayed status                            | `persistence`: an older run, a finished run, and a change between reading and writing              |
+| Worker restart                            | `persistence`: the local Workers engine restarts between the failure and the repeated request      |
+| Classification of database errors         | `apps/api/tests/writeErrors.test.ts`                                                               |
+| Order and repetition on the website       | `historyWriter.test.ts` and `AgentPanel.test.tsx`                                                  |
+
+- **Real:** the Worker's code in the local Workers engine, HTTP, runtime processes, files and Git.
+- **Fake:** the database and the AI model. The fake has foreign keys, unique IDs, status checks and the update time of the real tables. It is not PostgreSQL.
+- **Not run:** a real PostgreSQL. Docker was stopped, and the computer had about 0.9 GB of free memory.
+- **All suites:** 978 tests in 106 files. 973 met their requirement, 2 were expected failures (BUG-037 and TASK-061), and 3 live Docker tests were skipped. An earlier version of this line said 1019 in 107 files, which was a counting error.
+- **The tests notice a missing safeguard:** without the version check in the status update, and without the runtime's memory of applied changes, the matching tests failed.
+- **Browser:** `agent-experience.spec.ts` passed in Chromium with the real local runtime, a scripted model and the in-memory history service.
+- Every typecheck, lint on all tracked and new files, formatting and the production build passed.
+
+## TASK-061 verification — 2026-12-23
+
+All results are local. **No hosted test ran, and none of this is staging evidence.**
+
+Three kinds of test cover the bridge. Only the last one is end to end, and it still uses a fake database.
+
+| Kind        | What is real                                                              | Files                                                        | Bridge tests |
+| ----------- | ------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------ |
+| Unit        | The object's code. Sockets, storage and clock are fakes                   | `apps/api/tests/runtimeConnection.test.ts`                   | 14           |
+| Integration | The local Workers engine, HTTP and WebSockets. A script plays the runtime | `tests/acceptance/local/runtimeConnection.test.ts`           | 10           |
+| Whole path  | The local Workers engine, runtime processes, pairing and Git              | `runtimeBridge` and `independentRuntimes` in the same folder | 4            |
+
+| Required case                                   | Unit | Engine | Real runtime |
+| ----------------------------------------------- | ---- | ------ | ------------ |
+| Connects, and later requests reach it           | Yes  | Yes    | Yes          |
+| Another Worker instance sends the request       |      | Yes    |              |
+| Worker restarts, runtime reconnects by itself   |      |        | Yes          |
+| Disconnects after registration                  | Yes  | Yes    | Yes          |
+| Reconnects                                      | Yes  | Yes    | Yes          |
+| Two runtimes, each gets only its own requests   | Yes  | Yes    | Yes          |
+| 20 concurrent requests, answers in reverse      | Yes  | Yes    |              |
+| Disconnects during a request                    | Yes  | Yes    | Yes          |
+| No answer before the time limit                 | Yes  | Yes    |              |
+| Duplicate registration, older pairing           | Yes  | Yes    |              |
+| Missing, forged, unsigned and user tokens       | Yes  | Yes    |              |
+| Another workspace or member, forged answers     | Yes  | Yes    |              |
+| Stale registration                              | Yes  |        |              |
+| The object that owns the connection fails       | Yes  | Yes    | Yes          |
+| Runtime process ends during a commit            |      |        | Yes          |
+| Object hibernates and wakes with the connection | Yes  | Yes    |              |
+
+- **Reproduced first:** on the old code, Git status answered 503 in the same engine with "Cannot perform I/O on behalf of a different request".
+- **Hibernation is real:** the engine test counts how often the object was created. It was created twice while the socket stayed open.
+- **The tests notice a missing safeguard:** seven of eight rules were caught when removed one at a time. The eighth, that an answer must come from the socket that got the request, is a second line of defense. A replaced socket is already ignored before that check.
+- **Changed test helper:** the fake database now refuses a second user row for one account, as the real table does. Parallel tests had created two.
+- **Local engine:** a replaced runtime receives the close message within about 20 ms, but the TCP connection ends about ten seconds later. The object ignores the old socket from the start. Whether Cloudflare does the same is unknown.
+- **All suites, one run with the coverage gate:** 1003 tests in 108 files. 999 met their requirement, 1 was the expected failure for BUG-037, and 3 live Docker tests were skipped. Lines 87.34%, branches 82.24%, functions 86.03%. The gate is 80%. The only warning was Node's notice about its deprecated `punycode` module.
+- **Repeated runs:** the ten engine tests passed in five runs in a row after the test helper was corrected.
+- Every typecheck, lint on all tracked and new files, formatting and the production build passed.
+- **Not run:** hosted tests, live Docker tests and browser tests. The website did not change.
+
+## TASK-062 verification — 2026-12-23
+
+All results are local. **No hosted test ran, and none of this is staging evidence.** Migration 011 was applied to no remote database.
+
+### Kinds of test
+
+| Kind                                 | What is real                                                              | What is fake                                          | Files                                                                                               | Tests    |
+| ------------------------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------- |
+| Unit                                 | The code under test. For `agentRuns` also files and Git                   | Model, tools, Docker, HTTP answers                    | `cancellation.test.ts`, `agentRuns.test.ts`, and the changed tests of the Worker, agent and website | 4 and 17 |
+| Local Worker and Durable Objects     | The Worker in the local Workers engine, HTTP and WebSockets               | Database and model. A script plays the runtime        | `tests/acceptance/local/durableRuns.test.ts`                                                        | 39       |
+| Real runtime processes               | The same, plus runtime processes, pairing, Git and files                  | Database and model                                    | `tests/acceptance/local/durableRuntime.test.ts`                                                     | 7        |
+| Browser, Worker and runtime          | The same, plus the website in Chromium                                    | Sign-in, database, model and the collaboration socket | `tests/e2e/durable-review.spec.ts`                                                                  | 4        |
+| Browser and runtime, Worker imitated | The website in Chromium and a runtime                                     | The Worker's routes, database and model               | `tests/e2e/agent-experience.spec.ts`                                                                | 1        |
+| Local PostgreSQL                     | PostgreSQL 17, the migration runner and the SQL of the conditional writes | Supabase's roles are copied. No Worker takes part     | `pnpm db:rehearse` and a one-time upgrade script                                                    | 2 runs   |
+
+No test connects the Worker to a real database, so none of them is a complete end-to-end test.
+
+### Failures that were caused on purpose
+
+| Required case                                        | Engine | Real runtime      | Browser |
+| ---------------------------------------------------- | ------ | ----------------- | ------- |
+| Cancel before the start, during a run, or as it ends | Yes    | Before and during | During  |
+| Repeated and simultaneous cancellations              | Yes    |                   |         |
+| The request to cancel cannot be saved                | Yes    |                   |         |
+| A tool that does not stop                            | Yes    | Unit              |         |
+| Worker restart during a cancellation                 | Yes    | Yes               |         |
+| Runtime crash during a run                           | Yes    | Yes               |         |
+| Runtime crash while it applies a change              | Yes    | Unit              | Yes     |
+| Approval and rejection at the same moment            | Yes    |                   | Yes     |
+| Repeated approval applies a change once              | Yes    | Yes               |         |
+| No answer, or a lost connection                      | Yes    |                   | Yes     |
+| Files changed, but the result was not saved          | Yes    | Yes               |         |
+| A proposal that could not be saved                   | Yes    |                   |         |
+| Late events after a final state                      | Yes    |                   | Yes     |
+| The browser was closed or reloaded                   | Yes    | Yes               | Yes     |
+| Other people, viewers and workspaces                 | Yes    | Yes               | Yes     |
+
+### Browser tests
+
+`durable-review.spec.ts` covers these steps:
+
+1. A proposal, its approval and the applied result appear only after the Worker has saved them. A second member's rejection then gets 409, and a reload shows the saved state.
+2. A rejection goes through the Worker's route and changes no file. An approval that lost against it is refused.
+3. The runtime process is killed while it applies a change. The page shows "Result not confirmed". After the restart, "Check again" settles it from the files.
+4. Stop shows "Cancelling" until the run has ended. Late events do not change the saved result, a stranger gets 403, and a reload shows "Cancelled".
+
+Requests from the page are passed on to the local Worker and runtime by the test, so **CORS is not covered**. BUG-037 is still open for that reason. The other local browser tests that show the agent panel also passed: `agent-experience`, `workspace-shell`, `editor-experience` and `preview-experience`.
+
+```bash
+COVIBE_LIVE_AGENT=1 pnpm exec playwright test -c tests/e2e/playwright.config.ts durable-review agent-experience --workers=1
+```
+
+It needs the website on `http://localhost:5173`, started with `VITE_API_URL`, `VITE_WS_URL` and `VITE_SUPABASE_URL` set to local or invalid addresses, never to a hosted project.
+
+### Migration 011
+
+- **`pnpm db:rehearse`:** all 11 files applied on plain PostgreSQL and under Supabase-like limits. A second run changed nothing.
+- **Upgrade of existing data:** a throwaway PostgreSQL 17 had 001 to 010 and 95 rows in every old status. Two runners started at once and applied 011 exactly once. All 95 rows and 44 indexes were unchanged, and the ledger had all 11 files with their checksums.
+- **Constraints:** only four were new or changed. Unknown statuses and unknown people were refused, and deleting a person kept the decision.
+- **Permissions:** as `service_role`, the insert of the older Worker still worked. The public roles could neither read changes nor write runs.
+- **Races:** 300 simultaneous approvals and rejections had one winner each, and 100 simultaneous completions and cancellations had one result each.
+- **Failures of the runner:** a file that failed halfway left neither a change nor a ledger entry, and an edited file was refused.
+- This was an isolated local database, not staging. No upgrade was tested with staging's data.
+
+### Results
+
+- **Complete suite with coverage, one run without an unexpected failure:** 1083 tests in 112 files. 1079 met their requirement, 1 is the expected failure for BUG-037, 3 live Docker tests were skipped, and none is marked as todo. Vitest reports this as "1080 passed".
+- **Coverage:** statements and lines 85.92%, branches 82.38%, functions 85.3%. The limit is 80%. `agentRecovery.ts` shows 5.2% because it runs in the Workers engine, where coverage is not collected. The 39 engine tests cover it.
+- **Second run, after changes to tests only:** the 903 tests outside the integration project had no failure. The integration project ran twice with 180 tests, and **neither run was free of failures**: 2 failed in the first and 1 in the second. No test failed in both. Repeated alone, `memberRemoval` and `independentRuntimes` passed three times out of three, and `largeDocuments` failed once in three.
+
+| Unstable test                                    | Cause                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memberRemoval`: long outage, lost connection    | Timing gap in the test. The room's 30-second sweep fell into the outage and also asked the second client to retry, as designed. The test reconnects only the first. The log fits this: the room reported the outage twice, and once in every passing run                                           |
+| `largeDocuments`: wrong version after a restart  | Defect in the test client. `settled()` in `roomClient.ts` counts another member's forwarded handshake as the room's answer, so it can return one step early. The test then took a refused version for the saved one. The log shows the extra step. The room had warned, and no saved data was lost |
+| `largeDocuments`: the local Worker did not start | Windows refused the local Workers engine its earlier port after a restart (error 10013), before any product code ran                                                                                                                                                                               |
+| `independentRuntimes`: approvals of two people   | The local Worker closed a reused HTTP connection while the test sent its pairing request. Probably a race in the test's HTTP client. **Not reproduced, so not proven**                                                                                                                             |
+
+TASK-062 changed neither these tests, nor their client, nor the collaboration code. They were made reliable afterwards. Two of the causes in this table turned out to be different or are now proven: see [the reliability work](#reliability-of-the-local-acceptance-tests--2026-12-23).
+
+- **Warnings:** Node's `punycode` deprecation, as before. The new panel tests first caused React `act` warnings. The cause was fixed in the test, and none is left. The other error lines in the log belong to simulated failures.
+- **Regressions:** the runtime bridge and connection tests of TASK-061, the 106 persistence and failed-write tests of BUG-030 (including the expected failure), and the 143 script tests of TASK-067 passed.
+- Every typecheck, lint on all tracked and new files without warnings, formatting and the production build passed.
+- **Not run:** live Docker commands in the sandbox, so stopping a command there is not proven. No hosted test exists for TASK-062 yet.
+
+## BUG-039 verification — 2026-12-23
+
+Local only, on Windows with Git 2.46 and Docker 29.7.2. No hosted system was used.
+
+| Kind                            | File                                             | What it shows                                                                                     |
+| ------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Real Git, simulated attacker    | `packages/git/tests/untrustedRepository.test.ts` | 13 attacks on a project and on an agent's copy, replaced and redirected `.git`, and ordinary work |
+| Real Git, simulated attacker    | `packages/agent/tests/changeset.test.ts`         | A merge program of the project does not run, and the change is a conflict                         |
+| Mocked Docker                   | `apps/runtime/tests/dockerManager.test.ts`       | The mounts, the refused link and the replaced sandbox                                             |
+| **Real container and real Git** | `apps/runtime/tests/untrustedGitSandbox.test.ts` | The sandbox cannot change `.git`, and nothing it leaves behind runs on the host                   |
+
+The container test needs a local image with a shell and is skipped without one. It downloads nothing. The image used here was `postgres:17-alpine`, with the same user, mounts and limits as the product, but not the product's own image:
+
+```powershell
+$env:SANDBOX_DOCKER_IMAGE = 'postgres:17-alpine'; pnpm exec vitest run --project runtime untrustedGitSandbox
+```
+
+### Results
+
+- **Before the fix:** the attack ran a program on the host from a real container in both folders. A temporary test did this with the committed code and was removed. The Git and merge program tests also failed against the committed code, except the case with a `git.cmd` in the project, which needs a Windows setting that the test now controls.
+- **After the fix:** 1133 tests in 114 files. 1127 passed, including the expected failure for BUG-037, and 6 live Docker tests were skipped. Three of those six then passed with Docker running.
+- **One Task 19 test failed first.** `runtimeBridge` held a commit open with a project hook, and hooks no longer run. It now uses a locked branch, with the same expectations, and its file passed twice in a row.
+- Type checks, lint, formatting and the production build passed. Coverage was not measured again.
+- **Not run:** browser tests, the product's own sandbox image, Linux and macOS, and a clone of a private repository. One clone of a small public GitHub repository worked.
+
+## Reliability of the local acceptance tests — 2026-12-23
+
+Only test code changed, and no expectation did. All results are local, and none is staging evidence.
+
+| Test                            | Proven cause                                                                                                                                                                                                                                                                                                                                                                            | Fix                                                                                            |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `largeDocuments`, wrong version | `settled()` took a forwarded reply of another member for the room's answer. `openRoom()` had the same fault and could return without the document                                                                                                                                                                                                                                       | Each request names a position that only its own answer starts at                               |
+| `memberRemoval`, long outage    | **Not the 30-second sweep.** A sweep whose checks all failed closed nobody. `openRoom()` returned before the room had handled that client's own handshake reply. The outage then refused the reply and closed the client with 1013                                                                                                                                                      | `openRoom()` asks after its reply, so the answer covers both. The test did not change          |
+| `largeDocuments`, error 10013   | Another program listened on the port that the engine had released during the restart                                                                                                                                                                                                                                                                                                    | The test process holds the public address all the time and passes connections on to the engine |
+| `independentRuntimes`, pairing  | The first pairing request reused a connection that had been idle since the join. `git clone` had blocked the process, so `fetch` noticed neither its own 4-second limit nor in time that the engine closes after 5. The byte count of the recorded failure, 2491, matches this request exactly. A separate probe gave the same error for 16 of 240 requests, and for none without reuse | Each fixture request to the local Worker has its own connection. Nothing is sent twice         |
+
+- **New tests:** `roomClient.test.ts` (3) and `localWorker.test.ts` (1). All four failed with the earlier helpers. There is no automatic test for the reused connection, because it depends on a gap of a few milliseconds.
+- **Repeats:** each of the 11 local acceptance files passed ten times. One run each of `durableRuntime` and `runtimeBridge` failed because the computer slept for ten minutes during it. Both were repeated and passed.
+- **Complete `integration` project, two workers:** 184 tests in 14 files. 183 met their requirement and 1 is the expected failure for BUG-037.
+- **Could still fail then:** `runtimeBridge`, 'works again by itself after the Worker restarts', if the engine needed more than about a second to listen again. That was a product defect, [BUG-040](bugs.md#bug-040--a-runtime-stops-reconnecting-after-one-failed-attempt), fixed [below](#bug-040-verification--2026-12-23).
+- **Not run:** the hosted tests, which use the same `roomClient.ts`.
+
+## BUG-040 verification — 2026-12-23
+
+All results are local, on Windows with Node 22.13.0. None is staging evidence.
+
+| Tests                                                                        | Before the fix | After the fix               |
+| ---------------------------------------------------------------------------- | -------------- | --------------------------- |
+| `workerClientReconnect.test.ts`, a fake socket and fake timers (21)          | 18 failed      | Passed, 22 runs of the file |
+| `workerClientReconnect.test.ts`, Node's own WebSocket and a local server (8) | 6 failed       | Passed, 22 runs of the file |
+| `runtimeReconnect.test.ts`, the real Worker in the local engine (2)          | Both failed    | Passed, 20 runs             |
+
+- **Real Worker outage:** both runtime processes connect again by themselves after the Worker was away for at least 5 seconds. A commit that was running when it stopped exists exactly once afterwards.
+- **Refused pairing:** the client keeps trying while the database is unavailable, and stops after the member was removed.
+- **Unit projects:** 925 passed and 3 skipped, in 99 files. The 3 need a running Docker and test sandbox commands, not the connection.
+- **Complete `integration` project, one worker:** 186 tests in 15 files. 185 met their requirement and 1 is the expected failure for BUG-037.
+- **One failed run before that:** 'sends Git and approvals only to the runtime of the person who asked' reached its limit of 90 seconds, on a computer with little free memory. Alone, it took 26 to 49 seconds with the earlier client and 24 to 51 with the fixed one, three runs each. Its limit was not changed, so it can fail again on a slow computer.
+- Every typecheck, lint of the whole repository, formatting of the changed files and the production build passed.
+- **Not run:** browser tests, hosted tests, live Docker, Linux, macOS and other Node versions. At that time, nothing was tested together with the Git fix for BUG-039, which was on another branch.
+
+## Combined verification of BUG-039 and BUG-040 — 2026-12-24
+
+The branch `integration/bug039-bug040` merges `staging-infrastructure` (`2c3f952`) and `claude/vibrant-poincare-487556` (`cafeed0`). All results are local, on Windows, with one test worker and one suite at a time. None is staging evidence.
+
+| Tests                                                                            | Kind                                           | Result                       |
+| -------------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------- |
+| Unit projects `runtime`, `agent`, `git` and `security`, 26 files                 | Unit tests and tests with real local Git       | 242 passed, 6 skipped        |
+| Unit projects `api`, `web`, `scripts`, `context`, `protocol`, `shared`, 75 files | Unit tests, partly with simulated services     | 730 passed                   |
+| Complete `integration` project, 15 files                                         | Real Worker in the local engine, fake database | 186 passed, 0 failed         |
+| `workerClientReconnect.test.ts`, repeated                                        | Fake socket and Node's own WebSocket           | 10 of 10 runs, 29 tests each |
+| `runtimeReconnect.test.ts`, repeated                                             | Real local Worker                              | 10 of 10 runs, 2 tests each  |
+| Git project, `untrustedRepository.test.ts`, repeated                             | Real local Git                                 | 10 of 10 runs, 41 tests each |
+
+- One of the 186 integration tests is the expected failure for BUG-037, so it shows that the defect still exists.
+- **Not verified:** the 6 skipped tests need Docker, which was not running. They are the live container tests in `processManager.test.ts` (2), `dockerManager.test.ts` (1) and `untrustedGitSandbox.test.ts` (3). The last three are the only proof with a real sandbox that it cannot change `.git`.
+- Every typecheck, lint, formatting and the production build passed.
+- **Not run:** browser tests, hosted tests, Linux, macOS and other Node versions.
+
+## BUG-026 second audit — 2026-12-24
+
+All results are local, with a fake database. None is staging evidence, and BUG-026 stays open.
+
+| Tests                                                              | Current code | With the old flaw put back |
+| ------------------------------------------------------------------ | ------------ | -------------------------- |
+| `liveRoles.test.ts`, the real Worker in the local engine (6)       | 6 passed     | 3 failed                   |
+| `roomAuthorization.test.ts`, the room with a simulated engine (34) | 34 passed    | 17 failed                  |
+
+- **The old flaw** was a temporary change, never committed: the room kept the first role that it read for each person.
+- **The other three new tests** do not depend on that check. They cover the connection after switching workspaces, invented identities, and the runtime.
+- **The fake sign-in service was too lenient.** It read a session without checking its signature or expiry, so the test for invented sessions failed at first. It now refuses both, as Supabase does. The Worker did not change.
+- **Complete `integration` project afterwards, one worker:** 192 tests in 16 files. 191 met their requirement and 1 is the expected failure for BUG-037.
+
+## BUG-037 verification — 2026-12-24
+
+All results are local, with a fake database. None is staging evidence.
+
+| Tests                                                                    | Kind                                | Result     |
+| ------------------------------------------------------------------------ | ----------------------------------- | ---------- |
+| `taskStatus.test.ts`, new                                                | Real Worker in the local engine     | 23 passed  |
+| `failedWrites`, `durableRuns` and the seven files that use runs or rooms | Real Worker in the local engine     | 180 passed |
+| Complete `api` project                                                   | Unit tests                          | 228 passed |
+| Complete `web` project                                                   | Unit tests, with a simulated server | 338 passed |
+
+- **Covered:** allowed and refused statuses, strangers, viewers, an expired session, another editor, another website, repeated and simultaneous reports, a failing database, a saved report whose answer was lost, a restart of the Worker, and reloading the page.
+- **The tests find both defects.** With the old Worker code, 22 of the 23 new tests fail. With only `PATCH` allowed, 2 still fail, both about reports on another person's run.
+- **The expected failure is gone.** The same check in `failedWrites.test.ts` now passes without its marker.
+- **Not covered:** a real browser. The test applies the browser's rules for `OPTIONS` itself.
+
+## Approval before sensitive tools — 2026-12-24
+
+All results are local, on Windows. None is staging evidence.
+
+| Tests                                                       | What is real                                   | What is simulated                | Result                                  |
+| ----------------------------------------------------------- | ---------------------------------------------- | -------------------------------- | --------------------------------------- |
+| `operations.test.ts` and `approval.test.ts` in the packages | Policy, digest and agent loop                  | Tools and model                  | Passed                                  |
+| `operationGate.test.ts`                                     | Snapshots and files                            | Worker and Docker                | Passed                                  |
+| `operationSandbox.test.ts`, 5 tests of the sandbox          | Docker and its containers                      | The image, see below             | 5 passed, 3 of 3 runs                   |
+| `tests/acceptance/local/operations.test.ts`                 | Worker in the local engine                     | Database, sign-in and runtime    | 28 passed                               |
+| `tests/acceptance/local/approvedCommands.test.ts`           | Worker and runtime processes, Git and files    | Database, model and Docker       | 6 passed                                |
+| `pnpm db:rehearse`                                          | PostgreSQL 17, all migrations                  | Supabase roles and `auth.users`  | Passed, with 15 checks of migration 012 |
+| `durable-review.spec.ts`, opt-in                            | Website in Chromium, Worker, runtime processes | Database, sign-in, model, Docker | 6 passed, 2 of them about approvals     |
+| `AgentOperations.test.tsx`                                  | The approval card                              | Browser and server               | Passed                                  |
+
+What the mandatory cases are proven by:
+
+| Case                                                   | Proof                                                                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Every sensitive kind needs an approval, others refused | `operations.test.ts` in the protocol package, `operationGate`, the Worker's own check in `operations`   |
+| Changed arguments, files, image or digest              | `operationGate`, `operations`, and the triggers in PostgreSQL                                           |
+| Expired question or approval                           | `operations`, and the triggers in PostgreSQL                                                            |
+| Repeated or simultaneous approval and start            | `operations`, and PostgreSQL                                                                            |
+| Cancellation at the same moment as a start             | Two sessions in PostgreSQL, in both orders. `operations` for the Worker                                 |
+| Cancellation during the command                        | `operationGate`, `approvedCommands`                                                                     |
+| Another person, another computer, a lost role          | `operations`, `approvedCommands`                                                                        |
+| Restart while waiting, and while running               | `approvedCommands`, with a runtime process that is ended                                                |
+| Unknown result, Docker gone, Docker silent             | `operationGate`, `operationSandbox`                                                                     |
+| Hostile Git settings, paths and links                  | `untrustedRepository`, `untrustedGitSandbox` in Docker, and the snapshots in `operationSandbox`         |
+| Leaving the container                                  | `operationSandbox` in Docker: no network, rights, Docker socket, host variables or writable host folder |
+
+- **Found in a second review, before any release:** options such as `npm run --prefix sub build`, `node --run build`, or a `package.json` that starts with a hidden mark could start a script that the card did not show. The sandbox limits held. All of them are refused now.
+- **Defects found by these tests and fixed:** an approval that had already expired could be confirmed a second time, although nothing would have run. The runtime waited without end if Docker never answered a command. The question could appear below the visible part of the panel. Stopped commands left processes behind ([BUG-041](bugs.md#bug-041--a-stopped-command-leaves-its-child-processes-running)).
+- **The image of the live tests** was made from the files of the local `postgres:17-alpine`, because the default image `node:22-bookworm-slim` was not on the computer and nothing was downloaded. The original PostgreSQL image is refused, because it declares a volume.
+- **Not proven:** a real `npm test` in the default image, Linux and macOS computers, and everything on staging. One snapshot test about links was skipped, because this Windows account may not create the copy of a link. The runtime then refuses the snapshot and runs nothing.
+
+```powershell
+$env:SANDBOX_DOCKER_IMAGE = "an image on this computer"
+pnpm exec vitest run --project runtime operationSandbox untrustedGitSandbox processManager dockerManager
+pnpm db:rehearse
+```
+
+## Combined regression — 2026-12-24
+
+Run on commit `1475e32` of `integration/bug039-bug040`, on Windows, with one test worker and one suite at a time. All results are local. None is staging evidence.
+
+| Tests                                                             | Kind                                            | Result                       |
+| ----------------------------------------------------------------- | ----------------------------------------------- | ---------------------------- |
+| `security`, `protocol`, `git`, 12 files                           | Unit tests and tests with real local Git        | 152 passed                   |
+| `runtime`, `agent`, 21 files                                      | Unit tests, partly with real files and sockets  | 208 passed, 12 skipped       |
+| `api`, `shared`, `context`, `scripts`, 30 files                   | Unit tests, partly with simulated services      | 376 passed                   |
+| `web`, 43 files                                                   | Unit tests, with a simulated browser and server | 347 passed                   |
+| Complete `integration` project, 19 files                          | Real Worker in the local engine, fake database  | 249 passed                   |
+| Seven local browser test files                                    | Chromium. Two use a real runtime                | 13 passed                    |
+| `untrustedRepository`, repeated                                   | Real local Git                                  | 10 of 10 runs, 41 tests each |
+| `workerClientReconnect` and `operationGate`, repeated             | Fake and real local sockets, fake Docker        | 10 of 10 runs, 66 tests each |
+| `runtimeReconnect`, `operations` and `approvedCommands`, repeated | Real local Worker                               | 5 of 5 runs, 36 tests each   |
+
+**The 12 skipped tests** are 11 that need Docker, which was stopped during this run, and one about links that this Windows account cannot create. Earlier the same night, the complete `runtime` project ran with real Docker: 158 passed, 1 failed and 1 was skipped. The failure is `TEST-RUN-001`, which needs Node in the image, and the image on the computer had none. The code that makes the sandbox did not change afterwards.
+
+**Not run:** hosted tests, `terminal-experience.spec.ts`, the product's default sandbox image, Linux, macOS and other Node versions.
+
+## Zod 4.6.7 upgrade — 2026-12-24
+
+Local results, on Windows, with one test worker. No existing test was changed.
+
+| Tests                                                                    | Result                 |
+| ------------------------------------------------------------------------ | ---------------------- |
+| `protocol`, `agent`, `api`                                               | 357 passed             |
+| `runtime`, `shared`, `context`, `security`                               | 183 passed, 12 skipped |
+| `web`, `scripts`, `git`                                                  | 543 passed             |
+| Complete `integration` project, real local Worker, fake database         | 249 passed, in 2 parts |
+| New: `validation.test.ts`, and the tool declarations in `toolRegistry`   | Passed                 |
+| Old and new `packages/protocol`, 54 schemas, 15,732 compared validations | Three differences      |
+
+**The differences:** integers beyond 2^53 are refused, spaces around a URL are removed, and a record drops a key named `__proto__`. The default texts of validation messages also changed. The comparison had no valid sample for four schemas of agent operations. Their own tests cover them.
+
+**The flaw itself**, with 300,000 wrong entries in one list:
+
+| Version | List without a maximum | List with a maximum |
+| ------- | ---------------------- | ------------------- |
+| 3.25.76 | 300,000 problems kept  | 300,001 kept        |
+| 4.6.7   | 300,000, about 140 MB  | 1, no extra memory  |
+
+So the fix needs the new version and a maximum. `validation.test.ts` checks that every list of the protocol package has one, and that lists and records which are too long stop at one problem.
+
+**Audit:** `pnpm audit --prod` against the live registry on 2026-12-24 found 0 critical, 0 high, 7 moderate and 2 low.
+
+**Not run:** the browser tests with this version. The package came from the local cache of this computer, and its checksum matches the lockfile of another local project. CI downloads it and compares it with the checksum in `pnpm-lock.yaml`.
+
+## BUG-029, BUG-036, BUG-038 and BUG-042 — 2026-12-24
+
+Local results at `c6fd544`, on Windows, with one test worker and one suite at a time. They are separate runs, so do not add them up.
+
+| Tests                                                            | Result                 |
+| ---------------------------------------------------------------- | ---------------------- |
+| Unit: `web`, `scripts`, `git`                                    | 544 passed             |
+| Unit: `protocol`, `agent`, `api`                                 | 449 passed             |
+| Unit: `runtime`, `shared`, `context`, `security`                 | 209 passed, 13 skipped |
+| Complete `integration` project, real local Worker, fake database | 258 passed, in 2 parts |
+| Browser: Chromium, simulated sign-in and database                | 14 passed              |
+| Build, lint, formatting, type checks, secret scan                | Passed, see below      |
+
+**One failure, corrected afterwards:** the type check of the browser and acceptance tests found a wrong type in the new `roomClose.test.ts`. Only that test changed, and it and the type check then passed.
+
+**Skipped:** 11 tests need Docker, which was not running, and 2 need the Windows right to create links.
+
+**Not run:** real Docker, real PostgreSQL and the repeated runs. Their last results are from before these changes. Hosted tests, Linux and macOS were not run either.
+
+**Hono advisories:** `routeProtection.test.ts` calls all 41 protected routes in 28 spellings without a sign-in, among them the encoded line ends of GHSA-h7mg-cq63-vhpq. Each answers 401. The other Hono advisories of the audit concern features that Co-Vibe does not use.
+
+## Docker sandbox tests in CI — 2026-12-24
+
+The first Linux CI run of the integration branch, at `20c6c1b`, passed with 1,465 tests. It skipped 11 sandbox tests without failing, because nothing downloaded their image.
+
+`ci.yml` now downloads `node:22-bookworm-slim` and sets `COVIBE_REQUIRE_DOCKER=1`. With this setting, a sandbox test fails if Docker or the image is missing. Without it, a computer without Docker still skips these tests. To require them locally, start Docker, make the image available and set the variable.
+
+The first run with this setting, at `607a192`, ran all 11 tests: 8 passed and 3 of `untrustedGitSandbox.test.ts` failed. The sandbox user had no right to change the files of the test, which is also a defect of the product on Linux (BUG-043). The tests then gave that user access to every file for a short time. This was taken back with BUG-043. No expected result was changed.
+
+## BUG-043 on Linux — 2026-12-24
+
+Both runs are the complete CI job on Ubuntu, with the real Docker of the runner and `node:22-bookworm-slim`. The database, sign-in and AI model in it are fake. **None of this is staging evidence.**
+
+| Commit                    | Run         | Passed | Failed | Skipped |
+| ------------------------- | ----------- | ------ | ------ | ------- |
+| `a0923ca`, before the fix | 51536154123 | 1,474  | 7      | 1       |
+| `996cf43`, with the fix   | 51537176687 | 1,500  | 0      | 1       |
+
+**The next run failed.** Run 51538581845 at `ccc70f2`, which changed only documents, had 1,499 passed, 1 failed and 1 skipped. `TEST-RUN-002` met a real defect of the product that depends on timing, [BUG-044](bugs.md). So the green run at `996cf43` did not show that stopping a command always reports the right result.
+
+**BUG-044 and gate 0.** Run 51540551006 at `bcd70b1`: 1,505 passed, 0 failed, 1 skipped. Run 51546446424 at `31c2316`, after the second part of BUG-044: 1,518 passed, 0 failed, 1 skipped. The [gate 0 report](staging/gate-0-report.md) has the local results.
+
+The skipped test is in `untrustedRepository.test.ts` and applies to Windows only. The second run has 19 more tests, 18 in `hostAccount.test.ts` and 1 in `operationSandbox.test.ts`.
+
+The suites that the fix could affect, at `996cf43`:
+
+| Area                                | Test file                        | Passed    | Docker                       |
+| ----------------------------------- | -------------------------------- | --------- | ---------------------------- |
+| Terminal and tests of a person      | `workspaceSandbox`               | 4         | Real                         |
+| Git protection, in a sandbox        | `untrustedGitSandbox`            | 3         | Real                         |
+| Git protection, on the host         | `untrustedRepository`            | 40 of 41  | Not used, real Git           |
+| Sandbox of approved agent commands  | `operationSandbox`               | 9         | Real                         |
+| Stopping a command and its children | `processManager`                 | 14        | Partly real                  |
+| Limits of the sandbox               | `dockerManager`                  | 9         | Partly real                  |
+| Refused accounts and engines        | `hostAccount`                    | 18        | **Simulated**                |
+| Approval in the runtime             | `operationGate`, `shownScripts`  | 53 and 11 | Simulated, real npm and pnpm |
+| Approval through the Worker         | `operations`, `approvedCommands` | 29 and 6  | Simulated, real local Worker |
+| Local address of the runtime        | `pairing`, `bug-018-security`    | 22 and 2  | Simulated                    |
+
+**The agent and a terminal's sandbox.** `operationSandbox` starts a server on the computer and lets an approved sandbox call it at four addresses. None is reached. In `operationGate` and `pairing`, a test fails if the agent asks for a terminal's sandbox.
+
+**Not run:** rootless Docker, user namespaces, a runtime started with `sudo`, other Linux distributions, macOS, the browser tests and everything on staging.
+
+## BUG-045: hosted test setup, 2026-12-24
+
+Run on Windows, one group after the other, with one worker. **No hosted test ran.** Linux CI run 51571546772 at `84cfa9f`: 1,523 passed, 0 failed, 1 skipped (Windows only).
+
+| Group                                                                     | Passed | Skipped       | Realism                                                                                 |
+| ------------------------------------------------------------------------- | ------ | ------------- | --------------------------------------------------------------------------------------- |
+| Staging scripts, 4 files                                                  | 149    | 0             | Simulated Docker answers and synthetic keys                                             |
+| `local-runtime-permission`, both failed before the fix                    | 2      | 0             | Real Chromium 153, a stand-in page instead of staging                                   |
+| `dockerManager`, `workspaceSandbox`, `operationSandbox`, `processManager` | 49     | 2, Linux only | Real Docker for the sandboxes, with the pinned image. Some cases use a simulated Docker |
+| `independentRuntimes`, `memberRemoval`, `failedWrites`, `largeDocuments`  | 92     | 0             | Real local Worker, fake database                                                        |
+
+- **Skipping:** without hosted settings, all 9 hosted tests are skipped. With only `COVIBE_HOSTED_TARGET`, all 9 fail with "only partly set up".
+- **Prerequisites on this computer:** with everything present, the check passes. A used port 7891, an unreachable Docker and a missing browser each stop it with exit code 2.
+- **Not repeated locally:** the complete unit and integration suites, because the computer reached 96 °C. CI runs them on Linux. CI does not run the browser tests.
+
+## Hosted tests on staging, 2026-12-24
+
+Run from Windows with `staging:test` at `84cfa9f`, one worker and no repeats, against the deployed Worker and site. **5 passed, 4 failed, 0 skipped.** This is the first hosted evidence, and gate 6 did not pass. Single results, the cause and the limits are in the [gate 6 report](staging/gate-6-report.md). No AI request was made.
+
+## BUG-046: pairing with different clocks, 2026-12-24
+
+Run on Windows with one worker, one group after the other. **No hosted test ran with this fix.**
+
+| Group                                             | Passed | Skipped | Realism                                                                                           |
+| ------------------------------------------------- | ------ | ------- | ------------------------------------------------------------------------------------------------- |
+| `runtimePairing` in `apps/api` and `apps/runtime` | 33     | 0       | Real code of the Worker and the runtime with two simulated clocks. Bad grants use made-up answers |
+| `packages/protocol`                               | 101    | 0       | Unit tests                                                                                        |
+| `pairing`, `workerClient`, `runtimeRpcHandlers`   | 70     | 0       | Real local HTTP server, simulated Docker and Worker                                               |
+| `runtimeWs`, `runtimeConnection`, `outage`        | 52     | 0       | Real Worker code, fake database                                                                   |
+| `independentRuntimes`                             | 3      | 0       | Real runtime processes, local Worker, fake database                                               |
+| Staging scripts, `staging` and `verify-staging`   | 92     | 0       | Synthetic keys and reports                                                                        |
+
+- **Before the fix:** a computer that was 1, 2 or 30 seconds behind could not pair, and two tests that need such a pairing failed too.
+- **Groups overlap between runs**, so do not add the numbers up.
+- **Not run locally:** the complete suites, the browser tests and real Docker, because the computer reached 96 °C. CI ran everything except the browser tests on Linux with real Docker: 1,556 passed, 0 failed, 1 skipped (run 51632216515).
+
+## BUG-047 verification — 2026-12-25
+
+Run on Windows with one worker, one group after the other. **No hosted test ran with this change.** Only tests and documents changed.
+
+| Group                                                 | Passed | Failed | Realism                                                                |
+| ----------------------------------------------------- | ------ | ------ | ---------------------------------------------------------------------- |
+| `reviewDecisions`                                     | 1      | 0      | Real runtime process, Git and local Worker. Fake database and AI model |
+| `pairing` and `runtimePairing` in `apps/runtime`      | 41     | 0      | Real local HTTP server, simulated Docker and Worker                    |
+| `durableRuntime`, `approvedCommands`, `runtimeBridge` | 17     | 0      | Real runtime processes, local Worker, fake database                    |
+| `independentRuntimes`, run alone                      | 3      | 0      | The same                                                               |
+
+- `independentRuntimes` first ran together with the group above it. A limit of 280 seconds, set for the command, ended that run during its last test, which was then reported as failed. Alone, all 3 passed.
+- **Not run locally:** the complete suites, the browser tests and real Docker, because of the temperature of the computer. The result of Linux CI is in the draft pull request.
+
+## Autonomous session — 2026-12-25
+
+Run on Windows with one worker, one group after the other. **Nothing hosted ran, and no AI request was made.** Every row is a separate run, so do not add them up.
+
+| Group                                                       | Passed | Failed | Realism                                                             |
+| ----------------------------------------------------------- | ------ | ------ | ------------------------------------------------------------------- |
+| The 9 hosted browser tests, unchanged, on this computer     | 9      | 0      | **Rehearsal:** simulated database, sign-in and AI. No staging proof |
+| `roomLoad`                                                  | 8      | 0      | Real local Worker for the runs, simulated database                  |
+| `scripts/staging` and `verify-staging`                      | 97     | 0      | Unit                                                                |
+| `packages/agent`, complete                                  | 65     | 0      | Unit. AI answers written after Gemini's documentation               |
+| `reload`, `startup`, `EditorPane`, `useFiles` in `apps/web` | 19     | 0      | Unit. `reload` uses the real editor and the real binding            |
+| BUG-049: `workspaceOrder`, `ProjectsPage` and 5 neighbours  | 79     | 0      | Unit and simulated database                                         |
+
+- Linux CI passed for `52ec2a7`: 1,578 passed, 0 failed, 1 skipped, in 138 files ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/51701423554)). It includes real Docker and the migrations.
+- **Not completed:** the rehearsal with failing AI answers in the browser. The computer reached 94 °C twice, so it was stopped and not repeated. The unit tests of BUG-048 cover the agent's part, not the browser's.
+- The web tests now use the same Monaco alias as the build. Without it, the real editor binding could not be loaded, and tests had to use an empty one.
+- The [traceability table](bug-traceability.md) names the tests of every bug.
+
+## Two new acceptance checks — 2026-12-25
+
+For BUG-048 and BUG-049. Run on Windows, one after the other. **Nothing hosted ran, and no AI request was made.** The database and sign-in are simulated in every row.
+
+| Check                                                       | Result    | Realism                                                            |
+| ----------------------------------------------------------- | --------- | ------------------------------------------------------------------ |
+| `unfinishedAnswers` with the agent from before the fix      | Failed    | Expected. Shows that the check finds BUG-048                       |
+| `unfinishedAnswers` with the fix                            | 1 passed  | Real runtime server and local Worker, 6 scripted answers           |
+| `hosted-first-workspace` with the website of `000f2e7`      | Failed    | Expected. Shows that the check finds BUG-049                       |
+| `hosted-first-workspace` with the fix                       | 1 passed  | Two real browser contexts, local Worker, website from a dev server |
+| Both, as the staging helper starts them, with `87a49a1`     | 2 passed  | The same. Third attempt, see below                                 |
+| `scripts/staging`, `verify-staging`, and the 2 local checks | 99 passed | Unit and local Worker                                              |
+
+- **Two failed attempts:** when the helper first ran both checks with `87a49a1`, the page did not load within 30 and 45 seconds, before the check for BUG-049 began. The website came uncompiled from a dev server on a hot computer. Opened alone, it loaded in 7 seconds, and the third attempt passed without a change to the check. The cause was not proven. The published site is compiled and was not used here.
+- `pnpm staging:test` now has 11 tests in 7 files, and so has the next candidate, see the [gate 6 plan](staging/gate-6-plan.md#steps-6i-and-6j-with-d6a74e7). `87a49a1` has 9.
+- **Not run locally:** the complete suites and a production build, because of the temperature. Linux CI runs the complete suites.
+
+## BUG-049, complete fix — 2026-12-25
+
+For `d6a74e7`. Run on Windows, one after the other, except the last row. **Nothing hosted ran, and no AI request was made.** Do not add the rows up.
+
+| Check                                                                        | Result                                          | Realism                                                                                           |
+| ---------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `pnpm db:rehearse`, with 8 visits at the same moment                         | Passed, one workspace is saved                  | **Real PostgreSQL 17** in a throwaway container                                                   |
+| `firstWorkspace` with the former service                                     | 3 failed, two workspaces are saved              | Expected. Shows that the tests find BUG-049                                                       |
+| `firstWorkspace` with the fix                                                | 3 passed                                        | Real local Worker and room, simulated database                                                    |
+| `workspaceOrder` with the former service                                     | 12 of 16 failed                                 | Expected. Simulated database                                                                      |
+| `apps/api`, the project page, and the tests of BUG-030 and BUG-049, 33 files | 481 passed, 0 failed                            | Unit, local Worker, simulated database                                                            |
+| `hosted-first-workspace` with the new website and the new Worker             | 1 passed                                        | Two real browser contexts, website from a dev server                                              |
+| Publication of `d6a74e7`, rehearsed                                          | 19 of 19 as expected                            | Simulated Cloudflare, stand-in for the site                                                       |
+| Linux CI, complete                                                           | 1,606 passed, 0 failed, 1 skipped, in 143 files | Real Docker and PostgreSQL ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/51743973612)) |
+
+- The first run of the three room tests with the former service failed because of an invalid name in the tests, not because of the bug. The names were corrected, and only the second run counts.
+- **Not run:** the published website of `87a49a1` with the new Worker, and on this computer the complete suites and a production build. It was too hot.
+
+## Hosted tests and BUG-050 — 2026-12-25
+
+- **Hosted, `d6a74e7`:** 11 of 11 passed on staging, see the [report](staging/gate-6j-report.md).
+- **BUG-050, unit tests on Windows, simulated room:** 161 passed in 21 files (editor, collaboration and layout). Afterwards one more test was added to `AppLayout.room.test.tsx`, and all 5 tests of that file passed. Without the fix, three of the four new tests fail. The fourth shows that opening from the room already worked. No hosted test covers this bug.

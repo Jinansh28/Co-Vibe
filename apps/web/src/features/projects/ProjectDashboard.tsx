@@ -25,6 +25,7 @@ interface DashboardProps {
   onCreate: () => void;
   onJoin: () => void;
   onOpen: (project: ProjectCardData) => void;
+  onShowMembers: (projectId: string) => void;
   onSignOut: () => void;
 }
 
@@ -40,6 +41,7 @@ export function ProjectDashboard({
   onCreate,
   onJoin,
   onOpen,
+  onShowMembers,
   onSignOut,
 }: DashboardProps) {
   const [view, setView] = useState<ProjectView>('Home');
@@ -290,7 +292,9 @@ export function ProjectDashboard({
                 onKeyDown={(e) => {
                   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
                   const buttons = Array.from(
-                    grid.current?.querySelectorAll<HTMLButtonElement>('.pd-open') ?? []
+                    grid.current?.querySelectorAll<HTMLButtonElement>(
+                      '.pd-open:not(.pd-show-members)'
+                    ) ?? []
                   );
                   const index = buttons.indexOf(e.target as HTMLButtonElement);
                   if (index < 0) return;
@@ -305,6 +309,7 @@ export function ProjectDashboard({
                     key={project.id}
                     project={project}
                     onOpenWorkspace={() => onOpen(project)}
+                    onShowMembers={() => onShowMembers(project.id)}
                   />
                 ))}
               </div>

@@ -1,13 +1,17 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { sign } from 'hono/jwt';
-import app from '../src/index.js';
+import worker from '../src/index.js';
 import { inMemoryProjectService } from '../src/services/projectService.js';
 import { inMemoryGithubTokenService } from '../src/services/githubTokenService.js';
-import { runtimeBridge } from '../src/services/runtimeBridge.js';
+import { createRuntimeNamespace } from './helpers/runtimeNamespace.js';
 
 const SECRET = 'dev-secret-key-change-in-prod';
 
 describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
+  let runtimes: ReturnType<typeof createRuntimeNamespace>;
+  const app = {
+    request: (path: string, init?: RequestInit) => worker.request(path, init, runtimes.env),
+  };
   let ownerToken: string;
   let viewerToken: string;
   let outsiderToken: string;
@@ -21,7 +25,7 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
   beforeEach(async () => {
     inMemoryProjectService.reset();
     inMemoryGithubTokenService.reset();
-    runtimeBridge.reset();
+    runtimes = createRuntimeNamespace();
 
     const { project } = await inMemoryProjectService.createProject(ownerSub, 'owner@co-vibe.dev', {
       name: 'Git Test Project',
@@ -47,45 +51,12 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
     );
   });
 
-  function connectFakeRuntime(
-    wsId: string,
-    handler: (req: any) => any,
-    userId = ownerSub
-  ): () => void {
-    return runtimeBridge.registerConnection({
-      runtimeId: 'rt-git-test',
-      expiresAt: Date.now() + 60_000,
-      workspaceId: wsId,
-      userId: userId,
-      socket: {
-        send(raw: string) {
-          const req = JSON.parse(raw);
-          queueMicrotask(() => {
-            try {
-              const result = handler(req);
-              runtimeBridge.handleIncomingMessage(this, {
-                type: 'rpc.response',
-                requestId: req.requestId,
-                ok: true,
-                result,
-              });
-            } catch (err: any) {
-              runtimeBridge.handleIncomingMessage(this, {
-                type: 'rpc.response',
-                requestId: req.requestId,
-                ok: false,
-                error: {
-                  code: err.code || 'GIT_ERROR',
-                  message: err.message || 'Failed',
-                  status: err.status || 502,
-                },
-              });
-            }
-          });
-        },
-      },
-    });
-  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const connectFakeRuntime = (wsId: string, handler: (req: any) => any, userId = ownerSub) =>
+    runtimes.connect({ workspaceId: wsId, userId }, handler);
 
   it('requires authentication (401) and enforces project RBAC (403 for outsider and viewer writes)', async () => {
     const unauth = await app.request(`/api/v1/workspaces/${workspaceId}/status`);
@@ -115,7 +86,7 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
   });
 
   it('validates request bodies with Zod (400 Bad Request)', async () => {
-    connectFakeRuntime(workspaceId, () => ({}));
+    await connectFakeRuntime(workspaceId, () => ({}));
 
     const badBranch = await app.request(`/api/v1/workspaces/${workspaceId}/branch`, {
       method: 'POST',
@@ -155,7 +126,7 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
       githubUsername: 'octocat',
     });
 
-    const cleanup = connectFakeRuntime(workspaceId, (req) => {
+    const runtime = await connectFakeRuntime(workspaceId, (req) => {
       capturedRpcCalls.push(req);
       if (req.method === 'git.status') {
         return { staged: ['index.ts'], modified: ['app.ts'], untracked: [] };
@@ -237,7 +208,7 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
     const cloneRpc = capturedRpcCalls.find((c) => c.method === 'git.clone');
     expect(cloneRpc?.params?.authToken).toBe('gho_secret_clone_token_123456');
 
-    cleanup();
+    await runtime.disconnect();
   });
 
   it('handles invalid workspace UUIDs, missing workspaces, invalid JSON, and RPC error statuses', async () => {
@@ -252,7 +223,7 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
     );
     expect(missingWs.status).toBe(404);
 
-    const cleanup = connectFakeRuntime(workspaceId, (req) => {
+    const runtime = await connectFakeRuntime(workspaceId, (req) => {
       if (req.method === 'git.status') {
         throw Object.assign(new Error('Invalid path'), { code: 'BAD_PATH', status: 400 });
       }
@@ -278,6 +249,6 @@ describe('Worker Git API Routes (/api/v1/workspaces/:workspaceId/*)', () => {
     });
     expect(rpcBadGw.status).toBe(502);
 
-    cleanup();
+    await runtime.disconnect();
   });
 });
