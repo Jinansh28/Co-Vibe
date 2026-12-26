@@ -1,87 +1,157 @@
-# Production setup and launch plan
+# Production setup and launch plan, free of charge
 
-**Status:** PROPOSAL, 2026-12-26. The code that it starts from is on `main` since `34fece8`. The owner has chosen the storage (decision 2). The other decisions are open. Nothing here was carried out. No production environment, account, key or setting was created or changed. Production is **NO-GO** until the list in section 6 is complete and the owner approves the launch.
+**Status:** PROPOSAL, 2026-12-26. It replaces the earlier proposal with paid plans. Nothing was created, bought, deployed or changed in an account. Production is **NO-GO** until section 8 is complete and the owner approves the launch.
 
-The plan copies what passed on [staging](staging/gate-10-report.md) and adds only what real users need.
+The owner decided: no recurring costs, a separate Supabase Free project, Cloudflare Workers and Pages Free, SQLite rooms, the default Cloudflare addresses, Gemini Free or local Ollama, 5 to 10 trusted people, accounts made by hand, and automatic backups on storage that exists already.
 
-## 1. Decisions for the owner
+## 1. Architecture
 
-| #   | Decision                              | Recommendation                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Who may use the first version?        | A small group that you know. Each person needs Node, Docker and this repository, because the runtime has no installer                                                                                                                                                                                                                                                                                          |
-| 2   | Storage of the rooms                  | **Decided on 2026-12-26: SQLite**, as verified on staging. The file still asks for key-value storage, which Cloudflare [no longer gives to accounts without it](https://developers.cloudflare.com/changelog/post/2026-07-09-restrict-new-kv-backed-namespaces/). Still to confirm in the dashboard: no Worker `co-vibe-api` with real rooms exists. If one exists, stop, because its rooms cannot be converted |
-| 3   | Database plan                         | Supabase **Pro**, about $25 a month. [Daily backups](https://supabase.com/docs/guides/platform/backups) start with this plan, and a third free project does not fit                                                                                                                                                                                                                                            |
-| 4   | Cloudflare account and plan           | The account that will own production. Start on Free, and move to Paid (from $5 a month) before more than a few rooms are active all day, see [costs](staging/cost-and-capacity.md)                                                                                                                                                                                                                             |
-| 5   | Addresses                             | An own domain for site and API. On `workers.dev`, one Indian provider sent traffic through Marseille, which made edits slower. Whether an own domain avoids that was not tested                                                                                                                                                                                                                                |
-| 6   | Sender of sign-up and password e-mail | An own SMTP service. Without one, Supabase [sends only to members of the project's own team, 2 messages an hour](https://supabase.com/docs/guides/auth/auth-smtp), so other people could not confirm an account                                                                                                                                                                                                |
+| Part           | Choice                                                              | Kept apart from staging by                                                     |
+| -------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Database       | New Supabase Free project in `ap-south-1`                           | Own project, keys and password. The Worker is unhealthy with any other project |
+| Sign-in        | Supabase, public sign-up off, accounts made by the owner            | Own accounts                                                                   |
+| API and rooms  | Worker `co-vibe-api`, Durable Objects with SQLite                   | Own Worker, rooms and secrets                                                  |
+| Site           | Pages project `co-vibe-web` on `pages.dev`                          | Own address, the only one that the API accepts                                 |
+| Runtime and AI | Each person's own computer with Docker, and their own key or Ollama | A request reaches only the runtime of the person who sent it                   |
+| Backups        | Encrypted files on the owner's computer and in a cloud folder       | Name and content say which environment they are from                           |
 
-The storage cannot be changed later without losing the rooms.
+Nothing in the product changes for this, except that the health check becomes stricter (section 6).
 
-## 2. Small code change before the launch
+**How nothing can be charged:** no payment card in the Supabase organization, the Cloudflare account and the Google project of the key. No tool in this repository can change a plan. Look at the billing page of each account once before the launch.
 
-One pull request, after the project and the account exist, because it needs their public identifiers. It changes production configuration, so the owner approves it before it is written and again before it is merged.
+## 2. Decisions for the owner
 
-| #   | File                                        | Change                                                                                                                                                                                                                                                           |
-| --- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `apps/api/wrangler.toml`                    | `new_sqlite_classes` in place of `new_classes`. Add the account, `SUPABASE_URL`, `EXPECTED_SUPABASE_REF`, `ALLOWED_ORIGINS`, `FRONTEND_URL`, `ROOM_LOCATION_HINT`, the names of the three required secrets, and logs. No secret goes into the file               |
-| 2   | `config/production.manifest.json`           | The approved identifiers, like the staging manifest, but without test accounts                                                                                                                                                                                   |
-| 3   | `scripts/lib/manifest.ts`                   | Rules for production: no name or address with `staging`, another project and other names than staging, SQLite only. The rules for staging stay as they are                                                                                                       |
-| 4   | `scripts/` and `package.json`               | Production commands to plan and carry out the migrations, the Worker and the site. They use the guards of staging: compare the target, show it, and ask for a typed confirmation. No command for tests, load or cleanup, because these create or delete accounts |
-| 5   | `apps/api/src/services/environmentCheck.ts` | Require `EXPECTED_SUPABASE_REF` and `ALLOWED_ORIGINS` in production too. **Today only staging is unhealthy without them**, so a wrong database or a missing site address would not be noticed                                                                    |
-| 6   | The tests of these files                    | Each environment refuses the manifest, names and database of the other                                                                                                                                                                                           |
+| #   | Decision                      | Recommendation                                                                                                                                                                                                                                                                                                                                                                      |
+| --- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | A free place for the database | Supabase allows [two active free projects for each person](https://supabase.com/docs/guides/platform/billing-on-supabase), and development and staging use both. **Pause staging.** A paused project does not count, and can be [restored for one year](https://supabase.com/docs/guides/platform/free-project-pausing). For the next release test, pause development for that time |
+| 2   | Cloudflare account            | The account that has staging. Its daily limits are then **shared**, so no load tests while people work                                                                                                                                                                                                                                                                              |
+| 3   | How many people at the start  | **Five**, then ten if the usage of two weeks allows it. See section 3                                                                                                                                                                                                                                                                                                               |
+| 4   | AI                            | Gemini Free for code that is not confidential, Ollama for everything else. See section 3                                                                                                                                                                                                                                                                                            |
+| 5   | The second folder for backups | OneDrive on this computer. The files are encrypted before they get there                                                                                                                                                                                                                                                                                                            |
 
-**Today every command refuses production.** It stays that way until this change is reviewed.
+## 3. Free limits
 
-Only item 5 changes the product. It can only refuse more than today, and staging already follows the stricter rule.
+Read on 2026-12-26 from the pages of [Supabase](https://supabase.com/pricing), [Workers](https://developers.cloudflare.com/workers/platform/limits/), [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) and [Gemini](https://ai.google.dev/gemini-api/terms). The use is **calculated, not measured**.
 
-## 3. Setup by the owner
+| Limit                           | Free               | Ten people, four hours a day                                                                                                                                  | At the limit                                  |
+| ------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| **Rows written in rooms**       | **100,000 a day**  | Each save is at least one row. Steady typing makes up to about 14,000 an hour in a room, so **about seven hours of pure typing a day for everybody together** | Rooms cannot save until 05:30 in India        |
+| Duration of rooms               | 13,000 GB-s a day  | 450 for each hour of a busy room. Five busy rooms for four hours: 9,000                                                                                       | Rooms do not start until 05:30                |
+| Requests to rooms               | 100,000 a day      | Below 20,000                                                                                                                                                  | The same                                      |
+| Requests to the Worker          | 100,000 a day      | A few thousand                                                                                                                                                | The API answers with an error until 05:30     |
+| CPU time of a request           | 10 ms              | Was enough on staging                                                                                                                                         | That request fails                            |
+| Database size                   | 500 MB             | Far below                                                                                                                                                     | Not stated clearly. Export and tidy up before |
+| **Traffic out of the database** | 5 GB a month       | Possibly **several GB**, because each save and each heartbeat checks the membership                                                                           | Not stated clearly. Look at it each week      |
+| Inactivity                      | One week           | The project is paused after a week of low activity                                                                                                            | The owner restores it in the dashboard        |
+| Backups by Supabase             | None               | Section 5 replaces them                                                                                                                                       |                                               |
+| Pages                           | 500 builds a month | A few                                                                                                                                                         | No new version. The site stays online         |
 
-1. Create the Supabase project in `ap-south-1`, on the paid plan. Turn on e-mail confirmation, set the SMTP service, and allow only the production address for redirects.
-2. Create new values for `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET` and `RUNTIME_JWT_SECRET`. **Reuse nothing from development or staging.** Type them only into hidden prompts, and keep them in a password manager.
-3. Create a Cloudflare token for this account only, with an end date.
-4. Give each person of the first group the runtime settings: `RUNTIME_SERVER_URL` is the production Worker, and `RUNTIME_ALLOWED_ORIGINS` is the production site. Neither is a secret.
-5. Leave the GitHub connection off for the first version. It needs its own OAuth app and was not part of the staging tests.
+- The first line decides how many people fit. A document above 120 KB can need more than one row for each save.
+- **The load tests of gate 8 ran in the same account on 2026-12-26.** The Cloudflare dashboard for that day shows how many rows a save really writes. Read it before the first invitation.
+- If rooms cannot save, the site says so. People should then keep the tab open and copy new text into a local file. The limit is never raised automatically.
+- `workers.dev` was slow for one Indian provider, which sent the traffic through Marseille. An own domain costs money, so this stays a known limit.
+- **Gemini Free:** Google may use what is sent to improve its products, and people may read it. Users must be 18 or older. It may not serve users in the European Economic Area, Switzerland or the United Kingdom. Google does not publish fixed request limits for it. Each person uses an own key in the own runtime, so the Worker never sees one.
 
-## 4. Launch, one approval for each step
+## 4. Accounts by hand
 
-| Step | Action                                                                      | Go on only if                                                               | Way back                                                               |
-| ---- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| 1    | Choose one commit of `main` with green CI. Every later step uses it         | The commit is the same in all reports                                       | Nothing changed                                                        |
-| 2    | Rehearse the migrations locally, then apply 001 to 012 to the empty project | Ledger and final check are correct                                          | Delete the empty project and start again                               |
-| 3    | Deploy the Worker                                                           | `/health` is `ok`, shows the commit, and a request without sign-in gets 401 | Remove the Worker. No user exists yet                                  |
-| 4    | Deploy the site                                                             | It loads, and calls only the production Worker                              | Remove the site                                                        |
-| 5    | Short check with two own accounts, see below                                | Every line passes                                                           | Do not invite anybody                                                  |
-| 6    | Invite the first group                                                      | One quiet day without errors, and the first daily backup exists             | Return to the version before, as in [gate 9](staging/gate-9-report.md) |
+1. In Supabase, turn off **Allow new users to sign up**, set the shortest password to 12 characters, and allow only `<site>/reset-password` as a redirect address.
+2. For each person, the owner runs `account:create`. It makes an account with a random password that nobody sees, and prints a link that works once.
+3. The owner sends the link over a private channel. The person opens it and chooses the password. **Whoever has the link can take the account**, so it goes to nobody else. Some chat apps open links for a preview and use them up. Then make a new one.
+4. A forgotten password: `account:link` makes a new link. The button on the site cannot send e-mail to outsiders without an e-mail service.
+5. To remove a person, delete the account in the Supabase dashboard. **This also deletes the projects that the person owns**, so make a backup first.
 
-A return to an earlier Worker does not undo a migration. Later migrations must therefore keep working with the version before.
+The server key is typed for each of these commands and never saved.
 
-## 5. Short check (step 5)
+## 5. Backups
 
-- Register, confirm by e-mail, sign in, and reset a password.
+`backup` saves all tables, the sign-in accounts and the document of each workspace in one file. The file is encrypted with a passphrase (AES-256-GCM), written into two folders and read back. The newest 14 complete files stay.
+
+- **Documents without a new way in.** The Worker gets no export route and no master key. A normal account, for example "Backup", is a member with the role **Viewer** and reads each room like a browser. Its access follows the same rules as everybody's.
+- **People must agree to it.** The owner of each project gives the join code to the owner of the backups, and then sets the role to Viewer. Tell everybody that this account can read their files. A project without it is **not saved completely**: the command names it, fails, and deletes no older backup.
+- **Automatic:** Windows Task Scheduler runs it each day at 06:00, or as soon as the computer is on again. A day without the computer has no backup.
+- **Secrets:** `operate.ps1 -Save` asks for them once. Windows encrypts them for this user. A program that runs as this user could still read them. The passphrase also belongs into a password manager, because **without it no backup can be opened**.
+- **Proof:** `backup:verify` restores the file into a throwaway database on this computer and opens each document. Run it each week, and after each change of the database.
+
+**Restore after a loss**, with the site closed to everybody else:
+
+1. Create an empty project, and apply the same migrations. The file names the commit that knows them.
+2. `restore:database`. It works only on empty tables, in one step, and compares each table.
+3. Deploy the Worker, set the backup account to **Editor** in each project, and run `restore:documents`. It fills only empty rooms, and compares each document.
+4. Set it back to Viewer, and let people in. They keep their passwords, but must sign in again.
+
+If only a room was lost, step 3 is enough. Nobody may open the workspace before, because a room that has text is never overwritten.
+
+## 6. What is built, and what waits for approval
+
+| Part                                                                                     | State                                                                                                                    |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Backup, check and restore, accounts, usage (`scripts/operate.ts`)                        | Built, tested locally. Works for staging only and **refuses production**                                                 |
+| Strict health check: production also needs `EXPECTED_SUPABASE_REF` and `ALLOWED_ORIGINS` | Built, tested locally. Not deployed. Before, a wrong database or a missing site address would not have been noticed      |
+| `config/production.manifest.json` and its rules                                          | Waits for the project and account, and for approval. No name or address of staging, SQLite only                          |
+| `apps/api/wrangler.toml`                                                                 | Waits, as above. `new_sqlite_classes` in place of `new_classes`, the public settings, the names of the secrets, and logs |
+| Production commands: plan and carry out migrations, Worker and site                      | Waits, as above. The guards of staging and a typed confirmation. No commands for tests, load or cleanup                  |
+| Task in the Task Scheduler                                                               | Waits for approval                                                                                                       |
+
+The storage of the rooms cannot be changed later without losing them.
+
+### Usage
+
+`usage` reads the limits of the Cloudflare account, the size of the database, `/health` and the age of the backups. It warns from 70 %, and shows a value that it could not read as unknown. It needs a Cloudflare token with **Account Analytics: Read** only. It cannot change or buy anything. Cloudflare documents only some of the names it asks for, so **the first run with a real token shows whether all lines work**. The traffic out of the database is visible only in the dashboard.
+
+```powershell
+.\scripts\operate.ps1 -Target staging -Save
+.\scripts\operate.ps1 -Target staging backup
+.\scripts\operate.ps1 -Target staging backup:verify -File <file>
+.\scripts\operate.ps1 -Target staging usage
+.\scripts\operate.ps1 -Target staging account:create
+```
+
+## 7. Steps, one approval for each
+
+| Step | Who           | Action                                                                                                                                                                | Go on only if                                                             | Way back                                                 |
+| ---- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 1    | Owner, Claude | Look into both dashboards, read-only: is there a Worker `co-vibe-api`, a Pages project `co-vibe-web` or another Supabase project? Read the rows written on 2026-12-26 | Nothing exists. **If rooms exist, stop**, they cannot be converted        | Nothing changed                                          |
+| 2    | Owner         | Rehearse on staging: two accounts, one project, backup, check, usage                                                                                                  | All commands work with real services                                      | Delete exactly these accounts                            |
+| 3    | Owner         | Pause staging. Create the production project without a card. Settings from section 4                                                                                  | The billing pages show Free and no card                                   | Delete the empty project                                 |
+| 4    | Claude        | Write the three waiting parts of section 6, in one pull request                                                                                                       | Review, green CI on the exact commit                                      | Close the pull request                                   |
+| 5    | Owner         | Type new secrets into hidden prompts. **Reuse nothing** from development or staging                                                                                   | The three names exist on the Worker                                       | Replace them                                             |
+| 6    | Owner         | Migrations 001 to 012 on the empty project                                                                                                                            | Ledger and final check are correct                                        | Delete the empty project                                 |
+| 7    | Owner         | Worker, then site                                                                                                                                                     | `/health` is `ok` with the commit, and a request without sign-in gets 401 | Remove both. No user exists yet                          |
+| 8    | Owner, Claude | Short check with two own accounts, below                                                                                                                              | Every line passes                                                         | Invite nobody                                            |
+| 9    | Owner         | Start the daily backup and look at the usage. Invite the first five                                                                                                   | One complete backup was checked                                           | [Return to the version before](staging/gate-9-report.md) |
+
+**Short check (step 8):**
+
+- A public sign-up is refused, and `account:create` still works. Whether Supabase allows this with sign-up off was **not found in its documentation**.
+- The link sets a password once. A second use fails.
 - Two people edit one file from two networks, and the text is there after a reload.
 - A removed member cannot edit any more.
-- A document above 128 KB is complete after a reload (BUG-029).
-- The AI asks before a command, the command runs once after an approval, and a cancelled command stops.
+- The AI asks before a command, and the command runs once after an approval.
 - Each person's requests reach only their own runtime.
-- Restore a backup into a throwaway database, and compare the number of rows.
+- A backup of this data is complete. Before anybody is invited, empty the tables again with the owner's approval, restore the backup there, and sign in with the same passwords.
 
-## 6. Go or no-go
+## 8. Go or no-go
 
 **Go** needs all of these:
 
-- [ ] The five open decisions are made, no older `co-vibe-api` with rooms exists, and the change in section 2 is reviewed and merged.
-- [ ] CI is green on the exact commit.
-- [ ] Production has its own database, keys and addresses, and shares nothing with staging.
-- [ ] The short check passed, and a restored backup was compared.
-- [ ] Somebody looks at `/health`, the Worker errors and the usage each day of the first week.
-- [ ] The people of the first group know the limits below.
+- [ ] The decisions in section 2 are made, and no older Worker with rooms exists.
+- [ ] CI is green on the exact commit, and the waiting parts are reviewed and merged.
+- [ ] Production shares no database, key or address with staging, and no account has a card.
+- [ ] The short check passed, with the restored backup.
+- [ ] The passphrase is in a password manager, and the test keys of staging are revoked.
+- [ ] The people know the limits, the backup account, and what Gemini Free means for their code.
+- [ ] Somebody runs `usage` each day of the first two weeks.
 
 **No-go** at once: data of one project is visible in another, a removed member can still edit, a command of the AI runs without an approval, or saved text is lost.
 
-**Next step:** decisions 1 and 3 to 6, and the look into the dashboard for decision 2. Then section 3, items 1 to 3, then the change in section 2.
+**If a free limit is reached often:** fewer people, or the owner decides about a paid plan. Nothing switches by itself.
 
-## 7. Known limits at the launch
+## 9. Known limits at the launch
 
+- No restore into a hosted database and no restore into a hosted room was tested yet. Both were tested locally.
+- The backup reads the database first and the rooms after it, so a file can hold text that is some seconds newer than the tables.
+- Not in a backup: files on people's own computers, Worker secrets, and the settings of Supabase.
 - [BUG-052](bugs.md#bug-052--the-site-shows-a-connected-runtime-after-its-pairing-has-ended) and [BUG-053](bugs.md#bug-053--a-cancelled-command-is-saved-as-failed) are open. Both are small.
-- Not tested: a real outage of the hosted database, a runtime on a Linux computer connected to a hosted Worker, unsupported Docker setups, and macOS. Start with Windows.
+- Not tested: a real outage of the hosted database, a runtime on Linux connected to a hosted Worker, unsupported Docker setups, and macOS. Start with Windows. Each person needs Node, Docker and this repository, because the runtime has no installer.
+- The GitHub connection stays off. It needs its own OAuth app and was not part of the staging tests.
 - Ownership transfer, leaving a project and invitations by e-mail come later.

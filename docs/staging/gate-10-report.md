@@ -69,7 +69,7 @@ Neither blocks a release. BUG-053 was checked again after gate 10: cancelling, t
 
 The [launch plan](../production-launch-plan.md) has the steps, the decisions and the conditions. In short:
 
-1. **Create the environment.** No production database, manifest or secrets are recorded in this repository. The database needs backups, which the Free plan of Supabase does not have.
+1. **Create the environment.** No production database, manifest or secrets are recorded in this repository. The database needs backups, which the Free plan of Supabase does not have. The owner chose the Free plan on 2026-12-26, with own backups.
 2. **Change the storage of the rooms.** The owner chose SQLite on 2026-12-26. `apps/api/wrangler.toml` asks for key-value storage. Staging uses SQLite. Cloudflare [no longer lets every account create key-value storage](architecture.md), so the first production deployment may fail as configured. If the Worker was never deployed, SQLite is the simple choice and equals what was tested. This changes production configuration and needs the owner's approval.
 3. **Check a large document there** (BUG-029), if the storage is not SQLite.
 4. **Publish in order:** migrations, Worker, site, runtimes. Then repeat a short check of sign-in, editing by two people and the way back.

@@ -27,7 +27,7 @@ AI provider use is extra. Set a spending limit on the staging key.
 | Pausing              | After about one week without activity | Likely between test periods                                               |
 | Backups              | None                                  | Rebuild from migrations                                                   |
 
-- **A future production project does not fit** beside development and staging on Free. It should be on a paid plan anyway for backups.
+- **A production project does not fit** beside development and staging while both are active. A paused project does not count, so the [launch plan](../production-launch-plan.md) proposes to pause staging. Free has no backups, so the plan brings its own.
 - Pro is $25 a month for each organization and includes $10 of compute credit, which covers one small project. Each further project adds about $10. Moving the current organization to Pro with both projects would cost about $35. Creating a separate paid organization for staging alone would cost about $25.
 - Free projects share processing power, so p95 may vary between runs. If results are unstable, repeat on a paid project before blaming the design.
 
