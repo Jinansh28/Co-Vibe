@@ -21,7 +21,7 @@ class SilentSocket {
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
-  onclose: ((event: { code: number }) => void) | null = null;
+  onclose: ((event: { code: number; reason: string }) => void) | null = null;
   constructor() {
     SilentSocket.all.push(this);
   }
@@ -38,9 +38,9 @@ class SilentSocket {
   fail() {
     this.onerror?.();
   }
-  end(code = 1006) {
+  end(code = 1006, reason = '') {
     this.readyState = 3;
-    this.onclose?.({ code });
+    this.onclose?.({ code, reason });
   }
 }
 
@@ -272,6 +272,49 @@ describe('WorkerClient reconnection (BUG-040)', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(commit).toHaveBeenCalledOnce();
     expect(sockets.flatMap(({ sent }) => sent)).toEqual([]);
+  });
+
+  describe('the reason why it stopped for good (BUG-055)', () => {
+    const expired = () => ({ workspaceId: 'ws-1', exp: Math.floor(Date.now() / 1000) + 2 });
+
+    it.each([
+      ['Runtime access revoked', 'revoked'],
+      ['Runtime pairing expired', 'expired'],
+      ['Runtime connection replaced', 'replaced'],
+      ['Something the runtime does not know', 'refused'],
+    ])('is known when the Worker says "%s"', (said, reason) => {
+      start();
+      last().open();
+      last().end(1008, said);
+      expect(client.getState()).toBe('closed');
+      expect(client.getStopReason()).toBe(reason);
+    });
+
+    it('is known when a new attempt is refused', async () => {
+      start({ checkAccess: async () => 'revoked' });
+      last().fail();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.getState()).toBe('closed');
+      expect(client.getStopReason()).toBe('refused');
+    });
+
+    it('is known when the pairing expires during an outage', () => {
+      start({ grant: expired() });
+      last().fail();
+      vi.advanceTimersByTime(1000);
+      last().fail();
+      vi.advanceTimersByTime(2000);
+      expect(client.getStopReason()).toBe('expired');
+    });
+
+    it('is not invented for a lost connection or when the person stops the runtime', () => {
+      start();
+      last().open();
+      last().end(1013, 'Runtime authorization unavailable');
+      expect(client.getStopReason()).toBeNull();
+      client.disconnect();
+      expect(client.getStopReason()).toBeNull();
+    });
   });
 
   describe('when the Worker does not accept the connection', () => {

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { TokenManager } from './auth/tokenManager.js';
 import { createPairingServer, applyChangeSetInWorkspace } from './server/pairingServer.js';
-import { WorkerClient } from './server/workerClient.js';
+import { WorkerClient, describeStop } from './server/workerClient.js';
 import { registerRuntimeRpcHandlers } from './server/runtimeRpcHandlers.js';
 import { createRuntimePairing } from './server/runtimePairing.js';
 import { DockerManager } from './docker/DockerManager.js';
@@ -88,6 +88,8 @@ export function createRuntimeServer(tokenManager?: TokenManager): Server {
     const client = new WorkerClient({ workerUrl: wsUrl.toString(), token, grant, checkAccess });
     registerRuntimeRpcHandlers(client, { dockerManager, processManager });
     client.onStateChange((state) => {
+      const reason = state === 'closed' && client.getStopReason();
+      if (reason) console.error(describeStop(grant.workspaceId, reason));
       if (state === 'closed' && workerClients.get(grant.workspaceId) === client) {
         workerClients.delete(grant.workspaceId);
       }

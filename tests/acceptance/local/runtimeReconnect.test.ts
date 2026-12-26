@@ -53,6 +53,22 @@ describe('SIMULATED: a Worker outage longer than the first retry (BUG-040)', () 
     }));
 });
 
+it('SIMULATED: a runtime tells a removed member once why it stopped (BUG-055)', () =>
+  withLocalRuntimes(async ({ fixture, projectId, workspaceId, alice, bob }) => {
+    const status = async (actor: Identity) =>
+      (await fixture.request(actor, `/api/v1/workspaces/${workspaceId}/status`)).status;
+    await until('the runtime to connect', async () => (await status(bob.actor)) === 200);
+    await fixture.removeMember(bob.actor, projectId);
+    const said = () => bob.runtime.terminal().split('Your access was revoked.').length - 1;
+    // The runtime reports to the Worker every 15 seconds, and learns it then.
+    await until('the runtime to say why', () => said() > 0, 30_000);
+    await pause(3_000);
+    expect(said()).toBe(1);
+    expect(bob.runtime.terminal()).toContain(workspaceId);
+    expect(alice.runtime.terminal()).not.toContain('Disconnected from workspace');
+    expect(await status(alice.actor)).toBe(200);
+  }));
+
 describe('SIMULATED: a runtime that the Worker does not accept (BUG-040)', () => {
   let worker: LocalWorker;
   let fixture: Fixture;
@@ -101,6 +117,7 @@ describe('SIMULATED: a runtime that the Worker does not accept (BUG-040)', () =>
       await fixture.removeMember(bob, project.id);
       await worker.restart();
       await until('the runtime to stop', () => client.getState() === 'closed');
+      expect(client.getStopReason()).toBe('refused');
       const stoppedAt = attempts;
       await pause(1_000);
       expect(attempts).toBe(stoppedAt);

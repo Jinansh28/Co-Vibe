@@ -11,6 +11,29 @@ import type { CheckRuntimeGrantAccess } from '../auth/tokenManager.js';
 export type ConnectionState =
   'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'closed';
 
+/** Why the client stopped for good. `refused` also covers a pairing that is not valid any more. */
+export type StopReason = 'revoked' | 'expired' | 'replaced' | 'refused';
+
+/** What the Worker says when it ends a connection for good. */
+const FINAL_CLOSES: Record<string, StopReason> = {
+  'Runtime access revoked': 'revoked',
+  'Runtime pairing expired': 'expired',
+  'Runtime connection replaced': 'replaced',
+};
+
+const STOP_MESSAGES: Record<StopReason, string> = {
+  revoked:
+    'Your access was revoked. You were removed from the project, or your role may not use a runtime any more. Ask the owner of the project for access, then pair again from the browser.',
+  refused:
+    'The Worker does not accept this pairing any more. Your access may have been revoked. Check in the browser that you can still open the project, then pair again.',
+  expired: 'The pairing expired. Pair again from the browser.',
+  replaced: 'A newer runtime of yours was paired with this workspace and is used instead.',
+};
+
+/** The text for the terminal. It holds nothing that came from the Worker. */
+export const describeStop = (workspaceId: string, reason: StopReason): string =>
+  `[Runtime Daemon] Disconnected from workspace ${workspaceId}. ${STOP_MESSAGES[reason]}`;
+
 /** After this many heartbeats without any message from the Worker, the connection is dead. */
 const MAX_UNANSWERED_HEARTBEATS = 3;
 
@@ -58,6 +81,7 @@ export class WorkerClient {
   private reconnectBackoffMs: number[];
   private connectTimeoutMs: number;
   private checkAccess: CheckRuntimeGrantAccess | undefined;
+  private stopReason: StopReason | null = null;
   private checkingAccess = false;
   private WebSocketCtor: typeof WebSocket;
 
@@ -99,6 +123,11 @@ export class WorkerClient {
     return this.state;
   }
 
+  /** Null unless the client itself stopped for good. */
+  public getStopReason(): StopReason | null {
+    return this.stopReason;
+  }
+
   public onStateChange(listener: StateChangeListener): () => void {
     this.stateListeners.add(listener);
     return () => this.stateListeners.delete(listener);
@@ -118,7 +147,7 @@ export class WorkerClient {
 
   public connect(): void {
     if (this.grant.exp * 1000 <= Date.now()) {
-      this.disconnect();
+      this.stop('expired');
       return;
     }
     // One connection or attempt at a time, or one timer that will start the next attempt.
@@ -127,6 +156,7 @@ export class WorkerClient {
     if (this.state === 'closed') {
       // Re-opening from closed state
       this.reconnectAttempts = 0;
+      this.stopReason = null;
     }
 
     const token = this.getToken();
@@ -165,7 +195,7 @@ export class WorkerClient {
       if (this.socket !== socket) return;
       this.unansweredHeartbeats = 0;
       if (this.grant.exp * 1000 <= Date.now()) {
-        this.disconnect();
+        this.stop('expired');
         return;
       }
       let data: unknown = event.data;
@@ -200,7 +230,7 @@ export class WorkerClient {
 
     socket.onclose = (event) => {
       if (this.socket !== socket) return;
-      if (event?.code === 1008) this.disconnect();
+      if (event?.code === 1008) this.stop(FINAL_CLOSES[event.reason] ?? 'refused');
       else lost();
     };
 
@@ -215,6 +245,12 @@ export class WorkerClient {
 
     const messageStr = typeof payload === 'string' ? payload : JSON.stringify(payload);
     this.socket.send(messageStr);
+  }
+
+  /** Ends the connection for good. The reason is known before the listeners hear about it. */
+  private stop(reason: StopReason): void {
+    this.stopReason = reason;
+    this.disconnect();
   }
 
   public disconnect(): void {
@@ -358,7 +394,7 @@ export class WorkerClient {
     this.checkingAccess = true;
     const access = await this.checkAccess().catch(() => 'unavailable' as const);
     this.checkingAccess = false;
-    if (access === 'revoked' && this.state === 'reconnecting') this.disconnect();
+    if (access === 'revoked' && this.state === 'reconnecting') this.stop('refused');
   }
 
   private startHeartbeat(): void {
@@ -366,7 +402,7 @@ export class WorkerClient {
     this.unansweredHeartbeats = 0;
     this.heartbeatTimer = setInterval(() => {
       if (this.grant.exp * 1000 <= Date.now()) {
-        this.disconnect();
+        this.stop('expired');
         return;
       }
       if (this.unansweredHeartbeats >= MAX_UNANSWERED_HEARTBEATS) {

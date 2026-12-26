@@ -22,6 +22,7 @@ export interface Person {
 }
 export interface TwoRuntimes {
   fixture: Fixture;
+  projectId: string;
   workspaceId: string;
   alice: Person;
   bob: Person;
@@ -57,7 +58,14 @@ export async function withTwoRuntimes(
     if (people.length !== 2) throw new Error('A runtime process did not start');
     for (const person of people)
       person.grant = await person.runtime.pair(person.actor, workspaceId);
-    await use({ fixture, workspaceId, alice: people[0], bob: people[1], model });
+    await use({
+      fixture,
+      projectId: project.id,
+      workspaceId,
+      alice: people[0],
+      bob: people[1],
+      model,
+    });
   } finally {
     for (const person of people) await person.runtime.stop();
     for (const computer of computers) computer.remove();

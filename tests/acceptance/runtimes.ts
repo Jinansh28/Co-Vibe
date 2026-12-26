@@ -131,6 +131,8 @@ export interface Runtime {
   identity: object;
   /** Address of this computer's local server. */
   url: string;
+  /** Everything that this computer's terminal has shown. */
+  terminal(): string;
   /** Types into this computer's terminal. */
   type(text: string): void;
   /** Calls this computer's local server with a grant that some runtime issued. */
@@ -181,6 +183,7 @@ async function startRuntime(fixture: Fixture, base: string, modelUrl: string): P
   const runtime: Runtime = {
     identity,
     url: local,
+    terminal: () => output,
     type: (text) => void child.stdin!.write(`${text}\n`),
     call: (grant, workspaceId, route, body) =>
       fetch(local + route, {
