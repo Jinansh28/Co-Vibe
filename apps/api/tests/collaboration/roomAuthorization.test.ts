@@ -450,6 +450,19 @@ describe('Active collaboration authorization (BUG-026)', () => {
   });
 
   describe('presence', () => {
+    it('also answers its sender, so a person who is alone stays connected (BUG-054)', async () => {
+      const viewer = await join('viewer');
+      await viewer.presence(3);
+      expect(viewer.presenceFrames()).toEqual([[1, 3]]);
+
+      // Not after a removal, whether an earlier or a new check has seen it.
+      delete db.roles.viewer;
+      await vi.advanceTimersByTimeAsync(5001);
+      await viewer.presence(4);
+      expect(viewer.presenceFrames()).toEqual([[1, 3]]);
+      expect(viewer.socket.closed?.code).toBe(ROOM_ACCESS_DENIED_CLOSE);
+    });
+
     it('reuses a check for at most five seconds and never for documents', async () => {
       const [owner, editor] = [await join('owner'), await join('editor')];
       const start = db.roomQueries.length;

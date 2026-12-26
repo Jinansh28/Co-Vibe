@@ -113,6 +113,14 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     }
   }
 
+  /**
+   * Presence also goes back to its sender. A browser that hears nothing for 30 seconds gives the
+   * connection up, and a person who is alone in the room would hear nothing else.
+   */
+  private sharePresence(message: ArrayBuffer, check: MembershipCheck): void {
+    this.broadcast(null, message, check);
+  }
+
   /** Sends only to users this check confirmed as current members. */
   private broadcast(
     sender: WebSocket | null,
@@ -198,7 +206,7 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
           : new Response('Forbidden', { status: 403 });
       } else if (item.kind === 'read' || item.kind === 'presence') {
         if (this.closed.has(item.socket) || !check.roles.has(item.userId)) continue;
-        if (item.kind === 'presence') this.broadcast(item.socket, item.frame, check);
+        if (item.kind === 'presence') this.sharePresence(item.frame, check);
         else this.sendDocument(item.socket, item.stateVector);
       }
     }
@@ -349,7 +357,7 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
         recent?.users.has(identity.userId) &&
         Date.now() - recent.startedAt < PRESENCE_MAX_AGE_MS
       ) {
-        if (recent.roles.has(identity.userId)) this.broadcast(ws, message, recent);
+        if (recent.roles.has(identity.userId)) this.sharePresence(message, recent);
         return;
       }
     }
