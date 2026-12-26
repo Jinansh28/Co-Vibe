@@ -91,7 +91,20 @@ Read on 2026-12-26 from the pages of [Supabase](https://supabase.com/pricing), [
 - **First reset test on the real site, 2026-12-27:** both e-mails were delivered. With Gmail the reset is complete in the log: the link signed in, the new password was saved, and a later use of the link was refused. **With Hotmail it is not proven:** the link was clicked twice within a second, the second click was refused, and no new password was saved. Repeat it there with one click.
 - **Registration test on the real site, 2026-12-27: passed.** Sign-up was open only for this test. Both e-mails were delivered and both addresses confirmed. The log shows sign-ins with a password, and with Hotmail the reset, the new password and a sign-in with it. One defect was found: the page refused a form that was sent before the bot check had finished. Now it waits and sends the form itself. The published site does not have this fix yet.
 - **Links work once.** A double click or a mail program that opens links to scan them can use one up. The site then says so. For a confirmation, signing in works anyway. A reset needs a new link.
-- **Not covered:** nobody limits how many projects one person creates, or how much one person types. One careless or hostile account can use up the free limits of the day for everybody. Then work stops until 05:30, and nothing is charged. Delete such an account in the dashboard.
+- **Limits for each account**, checked by the server since the change after `edb7d6c`. Built and tested locally, not published yet:
+
+  | What                                                       | Limit                               | At the limit                                                                                       |
+  | ---------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------- |
+  | Projects one person owns                                   | 5                                   | The site says so. Joining other projects still works                                               |
+  | Workspaces in all projects of one owner                    | 5                                   | The same                                                                                           |
+  | Rows saved in a day, all workspaces of one owner together  | 15,000 of the 100,000 for everybody | The site warns from 12,000 rows. At the limit it says that edits are not saved, and when that ends |
+  | What a workspace adds to the database with the AI in a day | 5 MB                                | New messages and changes are refused until 05:30. A run can still report how it ended              |
+  | One request                                                | 1 MB                                | Refused                                                                                            |
+
+- **Busy owners save less often:** every second from 3,000 rows, every 5 seconds from 8,000. Others see the text that much later, and no text is lost. If people type without a break, that starts after about 5 minutes, the warning comes after about 7 hours and the limit after about 11. A document above 120 KB needs several rows for each save, so it gets there sooner. Everybody in the owner's projects uses the same 15,000.
+- **At the limit,** each editor's browser keeps a copy of the shared text, also when the page is closed. It sends the copy when the workspace is opened after 05:30, and deletes it once the server has it. The copy starts at the warning. It is lost if the browser data is deleted, and it stays on that computer after signing out. If the browser cannot keep it, it asks before the page closes.
+- If the count is not available for a moment, text is saved without counting.
+- **Still possible:** several accounts of one person, or programs that only send requests to the Worker, can use up the free limits of the day for everybody. The free plan has no complete protection against that. Then work stops until 05:30, and nothing is charged. Delete such accounts in the dashboard.
 - To remove a person, delete the account in the Supabase dashboard. **This also deletes the projects that the person owns**, so make a backup first.
 - `account:create` and `account:link` still work when no e-mail arrives. The server key is typed for each of these two.
 
@@ -103,7 +116,7 @@ Read on 2026-12-26 from the pages of [Supabase](https://supabase.com/pricing), [
 
 - **Documents without a new way in.** The Worker gets no export route and no master key. A normal account, for example "Backup", is a member with the role **Viewer** and reads each room like a browser. Its access follows the same rules as everybody's.
 - **People must agree to it.** The owner of each project gives the join code to the owner of the backups, and then sets the role to Viewer. Tell everybody that this account can read their files. A project without it is **not saved completely**: the command names it, fails, and deletes no older backup.
-- **Open since registration is public:** strangers will not add this account, so the text in their rooms is not in the backup, only their rows in the database. The owner must decide before sign-up is turned on: tell people so, or have a way to save every room reviewed.
+- **Accepted limitation since registration is public:** the backup holds the accounts, projects, members and AI history of everybody, but the shared text only of projects where the backup account is a member. Strangers will not add it. If their room is lost, only the files on the computers of its people remain. As soon as such a project exists, `backup` ends with a warning that names it, and no longer deletes old files by itself. The file is still written with everything else, and ends with `.incomplete-backup`.
 - **Server key:** the bot check stops programs that sign in with a password. In production, the backup therefore also needs a server key. Make one for backups only, so that it can be revoked alone.
 - **Automatic:** Windows Task Scheduler runs it each day at 06:00, or as soon as the computer is on again. A day without the computer has no backup.
 - **A second copy outside this laptop.** A folder of OneDrive counts only while OneDrive is signed in and has uploaded the file. The command warns if it is not running, but it cannot see the upload. So open the cloud on a phone after the first backup and once a week, and look for the newest file. Protect that cloud account with two-step sign-in. The file is encrypted before it gets there. A USB drive that is kept elsewhere also works, but then somebody must do it by hand.
@@ -199,7 +212,7 @@ The storage of the rooms cannot be changed later without losing them.
 
 - No restore into a hosted database and no restore into a hosted room was tested yet. Both were tested locally.
 - The backup reads the database first and the rooms after it, so a file can hold text that is some seconds newer than the tables.
-- Not in a backup: files on people's own computers, Worker secrets, and the settings of Supabase.
+- **Not in a backup: the shared text of projects that did not add the backup account** (section 5). Also not: files on people's own computers, Worker secrets, and the settings of Supabase.
 - [BUG-052](bugs.md#bug-052--the-site-shows-a-connected-runtime-after-its-pairing-has-ended) and [BUG-053](bugs.md#bug-053--a-cancelled-command-is-saved-as-failed) are open. Both are small.
 - Not tested: a real outage of the hosted database, a runtime on Linux connected to a hosted Worker, unsupported Docker setups, and macOS. Start with Windows. Each person needs Node, Docker and this repository, because the runtime has no installer.
 - The GitHub connection stays off. It needs its own OAuth app and was not part of the staging tests.

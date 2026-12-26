@@ -9,6 +9,7 @@ import {
 import type { Env } from '../middleware/auth.js';
 import { AgentOperations, OperationRefused } from '../services/agentOperations.js';
 import { getProjectService } from '../services/projectService.js';
+import { refuseOverBudget } from '../services/recordBudget.js';
 import { authorizeRuntime } from './runtimePairing.js';
 
 /** For the paired runtime, with its grant. A grant is no session, so it cannot decide. */
@@ -48,6 +49,8 @@ runtimeOperationRoutes.post('/', (c) =>
   withGrant(c, 'write', async (grant) => {
     const body = OperationProposalSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return invalid(c);
+    const refusal = await refuseOverBudget(c, grant.workspaceId);
+    if (refusal) return refusal;
     return answer(c, () => new AgentOperations(c.env).register(grant, body.data), 201);
   })
 );

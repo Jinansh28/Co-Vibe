@@ -5,10 +5,17 @@ import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
 import { ROOM_SAVE_STATUS_MESSAGE } from '@co-vibe/protocol';
 import { DOCUMENT_PART_BYTES, MAX_DOCUMENT_BYTES } from '../../src/durable-objects/roomDocument.js';
+import {
+  MAX_OWNER_ROWS_PER_DAY,
+  NEAR_LIMIT_ROWS,
+  OWNER_ROWS_PATH,
+  type OwnerRowsAnswer,
+} from '../../src/durable-objects/ownerRows.js';
 import { WorkspaceRoom } from '../../src/durable-objects/WorkspaceRoom.js';
 import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../../src/routes/workspaceWs.js';
 import { inMemoryProjectService } from '../../src/services/projectService.js';
-import { installWorkerSockets } from '../helpers/supabaseStub.js';
+import { MAX_RECORD_BYTES_PER_DAY, ROOM_RECORD_PATH } from '../../src/services/recordBudget.js';
+import { createRoomNamespace, installWorkerSockets } from '../helpers/supabaseStub.js';
 
 /**
  * Cloudflare's documented value limit for key-value-backed Durable Objects. Local workerd does
@@ -21,6 +28,8 @@ const NOT_SAVED = [ROOM_SAVE_STATUS_MESSAGE, 0];
 describe('Room document persistence (BUG-029)', () => {
   let sockets: ReturnType<typeof installWorkerSockets>;
   let stored: Map<string, any>;
+  /** What the room counts for the limits of a day, apart from the document. */
+  let counters: Map<string, any>;
   let put: ReturnType<typeof vi.fn>;
   let log: ReturnType<typeof vi.spyOn>;
   let workspaceId: string;
@@ -38,6 +47,7 @@ describe('Room document persistence (BUG-029)', () => {
     workspaceId = created.workspace.id;
     sockets = installWorkerSockets();
     stored = new Map();
+    counters = new Map();
     log = vi.spyOn(console, 'error').mockImplementation(() => {});
     put = vi.fn(async (key: string, value: unknown) => write(stored, key, value));
     failInTransaction = undefined;
@@ -76,7 +86,7 @@ describe('Room document persistence (BUG-029)', () => {
     vi.restoreAllMocks();
   });
 
-  function createRoom() {
+  function createRoom(env: object = {}) {
     const accepted: WebSocket[] = [];
     const room = new WorkspaceRoom(
       {
@@ -84,11 +94,14 @@ describe('Room document persistence (BUG-029)', () => {
         blockConcurrencyWhile: async (fn: () => Promise<void>) => fn(),
         storage: {
           get: async (key: string | string[]) => {
-            if (typeof key === 'string') return stored.get(key);
+            if (typeof key === 'string') return counters.get(key) ?? stored.get(key);
             expect(key.length).toBeLessThanOrEqual(128);
             return new Map(key.filter((k) => stored.has(k)).map((k) => [k, stored.get(k)]));
           },
-          put,
+          put: async (key: string, value: unknown) => {
+            if (key !== 'recordBytes') return put(key, value);
+            counters.set(key, value);
+          },
           transaction,
           getAlarm: async () => null,
           setAlarm: async () => {},
@@ -96,7 +109,7 @@ describe('Room document persistence (BUG-029)', () => {
         acceptWebSocket: (socket: WebSocket) => accepted.push(socket),
         getWebSockets: () => accepted,
       } as unknown as DurableObjectState,
-      {}
+      env as never
     );
     const join = async (userId = 'editor') => {
       const res = await room.fetch(
@@ -169,6 +182,150 @@ describe('Room document persistence (BUG-029)', () => {
     const { room, join } = createRoom();
     await send(room, await join(), Y.encodeStateAsUpdate(documentOf(DOCUMENT_PART_BYTES)));
     expect([...stored.keys()]).toEqual(['docState']);
+  });
+
+  describe('limit of a day', () => {
+    const insert = (doc: Y.Doc, text: string) => {
+      const before = Y.encodeStateVector(doc);
+      doc.getText('a.ts').insert(0, text);
+      return Y.encodeStateAsUpdate(doc, before);
+    };
+    afterEach(() => vi.useRealTimers());
+
+    /** The real object that counts for an owner, with rooms that ask it. */
+    async function withOwner(used = 0) {
+      const { binding, rooms } = createRoomNamespace(() => ({}));
+      const ownerId = await inMemoryProjectService.getWorkspaceOwner(workspaceId);
+      const take = async (rows: number, owner = ownerId) =>
+        (
+          await binding.get(binding.idFromName(`owner:${owner}`)).fetch(
+            new Request('https://room' + OWNER_ROWS_PATH, {
+              method: 'POST',
+              body: JSON.stringify({ need: rows, wanted: rows }),
+            })
+          )
+        ).json<OwnerRowsAnswer>();
+      if (used) await take(used);
+      const taken = () => (rooms.get(`owner:${ownerId}`)?.storage.get('ownerRows') as any)?.counted;
+      return { env: { WORKSPACE_ROOM: binding }, take, taken };
+    }
+
+    it('gives all rooms of one owner one allowance, and other owners their own', async () => {
+      const { take } = await withOwner(MAX_OWNER_ROWS_PER_DAY - 10);
+      expect(await take(11)).toEqual({ granted: 0, used: MAX_OWNER_ROWS_PER_DAY });
+      const both = await Promise.all([take(6), take(6)]);
+      expect(both.map(({ granted }) => granted).sort()).toEqual([0, 6]);
+      expect((await take(6, 'somebody else')).granted).toBe(6);
+    });
+
+    it('asks for few rows at first and for more while people keep typing', async () => {
+      const { env, taken } = await withOwner();
+      const doc = new Y.Doc();
+      const { room, join } = createRoom(env);
+      const editor = await join();
+      await send(room, editor, insert(doc, 'x'));
+      expect(taken()).toBe(5);
+      for (let i = 0; i < 14; i++) await send(room, editor, insert(doc, 'x'));
+      expect(taken()).toBe(15);
+      await send(room, editor, insert(doc, 'x'));
+      expect(taken()).toBe(35);
+    });
+
+    it('still saves when nobody can count', async () => {
+      const broken = { get: () => ({ fetch: async () => new Response(null, { status: 500 }) }) };
+      const { room, join } = createRoom({
+        WORKSPACE_ROOM: { idFromName: String, ...broken },
+      });
+      const editor = await join();
+      await send(room, editor, insert(new Y.Doc(), 'saved'));
+      expect(textIn(stored.get('docState'))).toBe(5);
+      expect(statuses(editor)).toEqual([]);
+    });
+
+    it('saves less often when the owner is very busy, and loses nothing', async () => {
+      vi.useFakeTimers();
+      const { env } = await withOwner(8_000);
+      const doc = new Y.Doc();
+      const { room, join } = createRoom(env);
+      const editor = await join();
+      await send(room, editor, insert(doc, 'first '));
+      put.mockClear();
+      const saves = () => put.mock.calls.filter(([key]) => key === 'docState').length;
+      for (let i = 0; i < 40; i++) {
+        void send(room, editor, insert(doc, `${i} `));
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(saves()).toBe(0);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(saves()).toBe(1);
+      expect(textIn(stored.get('docState'))).toBe(doc.getText('a.ts').length);
+      expect(statuses(editor)).toEqual([]);
+    });
+
+    it('still waits for a slow database after a pause', async () => {
+      vi.useFakeTimers();
+      const { env } = await withOwner(8_000);
+      const doc = new Y.Doc();
+      const { room, join } = createRoom(env);
+      const editor = await join();
+      await send(room, editor, insert(doc, 'one '));
+      const waited = send(room, editor, insert(doc, 'two '));
+      const read = inMemoryProjectService.getWorkspaceRoles.bind(inMemoryProjectService);
+      vi.spyOn(inMemoryProjectService, 'getWorkspaceRoles').mockImplementation(async (...args) => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return read(...args);
+      });
+      await vi.advanceTimersByTimeAsync(7000);
+      await waited;
+      expect(editor.closed).toBeUndefined();
+      expect(textIn(stored.get('docState'))).toBe('two one '.length);
+    });
+
+    it('warns near the limit, says when it is reached, and saves again on the next day', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime('2026-12-27T23:58:00Z');
+      const { env, take } = await withOwner(NEAR_LIMIT_ROWS);
+      const doc = new Y.Doc();
+      const { room, join } = createRoom(env);
+      const editor = await join();
+      await send(room, editor, insert(doc, 'near '));
+      const NEAR = [ROOM_SAVE_STATUS_MESSAGE, 1, 1];
+      const REACHED = [ROOM_SAVE_STATUS_MESSAGE, 0, 2];
+      expect(statuses(editor)).toEqual([NEAR]);
+      const joining = join();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(statuses(await joining)).toEqual([NEAR]);
+
+      // The other rooms of the owner use up the rest.
+      await take(MAX_OWNER_ROWS_PER_DAY - NEAR_LIMIT_ROWS - 5);
+      for (let i = 0; i < 5; i++) {
+        void send(room, editor, insert(doc, `${i}`));
+        await vi.advanceTimersByTimeAsync(6000);
+      }
+      expect(statuses(editor)).toEqual([NEAR, REACHED]);
+      expect(textIn(stored.get('docState'))).toBe('3210near '.length);
+
+      // Nobody types, and the regular check saves what is left.
+      await vi.advanceTimersByTimeAsync(120_000);
+      void room.alarm();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(statuses(editor)).toEqual([NEAR, REACHED, SAVED]);
+      expect(textIn(stored.get('docState'))).toBe('43210near '.length);
+    });
+
+    it('counts records of the agent and refuses them at their own limit', async () => {
+      const { room } = createRoom();
+      const add = (bytes: number) =>
+        room.fetch(
+          new Request('https://room' + ROOM_RECORD_PATH, {
+            method: 'POST',
+            body: JSON.stringify({ bytes }),
+          })
+        );
+      expect((await add(MAX_RECORD_BYTES_PER_DAY - 1000)).status).toBe(204);
+      expect((await add(1001)).status).toBe(429);
+      expect((await add(1000)).status).toBe(204);
+    });
   });
 
   it.each([

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { ROOM_ACCESS_DENIED_CLOSE, ROOM_SAVE_STATUS_MESSAGE } from '@co-vibe/protocol';
+import * as Y from 'yjs';
 import { useCollaboration } from './useCollaboration.js';
 
 vi.mock('../auth/useAuth.js', () => ({
@@ -20,7 +21,7 @@ class FakeWebSocket {
   constructor(public url: string) {
     FakeWebSocket.instances.push(this);
   }
-  send() {}
+  send(_data?: unknown) {}
   close() {
     this.readyState = 3;
     this.onclose?.({ code: 1000 });
@@ -73,6 +74,139 @@ describe('room status', () => {
     act(() => FakeWebSocket.instances[FakeWebSocket.instances.length - 1].open());
     expect(result.current.saveFailed).toBeUndefined();
     expect(error).not.toHaveBeenCalled();
+  });
+
+  describe('a copy of edits that the room cannot save', () => {
+    const open = (userId = 'alice', readOnly = false) =>
+      renderHook(() =>
+        useCollaboration(
+          'ws-1',
+          null,
+          null,
+          { name: 'Dev', color: 'blue', userId },
+          undefined,
+          null,
+          0,
+          { readOnly }
+        )
+      );
+    const latest = () => FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
+    /** Yjs sync messages: 0 0 asks with a state vector, 0 1 answers with an update. */
+    const message = (kind: number, body: Uint8Array) => {
+      const length = [];
+      let rest = body.length;
+      for (; rest > 127; rest >>= 7) length.push((rest & 127) | 128);
+      return [0, kind, ...length, rest, ...body];
+    };
+    const answer = (room: Y.Doc) => message(1, Y.encodeStateAsUpdate(room));
+    const edit = (text: string) => {
+      const doc = new Y.Doc();
+      doc.getText('a.ts').insert(0, text);
+      return doc;
+    };
+    /** What the browser sends when the room says that it has nothing. */
+    const sent = () => {
+      const socket = latest();
+      const room = new Y.Doc();
+      const answers: number[][] = [];
+      socket.send = (data) => void answers.push([...(data as Uint8Array)]);
+      act(() => socket.receive(...message(0, Y.encodeStateVector(room))));
+      for (const [type, kind, ...rest] of answers) {
+        if (type !== 0 || kind !== 1) continue;
+        Y.applyUpdate(room, new Uint8Array(rest.slice(rest.findIndex((byte) => byte < 128) + 1)));
+      }
+      return room.getText('a.ts').toString();
+    };
+    beforeEach(() => {
+      vi.useFakeTimers();
+      localStorage.clear();
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('survives closing the page, is sent again, and is deleted once the room has it', () => {
+      const first = open();
+      act(() => latest().open());
+      act(() => latest().receive(...answer(edit('before '))));
+      act(() => latest().receive(ROOM_SAVE_STATUS_MESSAGE, 0, 2));
+      expect(first.result.current).toMatchObject({ saveLimit: 'reached', copyKept: true });
+      // This edit is only in the page when it closes.
+      act(() => latest().receive(...answer(edit('after '))));
+      first.unmount();
+
+      const second = open();
+      act(() => latest().open());
+      expect(sent()).toContain('before ');
+      expect(sent()).toContain('after ');
+      act(() => latest().receive(...answer(new Y.Doc())));
+      act(() => void vi.advanceTimersByTime(29_000));
+      expect(localStorage.length).toBe(1);
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(localStorage.length).toBe(0);
+      second.unmount();
+    });
+
+    it('is kept as long as the room still cannot save', () => {
+      open().unmount();
+      const { result } = open();
+      act(() => latest().open());
+      act(() => latest().receive(...answer(edit('text'))));
+      act(() => latest().receive(ROOM_SAVE_STATUS_MESSAGE, 0, 2));
+      act(() => void vi.advanceTimersByTime(60_000));
+      expect(localStorage.length).toBe(1);
+      expect(result.current.copyKept).toBe(true);
+
+      // The room saves again. The page compares everything once more before it deletes the copy.
+      const connections = FakeWebSocket.instances.length;
+      act(() => latest().receive(ROOM_SAVE_STATUS_MESSAGE, 1));
+      expect(FakeWebSocket.instances.length).toBe(connections + 1);
+      expect(localStorage.length).toBe(1);
+    });
+
+    it('is never given to another person, and a viewer keeps none', () => {
+      const alice = open('alice');
+      act(() => latest().open());
+      act(() => latest().receive(...answer(edit('of alice'))));
+      act(() => latest().receive(ROOM_SAVE_STATUS_MESSAGE, 0, 2));
+      alice.unmount();
+      const bob = open('bob');
+      act(() => latest().open());
+      expect(sent()).toBe('');
+      bob.unmount();
+
+      localStorage.clear();
+      const { result } = open('carol', true);
+      act(() => latest().open());
+      act(() => latest().receive(ROOM_SAVE_STATUS_MESSAGE, 0, 2));
+      expect(result.current.saveFailed).toBe(true);
+      expect(result.current.copyKept).toBeUndefined();
+      expect(localStorage.length).toBe(0);
+    });
+
+    it('says so when the browser has no room for it', () => {
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('full', 'QuotaExceededError');
+      });
+      const { result } = open();
+      act(() => latest().open());
+      act(() => latest().receive(ROOM_SAVE_STATUS_MESSAGE, 0, 2));
+      expect(result.current.saveFailed).toBe(true);
+      expect(result.current.copyKept).toBeUndefined();
+      const closing = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(closing);
+      expect(closing.defaultPrevented).toBe(true);
+    });
+
+    it('is already kept near the limit, before a save is refused', () => {
+      const { result } = open();
+      act(() => latest().open());
+      act(() => latest().receive(ROOM_SAVE_STATUS_MESSAGE, 1, 1));
+      expect(result.current).toMatchObject({ saveLimit: 'near' });
+      expect(result.current.saveFailed).toBeUndefined();
+      expect(localStorage.length).toBe(1);
+      const closing = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(closing);
+      expect(closing.defaultPrevented).toBe(false);
+    });
   });
 
   it('reports a denied connection once and does not reconnect by itself', () => {

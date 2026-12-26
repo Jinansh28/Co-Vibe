@@ -10,12 +10,23 @@ import {
   ROOM_ACCESS_DENIED_CLOSE,
   ROOM_SAVE_STATUS_MESSAGE,
 } from '@co-vibe/protocol';
+import type { Env } from '../middleware/auth.js';
 import type { StoredPairing } from '../routes/runtimePairing.js';
 import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../routes/workspaceWs.js';
 import { getProjectService } from '../services/projectService.js';
+import { roomObject } from '../services/roomObject.js';
+import { MAX_RECORD_BYTES_PER_DAY, ROOM_RECORD_PATH } from '../services/recordBudget.js';
 import { ROOM_MEMBER_CHANGED_PATH } from '../services/roomAccess.js';
 import { closeReply } from './closeReply.js';
-import { RoomDocument } from './roomDocument.js';
+import { DailyBudget } from './dailyBudget.js';
+import {
+  MAX_OWNER_ROWS_PER_DAY,
+  OWNER_ROWS_PATH,
+  OwnerRows,
+  type OwnerRowsAnswer,
+  type OwnerRowsRequest,
+} from './ownerRows.js';
+import { RoomDocument, rowsForSave } from './roomDocument.js';
 import { canWrite, RoomAuthorizationQueue, type MembershipCheck } from './roomAuthorization.js';
 
 const WS_READY_STATE_OPEN = 1;
@@ -25,6 +36,7 @@ const RETRY_CLOSE = 1013;
 const PRESENCE_MAX_AGE_MS = 5000;
 const SWEEP_INTERVAL_MS = 30_000;
 const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
+const OWNER_ROWS_TIMEOUT_MS = 2000;
 
 /** Who a socket belongs to. It deliberately holds no role. */
 interface SocketIdentity {
@@ -56,7 +68,14 @@ function readIdentity(socket: WebSocket): SocketIdentity | null {
 export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   private doc: Y.Doc;
   private readonly saved: RoomDocument;
+  private readonly savedRows = new OwnerRows((body) => this.askOwner(body));
+  private ownerId?: string | null;
+  /** Only for the object that counts for an owner. It is no room. */
+  private readonly ownerRows: DailyBudget;
+  private readonly records: DailyBudget;
   private saveFailed = false;
+  /** 1 when the owner's allowance of the day is nearly used up, 2 when it refused the last save. */
+  private saveLimit: 0 | 1 | 2 = 0;
   private workspaceId?: string;
   private queuedBytes = 0;
   /** Used for presence only. Document operations always wait for a new check. */
@@ -75,15 +94,25 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     connectedUsers: () => this.openSockets().map(({ userId }) => userId),
     process: (batch, check) => this.process(batch, check),
     unavailable: (batch) => this.refuse(batch),
+    pauseMs: () => this.savedRows.pauseMs,
   });
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
     this.doc = new Y.Doc();
     this.saved = new RoomDocument(this.ctx.storage);
+    this.ownerRows = new DailyBudget(this.ctx.storage, 'ownerRows', 0, MAX_OWNER_ROWS_PER_DAY);
+    this.records = new DailyBudget(
+      this.ctx.storage,
+      'recordBytes',
+      64 * 1024,
+      MAX_RECORD_BYTES_PER_DAY
+    );
 
     this.ctx.blockConcurrencyWhile(async () => {
       for (const state of await this.saved.load()) Y.applyUpdate(this.doc, state);
+      await this.ownerRows.load();
+      await this.records.load();
     });
   }
 
@@ -141,18 +170,22 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, ROOM_SAVE_STATUS_MESSAGE);
     encoding.writeVarUint(encoder, this.saveFailed ? 0 : 1);
+    if (this.saveLimit) encoding.writeVarUint(encoder, this.saveLimit);
     return encoding.toUint8Array(encoder);
   }
 
   /**
-   * The storage or the maximum size of a document can still refuse a save, so a failure has to
-   * reach the people whose edits are at risk.
+   * The storage, the maximum size of a document or the limit of the day can still refuse a save, so
+   * a failure has to reach the people whose edits are at risk.
    * Batches run one at a time, so saves never overlap. Returns whether the status changed.
    */
   private async saveDocument(): Promise<boolean> {
     const state = Y.encodeStateAsUpdate(this.doc);
     let failed = false;
+    let refused = false;
     try {
+      refused = !(await this.savedRows.take(rowsForSave(state.byteLength)));
+      if (refused) throw new Error('The owner has no saved rows left for today.');
       await this.saved.save(state);
     } catch (err) {
       failed = true;
@@ -162,9 +195,48 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
         error: err instanceof Error ? err.message : String(err),
       });
     }
-    const changed = failed !== this.saveFailed;
+    const limit = refused ? 2 : this.savedRows.nearLimit ? 1 : 0;
+    const changed = failed !== this.saveFailed || limit !== this.saveLimit;
     this.saveFailed = failed;
+    this.saveLimit = limit;
     return changed;
+  }
+
+  /**
+   * Asks the object that counts for the owner of this workspace. This is no permission check, so
+   * text is still saved if the count is not available.
+   */
+  private async askOwner(body: OwnerRowsRequest): Promise<OwnerRowsAnswer | null> {
+    const env = this.env as unknown as Env['Bindings'];
+    if (!env.WORKSPACE_ROOM || !this.workspaceId) return null;
+    try {
+      const signal = AbortSignal.timeout(OWNER_ROWS_TIMEOUT_MS);
+      this.ownerId ??= await getProjectService(env).getWorkspaceOwner(this.workspaceId, signal);
+      if (!this.ownerId) return null;
+      const answer = await roomObject(env.WORKSPACE_ROOM, `owner:${this.ownerId}`, env).fetch(
+        new Request('https://room' + OWNER_ROWS_PATH, {
+          method: 'POST',
+          body: JSON.stringify(body),
+          signal,
+        })
+      );
+      if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+      return await answer.json<OwnerRowsAnswer>();
+    } catch (err) {
+      console.error('The saved rows of an owner were not counted', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
+  }
+
+  private async grantOwnerRows(request: Request): Promise<Response> {
+    const { need, wanted } = await request.json<OwnerRowsRequest>();
+    const left = MAX_OWNER_ROWS_PER_DAY - this.ownerRows.usedToday();
+    const granted = left >= need ? Math.min(wanted, left) : 0;
+    if (granted) await this.ownerRows.take(granted);
+    const used = granted ? this.ownerRows.usedToday() : MAX_OWNER_ROWS_PER_DAY;
+    return Response.json({ granted, used } satisfies OwnerRowsAnswer);
   }
 
   /** Everything here is judged by one check that started after the whole batch arrived. */
@@ -193,7 +265,8 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
       }
     }
 
-    if (applied.length > 0) {
+    // Without new edits, the regular check tries a failed save again.
+    if (applied.length > 0 || (this.saveFailed && batch.some(({ kind }) => kind === 'sweep'))) {
       const statusChanged = await this.saveDocument();
       for (const { socket, frame } of applied) this.broadcast(socket, frame, check);
       if (statusChanged) this.broadcast(null, this.saveStatusMessage(), check);
@@ -240,7 +313,7 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     encoding.writeVarUint(encoder, 0); // messageSync
     syncProtocol.writeSyncStep1(encoder, this.doc);
     server.send(encoding.toUint8Array(encoder));
-    if (this.saveFailed) server.send(this.saveStatusMessage());
+    if (this.saveFailed || this.saveLimit) server.send(this.saveStatusMessage());
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -252,6 +325,11 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     if (pairingPath) return this.runtimePairing(request, pairingPath[1]);
     if (new URL(request.url).pathname === ROOM_MEMBER_CHANGED_PATH)
       return this.memberChanged(request);
+    if (new URL(request.url).pathname === OWNER_ROWS_PATH) return this.grantOwnerRows(request);
+    if (new URL(request.url).pathname === ROOM_RECORD_PATH) {
+      const { bytes } = await request.json<{ bytes: number }>();
+      return new Response(null, { status: (await this.records.take(bytes)) ? 204 : 429 });
+    }
 
     const upgradeHeader = request.headers.get('Upgrade');
     if (!upgradeHeader || upgradeHeader !== 'websocket') {

@@ -32,6 +32,7 @@ describe('SIMULATED: failed database writes (BUG-030)', () => {
       let outcome: WriteOutcome;
       let attempts: number;
       beforeAll(async () => {
+        worker.target.ownership?.release();
         const write = await prepare(fixture, context);
         outcome = await observeFailedWrite(write, async () => {
           worker.supabase.fail(table, [method], kind);

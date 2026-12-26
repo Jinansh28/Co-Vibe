@@ -182,7 +182,10 @@ export async function startLocalWorker({
     }
   };
   let engine = await start();
-  const target = localTarget(supabase.url, door.url, dir);
+  const target = {
+    ...localTarget(supabase.url, door.url, dir),
+    ownership: supabase.ownership,
+  };
 
   return {
     target,
