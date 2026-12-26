@@ -10,7 +10,7 @@
     "test": "vitest run --project agent"
   },
   "dependencies": {
-    "zod": "^3.25.76",
+    "zod": "^4.6.7",
     "@co-vibe/context": "workspace:*",
     "@co-vibe/git": "workspace:*",
     "@co-vibe/protocol": "workspace:*",

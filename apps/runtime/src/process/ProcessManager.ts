@@ -39,9 +39,10 @@ export interface ManagedProcess {
   containerId: string;
   command: string[];
   startTime: number;
-  status: 'running' | 'completed' | 'failed' | 'killed' | 'timed_out';
+  status: 'running' | 'completed' | 'failed' | 'killed' | 'timed_out' | 'unconfirmed';
   exitCode: number | null;
-  kill: (signal?: string) => Promise<void>;
+  /** `false` if nobody confirmed that the command stopped, so it may still be running. */
+  kill: (signal?: string) => Promise<boolean>;
   wait: () => Promise<ProcessExecResult>;
   onOutput: (listener: (stream: 'stdout' | 'stderr', chunk: string) => void) => () => void;
   sendInput?: (input: string) => boolean;
@@ -53,7 +54,7 @@ export interface IProcessManager {
     command: string[],
     opts?: ProcessExecOptions
   ): Promise<ManagedProcess>;
-  killProcess(processId: string, signal?: string): Promise<void>;
+  killProcess(processId: string, signal?: string): Promise<boolean>;
   writeStdin?(processId: string, input: string): boolean;
   streamLogs(
     processId: string,
@@ -69,6 +70,9 @@ interface InternalProcessRecord extends ManagedProcess {
   stdoutBuffer: StreamBuffer;
   stderrBuffer: StreamBuffer;
 }
+
+/** A Docker that does not answer must not keep the caller waiting. */
+const KILL_WAIT_MS = 5_000;
 
 export class ProcessManager implements IProcessManager {
   private docker: Docker;
@@ -171,6 +175,37 @@ export class ProcessManager implements IProcessManager {
     });
 
     let isCompleted = false;
+    let stopping: Promise<boolean> | undefined;
+
+    // Stopping a command also ends its output, often before Docker confirms the signal. Only the
+    // stop may then say how the command ended, and only a confirmed one may say that it stopped.
+    const stop = (status: 'killed' | 'timed_out', signal: string): Promise<boolean> => {
+      if (isCompleted) return Promise.resolve(internalRecord.status !== 'unconfirmed');
+      return (stopping ??= (async () => {
+        const confirmed = await this.killProcessTree(containerId, processId, signal, exec);
+        internalRecord.status = confirmed ? status : 'unconfirmed';
+        try {
+          (internalRecord.stream as unknown as { destroy?: () => void })?.destroy?.();
+        } catch (_e) {
+          // Ignore stream destroy error
+        }
+        const reason =
+          status === 'timed_out'
+            ? `Command execution timed out after ${timeoutMs}ms`
+            : `Process ${processId} was killed with ${signal}`;
+        internalRecord.finish(
+          confirmed
+            ? Object.assign(new Error(reason), {
+                code: status === 'timed_out' ? 'TIMEOUT' : 'KILLED',
+              })
+            : Object.assign(
+                new Error(`${reason}, but Docker did not confirm it. It may still be running.`),
+                { code: 'STOP_UNCONFIRMED' }
+              )
+        );
+        return confirmed;
+      })());
+    };
 
     const internalRecord: InternalProcessRecord = {
       processId,
@@ -203,19 +238,7 @@ export class ProcessManager implements IProcessManager {
           resolveWait(result);
         }
       },
-      kill: async (signal: string = 'SIGKILL') => {
-        if (isCompleted) return;
-        internalRecord.status = 'killed';
-        await this.killProcessTree(containerId, processId, signal);
-        try {
-          (internalRecord.stream as unknown as { destroy?: () => void })?.destroy?.();
-        } catch (_e) {
-          // Ignore stream destroy error
-        }
-        const killedError = new Error(`Process ${processId} was killed with ${signal}`);
-        (killedError as unknown as { code: string }).code = 'KILLED';
-        internalRecord.finish(killedError);
-      },
+      kill: (signal = 'SIGKILL') => stop('killed', signal),
       wait: () => waitPromise,
       onOutput: (listener: (stream: 'stdout' | 'stderr', chunk: string) => void) => {
         listeners.add(listener);
@@ -285,28 +308,11 @@ export class ProcessManager implements IProcessManager {
     this.docker.modem.demuxStream(stream, stdoutPass, stderrPass);
 
     // Enforce execution timeout (mandatory default 60s)
-    if (timeoutMs > 0) {
-      internalRecord.timer = setTimeout(async () => {
-        if (isCompleted) return;
-        internalRecord.status = 'timed_out';
-        try {
-          await this.killProcessTree(containerId, processId, 'SIGKILL');
-        } catch (_e) {
-          // Ignore kill error
-        }
-        try {
-          (stream as unknown as { destroy?: () => void })?.destroy?.();
-        } catch (_e) {
-          // Ignore stream destroy error
-        }
-        const timeoutError = new Error(`Command execution timed out after ${timeoutMs}ms`);
-        (timeoutError as unknown as { code: string }).code = 'TIMEOUT';
-        internalRecord.finish(timeoutError);
-      }, timeoutMs);
-    }
+    if (timeoutMs > 0)
+      internalRecord.timer = setTimeout(() => void stop('timed_out', 'SIGKILL'), timeoutMs);
 
     stream.on('end', async () => {
-      if (isCompleted) return;
+      if (isCompleted || stopping) return;
       internalRecord.status = 'completed';
 
       // Best effort removal of pidfile
@@ -314,12 +320,17 @@ export class ProcessManager implements IProcessManager {
         void _err;
       });
 
-      let exitCode = 0;
-      try {
-        const inspectData = await exec.inspect();
-        exitCode = inspectData.ExitCode ?? 0;
-      } catch (_e) {
-        // Fallback to exitCode 0 if inspect fails
+      // The output also ends when Docker or the container goes away. That is no success.
+      const exitCode = await exec.inspect().then(
+        (data) => data.ExitCode,
+        () => null
+      );
+      if (typeof exitCode !== 'number') {
+        internalRecord.status = 'failed';
+        internalRecord.finish(
+          Object.assign(new Error('The command ended without an exit code'), { code: 'NO_RESULT' })
+        );
+        return;
       }
 
       internalRecord.finish({
@@ -331,7 +342,7 @@ export class ProcessManager implements IProcessManager {
     });
 
     stream.on('error', (err: Error) => {
-      if (isCompleted) return;
+      if (isCompleted || stopping) return;
       internalRecord.status = 'failed';
       internalRecord.finish(err);
     });
@@ -366,12 +377,9 @@ export class ProcessManager implements IProcessManager {
     return await proc.wait();
   }
 
-  public async killProcess(processId: string, signal: string = 'SIGKILL'): Promise<void> {
+  public async killProcess(processId: string, signal: string = 'SIGKILL'): Promise<boolean> {
     const proc = this.activeProcesses.get(processId);
-    if (!proc) {
-      return;
-    }
-    await proc.kill(signal);
+    return proc ? await proc.kill(signal) : false;
   }
 
   public writeStdin(processId: string, input: string): boolean {
@@ -393,44 +401,80 @@ export class ProcessManager implements IProcessManager {
     return proc.onOutput(onLine);
   }
 
+  /** `true` only if all processes of the command are gone and Docker says so too. */
   private async killProcessTree(
     containerId: string,
     processId: string,
-    signal: string
-  ): Promise<void> {
+    signal: string,
+    command: Docker.Exec
+  ): Promise<boolean> {
     const pidFile = `/tmp/covibe-${processId}.pid`;
     const sigNum = signal === 'SIGKILL' || signal === '9' ? '9' : signal.replace(/^SIG/, '');
 
-    // Process tree killer script:
-    // 1. Reads recorded PID from pidFile
-    // 2. Kills process tree using pkill -P if available
-    // 3. Walks /proc/<pid>/status to kill any child processes (orphans)
-    // 4. Kills parent PID with requested signal (default SIGKILL / 9)
-    // 5. Removes pidFile
+    // Each process is stopped before its children are listed, so it can start no other one. Only
+    // /proc is used, because the default image has neither `ps` nor `pkill`.
+    // It exits with 0 only if it found the command and nothing of it is left. A zombie has ended.
     const script = `
-      PID=$(cat "${pidFile}" 2>/dev/null)
-      if [ -n "$PID" ]; then
-        if command -v pkill >/dev/null 2>&1; then
-          pkill -${sigNum} -P "$PID" 2>/dev/null || true
-        fi
-        for cpid in $(grep -l "PPID.*$PID" /proc/[0-9]*/status 2>/dev/null | cut -d/ -f3); do
-          kill -${sigNum} "$cpid" 2>/dev/null || true
+      tree() {
+        kill -STOP "$1" 2>/dev/null
+        echo "$1"
+        for child in $(grep -l "^PPid:[[:space:]]*$1$" /proc/[0-9]*/status 2>/dev/null | cut -d/ -f3); do
+          tree "$child"
         done
-        kill -${sigNum} "$PID" 2>/dev/null || true
-        rm -f "${pidFile}" 2>/dev/null || true
-      fi
+      }
+      PID=$(cat "${pidFile}" 2>/dev/null)
+      [ -n "$PID" ] && [ -d "/proc/$PID" ] || exit 3
+      ALL=$(tree "$PID")
+      kill -${sigNum} $ALL 2>/dev/null
+      kill -CONT $ALL 2>/dev/null
+      for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        LEFT=
+        for each in $ALL; do
+          grep -q "^State:[[:space:]]*[^ZX[:space:]]" "/proc/$each/status" 2>/dev/null && LEFT=1
+        done
+        if [ -z "$LEFT" ]; then
+          rm -f "${pidFile}" 2>/dev/null
+          exit 0
+        fi
+        sleep 0.1
+      done
+      exit 4
     `;
 
-    try {
-      const container = this.docker.getContainer(containerId);
-      const killExec = await container.exec({
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let expired = false;
+    const exitCodeOf = async (exec: Docker.Exec) => {
+      while (!expired) {
+        const { Running, ExitCode } = await exec.inspect();
+        if (Running === false) return ExitCode;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return null;
+    };
+    const send = async () => {
+      const killExec = await this.docker.getContainer(containerId).exec({
         Cmd: ['/bin/sh', '-c', script],
-        AttachStdout: false,
-        AttachStderr: false,
+        AttachStdout: true,
+        AttachStderr: true,
       });
-      await killExec.start({ hijack: false, stdin: false });
+      const stream = await killExec.start({ hijack: true, stdin: false });
+      await new Promise<void>((resolve) => {
+        if (!stream) return resolve();
+        for (const event of ['end', 'close', 'error']) stream.once(event, () => resolve());
+        stream.resume();
+      });
+      return (await exitCodeOf(killExec)) === 0 && typeof (await exitCodeOf(command)) === 'number';
+    };
+    try {
+      const limit = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), KILL_WAIT_MS);
+      });
+      return await Promise.race([send(), limit]);
     } catch (_e) {
-      // Best-effort cleanup inside container
+      return false;
+    } finally {
+      expired = true;
+      clearTimeout(timer);
     }
   }
 

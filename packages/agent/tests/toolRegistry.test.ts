@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { z } from 'zod';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -48,7 +49,10 @@ describe('ToolRegistry', () => {
     });
 
     expect(result).toBe('file content');
-    expect(mockTool.execute).toHaveBeenCalledWith({ path: 'test.txt' });
+    expect(mockTool.execute).toHaveBeenCalledWith(
+      { path: 'test.txt' },
+      { signal: expect.any(AbortSignal) }
+    );
   });
 
   it('should enforce execution timeouts', async () => {
@@ -85,7 +89,10 @@ describe('ToolRegistry', () => {
     });
 
     expect(result).toBe('namespaced content');
-    expect(mockTool.execute).toHaveBeenCalledWith({ path: 'test.txt' });
+    expect(mockTool.execute).toHaveBeenCalledWith(
+      { path: 'test.txt' },
+      { signal: expect.any(AbortSignal) }
+    );
   });
 
   it('converts Zod object schemas into non-empty JSON Schema parameter declarations', () => {
@@ -153,14 +160,18 @@ describe('ToolRegistry', () => {
     });
     expect(mockExecutor).toHaveBeenCalledWith('node', ['script.js', 'safe; echo not-executed'], {
       cwd: '/tmp/ws-test',
-      timeoutMs: 60000,
+      timeoutMs: 60_000,
+      tool: 'run_command',
+      signal: expect.any(AbortSignal),
     });
     expect(cmdOutput).toBe('ok [REDACTED_SECRET]');
 
     const testOutput = await sandboxReg.executeTool('run_tests', {});
     expect(mockExecutor).toHaveBeenLastCalledWith('npm', ['test'], {
       cwd: '/tmp/ws-test',
-      timeoutMs: 60000,
+      timeoutMs: 60_000,
+      tool: 'run_tests',
+      signal: expect.any(AbortSignal),
     });
     expect(testOutput).toBe('ok [REDACTED_SECRET]');
   });
@@ -214,5 +225,40 @@ describe('ToolRegistry', () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('zodSchemaToJsonSchema', () => {
+  it('describes every kind of field that a tool can use, and nothing else', () => {
+    const schema = z.object({
+      text: z.string().min(1).describe('Some text'),
+      count: z.number().int().optional(),
+      flag: z.boolean().default(false),
+      note: z.string().nullable(),
+      late: z.string().optional().describe('Described last'),
+      mode: z.enum(['a', 'b']),
+      fixed: z.literal('x'),
+      size: z.literal(3),
+      list: z.array(z.object({ id: z.guid() })),
+    });
+    // Exactly this: some providers refuse declarations with keywords that they do not know.
+    expect(zodSchemaToJsonSchema(schema)).toEqual({
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'Some text' },
+        count: { type: 'number' },
+        flag: { type: 'boolean' },
+        note: { type: 'string' },
+        late: { type: 'string', description: 'Described last' },
+        mode: { type: 'string', enum: ['a', 'b'] },
+        fixed: { type: 'string', enum: ['x'] },
+        size: { type: 'number', enum: [3] },
+        list: {
+          type: 'array',
+          items: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+        },
+      },
+      required: ['text', 'note', 'mode', 'fixed', 'size', 'list'],
+    });
   });
 });

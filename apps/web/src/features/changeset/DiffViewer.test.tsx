@@ -132,7 +132,7 @@ describe('DiffViewer', () => {
       () => {
         throw new Error('Offline');
       },
-      'Review action failed',
+      'Result not confirmed',
     ],
   ] as const)('retains review on %s', async (_, response, label) => {
     vi.mocked(fetch).mockImplementationOnce(async () => response());
@@ -143,6 +143,39 @@ describe('DiffViewer', () => {
     expect(screen.getByRole('alert')).toBeTruthy();
     expect(accept).not.toHaveBeenCalled();
     expect(screen.getByTestId('accept-button')).toBeTruthy();
+  });
+  it('shows an approval without a result, and offers no rejection of it', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ success: false, status: 'applying', message: 'No answer yet' }),
+        {
+          status: 504,
+        }
+      )
+    );
+    const outcome = vi.fn();
+    render(<DiffViewer {...raw} onOutcome={outcome} />);
+    fireEvent.click(screen.getByTestId('accept-button'));
+    await screen.findByText('Result not confirmed');
+    expect(outcome).toHaveBeenCalledWith(expect.objectContaining({ status: 'unconfirmed' }));
+    expect(screen.queryByText('Applied')).toBeNull();
+    expect(screen.queryByTestId('reject-button')).toBeNull();
+    vi.mocked(fetch).mockResolvedValueOnce(result());
+    fireEvent.click(screen.getByTestId('accept-button'));
+    await screen.findByText('Applied');
+  });
+  it('does not call a rejection confirmed after a lost connection', async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('Offline'));
+    render(<DiffViewer {...raw} />);
+    fireEvent.click(screen.getByTestId('reject-button'));
+    fireEvent.click(screen.getByTestId('confirm-reject-button'));
+    await screen.findByText('Review action failed');
+    expect(screen.getByTestId('reject-button')).toBeTruthy();
+  });
+  it('offers no decision about a change that is locked', () => {
+    render(<DiffViewer {...raw} context={{ status: 'unconfirmed', locked: true }} />);
+    expect(screen.queryByTestId('accept-button')).toBeNull();
+    expect(screen.queryByTestId('reject-button')).toBeNull();
   });
   it('blocks read-only decisions and empty changesets', () => {
     const view = render(<DiffViewer {...raw} readOnly />);

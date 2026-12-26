@@ -30,11 +30,12 @@ vi.mock('../../features/collaboration/useCollaboration.js', () => ({
 
 const mockSaveFileContent = vi.fn();
 const mockGetFileContent = vi.fn();
+const usedWorkspaces = vi.hoisted(() => new Set<unknown>());
 vi.mock('../../features/editor/useFiles.js', () => ({
-  useFiles: () => ({
-    saveFileContent: mockSaveFileContent,
-    getFileContent: mockGetFileContent,
-  }),
+  useFiles: (workspaceId?: string) => {
+    usedWorkspaces.add(workspaceId);
+    return { saveFileContent: mockSaveFileContent, getFileContent: mockGetFileContent };
+  },
 }));
 
 const mockShowNotification = vi.fn();
@@ -228,6 +229,35 @@ describe('EditorPane Inline Code Action Integration', () => {
       expect(await useEditorStore.getState().saveFile!(path)).toBe(false);
     });
     expect(useEditorStore.getState().files[path].dirty).toBe(true);
+  });
+
+  it('saves the file that is open now, in its own workspace (BUG-008, BUG-009)', async () => {
+    usedWorkspaces.clear();
+    const paths = ['src/first.ts', 'src/second.ts'];
+    const models = paths.map((path) =>
+      monaco.editor.createModel(`text of ${path}`, 'typescript', monaco.Uri.parse(path))
+    );
+    const { mockEditor, commands } = setupMockEditor();
+    mockEditor.getModel.mockReturnValue(models[0] as any);
+    useEditorStore.setState({ openFiles: paths, activeFilePath: paths[0] });
+    for (const path of paths)
+      useEditorStore.getState().setFileStatus(path, { state: 'ready', dirty: true });
+    mockSaveFileContent.mockResolvedValue(undefined);
+
+    const view = render(<EditorPane workspaceId="workspace-1" />);
+    act(() => capturedOnMount!(mockEditor, monaco));
+    // Monaco keeps the command of its first mount, when the first file was open.
+    const save = commands.find(
+      ({ keybinding }) => keybinding === (monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS)
+    );
+    mockEditor.getModel.mockReturnValue(models[1] as any);
+    act(() => useEditorStore.setState({ activeFilePath: paths[1] }));
+    await act(async () => save.handler());
+
+    expect(mockSaveFileContent.mock.calls).toEqual([[paths[1], `text of ${paths[1]}`]]);
+    expect([...usedWorkspaces]).toEqual(['workspace-1']);
+    view.unmount();
+    for (const model of models) model.dispose();
   });
 
   it('calls onTriggerCodeAction callback when preset action pill is clicked in bubble', () => {

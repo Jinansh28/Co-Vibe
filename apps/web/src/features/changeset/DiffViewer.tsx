@@ -74,7 +74,8 @@ export function DiffViewer(props: DiffViewerProps) {
   const file = model.files.find((item) => item.path === selection?.filePath) ?? model.files[0];
   const chosen = (selection?.hunkIds ?? model.hunkIds).filter((id) => model.hunkIds.includes(id));
   const all = model.wholeAllowed && (!model.partial || chosen.length === model.hunkIds.length);
-  const actionable = !readOnly && !isFinalReview(status) && status !== 'unavailable';
+  const actionable =
+    !readOnly && !context?.locked && !isFinalReview(status) && status !== 'unavailable';
   const locked =
     processing || checking || availabilityError || status === 'applying' || status === 'rejecting';
   const hunk = file.hunks[Math.min(hunkIndex, Math.max(0, file.hunks.length - 1))];
@@ -225,7 +226,9 @@ export function DiffViewer(props: DiffViewerProps) {
       if (result.status === 'rejected') await props.onReject?.(changeSetId);
     } catch {
       setMessage('Review could not finish. Check the runtime and editor before trying again.');
-      setStatus((value) => (isFinalReview(value) ? value : 'apply_failed'));
+      setStatus((value) =>
+        isFinalReview(value) || value === 'unconfirmed' ? value : 'apply_failed'
+      );
     } finally {
       busy.current = false;
       setProcessing(false);
@@ -506,7 +509,7 @@ export function DiffViewer(props: DiffViewerProps) {
             ? status === 'accepted'
               ? 'The runtime confirmed the application.'
               : 'The runtime confirmed rejection.'
-            : readOnly
+            : readOnly || context?.locked
               ? 'Read-only review'
               : status === 'unavailable'
                 ? 'Review actions unavailable'
@@ -515,6 +518,9 @@ export function DiffViewer(props: DiffViewerProps) {
                   : 'Whole changeset'}
           {actionable && model.partial && !all && chosen.length > 0 && (
             <small>Unselected changes will be discarded.</small>
+          )}
+          {actionable && status === 'unconfirmed' && (
+            <small>Applying it again is safe: this computer never applies it twice.</small>
           )}
         </div>
         <div className="rv-actions">
@@ -533,14 +539,16 @@ export function DiffViewer(props: DiffViewerProps) {
                 </>
               ) : (
                 <>
-                  <button
-                    className="rv-reject"
-                    data-testid="reject-button"
-                    disabled={locked}
-                    onClick={() => setConfirmReject(true)}
-                  >
-                    Reject all
-                  </button>
+                  {status !== 'unconfirmed' && (
+                    <button
+                      className="rv-reject"
+                      data-testid="reject-button"
+                      disabled={locked}
+                      onClick={() => setConfirmReject(true)}
+                    >
+                      Reject all
+                    </button>
+                  )}
                   <button
                     className="rv-primary"
                     data-testid="accept-button"

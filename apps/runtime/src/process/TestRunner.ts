@@ -12,6 +12,20 @@ export interface TestResult {
   failedSpecs: FailedSpec[];
 }
 
+/** The test command for the text of a `package.json`. Vitest is the default. */
+export function testCommandFor(packageJson: string | null): string[] {
+  let deps: Record<string, unknown> = {};
+  try {
+    const pkg = JSON.parse(packageJson ?? '{}');
+    deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  } catch {
+    // The default applies.
+  }
+  if (!deps['vitest'] && deps['jest']) return ['npx', 'jest', '--json'];
+  if (!deps['vitest'] && deps['mocha']) return ['npx', 'mocha', '--reporter=json'];
+  return ['npx', 'vitest', 'run', '--reporter=json'];
+}
+
 export class TestRunner {
   constructor(private processManager: ProcessManager) {}
 
@@ -21,37 +35,7 @@ export class TestRunner {
       ['cat', 'package.json'],
       { cwd }
     );
-    let isVitest = false;
-    let isJest = false;
-    let isMocha = false;
-
-    if (pkgJsonResult.exitCode === 0) {
-      try {
-        const pkg = JSON.parse(pkgJsonResult.stdout);
-        const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-        if (deps['vitest']) isVitest = true;
-        else if (deps['jest']) isJest = true;
-        else if (deps['mocha']) isMocha = true;
-      } catch (e) {
-        // ignore
-      }
-    }
-
-    if (!isVitest && !isJest && !isMocha) {
-      isVitest = true; // default
-    }
-
-    let cmd: string[];
-    if (isVitest) {
-      cmd = ['npx', 'vitest', 'run', '--reporter=json'];
-    } else if (isJest) {
-      cmd = ['npx', 'jest', '--json'];
-    } else if (isMocha) {
-      cmd = ['npx', 'mocha', '--reporter=json'];
-    } else {
-      cmd = ['npm', 'test', '--', '--reporter=json'];
-    }
-
+    const cmd = testCommandFor(pkgJsonResult.exitCode === 0 ? pkgJsonResult.stdout : null);
     const testResult = await this.processManager.execCommand(containerId, cmd, { cwd });
 
     return this.parseOutput(testResult.stdout, testResult.stderr, testResult.exitCode);

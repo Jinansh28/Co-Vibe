@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React, { useEffect } from 'react';
 import { NotificationProvider } from '../../context/NotificationContext.js';
 import {
@@ -94,6 +94,27 @@ describe('workspace room in the IDE shell', () => {
     );
     await waitFor(() => expect(editor.props).toMatchObject(expected));
     expect(reads).toBe(before + 1);
+    // Only a person without access is told so. A viewer keeps the project.
+    expect(screen.queryAllByText(/do not have access to this project any more/)).toHaveLength(
+      next ? 0 : 1
+    );
+  });
+
+  it('lists the files of other people for an editor, also in the file search (BUG-050)', async () => {
+    render(shell(id));
+    expect(editor.props.readOnly).toBe(false);
+    act(() =>
+      editor.props.onPresence!({
+        ...emptyCollaboration,
+        state: 'connected',
+        sharedFiles: ['theirs.ts'],
+      })
+    );
+    const shared = await screen.findByRole('group', { name: 'Shared, not on this computer' });
+    expect(within(shared).getByText('theirs.ts')).toBeDefined();
+    fireEvent.keyDown(window, { key: 'p', ctrlKey: true });
+    const search = await screen.findByRole('dialog');
+    await waitFor(() => expect(search.textContent).toContain('theirs.ts'));
   });
 
   it('keeps one warning on screen until the room saves again', () => {

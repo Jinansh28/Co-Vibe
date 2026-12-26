@@ -72,6 +72,7 @@ export class OllamaProvider implements AIProvider {
           num_predict: options.maxTokens,
         },
       }),
+      signal: options.signal,
     });
 
     if (!response.ok) {
@@ -114,6 +115,7 @@ export class OllamaProvider implements AIProvider {
           num_predict: options.maxTokens,
         },
       }),
+      signal: options.signal,
     });
 
     if (!response.ok) {

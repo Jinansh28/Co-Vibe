@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -8,18 +9,36 @@ import {
   mismatch,
   missing,
   redact,
+  refuseOverride,
   requireVar,
   rootDir,
 } from '../lib/guard.ts';
 import type { StagingManifest } from '../lib/manifest.ts';
+import { requireSecretKey, unfinishedSince } from './testResources.ts';
 import { checkBuildRecord, checkPublishableKey, RECORD } from './web.ts';
 
 type Vars = Record<string, string | undefined>;
 type Fetch = typeof fetch;
 
+/**
+ * The approved sandbox image. Docker finds it by the digest, so a tag that moved cannot replace it.
+ * It is not in the manifest, because the published web build records the checksum of the manifest.
+ */
+export const SANDBOX_IMAGE =
+  'node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e';
+
 export const SUMMARY = path.join(rootDir, 'staging-results/summary.json');
-/** Hosted scenarios in hosted-release.spec.ts. Fewer results than this is a failure. */
-export const HOSTED_TESTS = 4;
+/** Hosted tests, by file in tests/e2e. Fewer results than their total is a failure. */
+export const HOSTED_FILES: Record<string, number> = {
+  'hosted-release': 4,
+  'hosted-member-removal': 1,
+  'hosted-large-documents': 1,
+  'hosted-failed-writes': 1,
+  'hosted-runtimes': 2,
+  'hosted-first-workspace': 1,
+  'hosted-unfinished-answers': 1,
+};
+export const HOSTED_TESTS = Object.values(HOSTED_FILES).reduce((sum, count) => sum + count, 0);
 
 async function getJson(fetchFn: Fetch, url: string): Promise<any> {
   try {
@@ -60,20 +79,80 @@ export async function checkDeployedWeb(
 }
 
 export function hostedSettings(manifest: StagingManifest, env: Vars) {
-  const secret = requireVar(env, 'STAGING_SUPABASE_SECRET_KEY');
-  if (!/^sb_secret_[\w-]{10,}$/.test(secret)) {
-    throw mismatch('STAGING_SUPABASE_SECRET_KEY must be a new sb_secret_ key');
-  }
+  const secret = requireSecretKey(env);
+  refuseOverride(env, 'SANDBOX_DOCKER_IMAGE', SANDBOX_IMAGE);
   return {
     COVIBE_HOSTED_RELEASE: '1',
     COVIBE_HOSTED_TARGET: manifest.environment,
     E2E_BASE_URL: manifest.web.origin,
+    SANDBOX_DOCKER_IMAGE: SANDBOX_IMAGE,
     STAGING_SUPABASE_SECRET_KEY: secret,
     STAGING_SUPABASE_PUBLISHABLE_KEY: checkPublishableKey(
       requireVar(env, 'STAGING_SUPABASE_PUBLISHABLE_KEY')
     ),
     STAGING_GEMINI_API_KEY: requireVar(env, 'STAGING_GEMINI_API_KEY'),
   };
+}
+
+type Inspect = (image: string) => { status: number | null; stdout: string };
+
+const inspectImage: Inspect = (image) =>
+  spawnSync('docker', ['image', 'inspect', '--format', '{{json .RepoDigests}}', image], {
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+
+export function checkSandboxImage(inspect: Inspect = inspectImage): void {
+  const { status, stdout } = inspect(SANDBOX_IMAGE);
+  if (status !== 0) {
+    throw missing(
+      `Docker does not run, or the approved image is missing. Get it: docker pull ${SANDBOX_IMAGE}`
+    );
+  }
+  const [name, digest] = SANDBOX_IMAGE.split('@');
+  let digests: unknown;
+  try {
+    digests = JSON.parse(stdout);
+  } catch {
+    digests = null;
+  }
+  if (!Array.isArray(digests) || !digests.includes(`${name.split(':')[0]}@${digest}`)) {
+    throw mismatch('Docker reports another digest for the sandbox image');
+  }
+}
+
+/** The hosted tests use this browser without a window, so that is what has to start. */
+async function startBrowser(): Promise<void> {
+  const { chromium } = await import('@playwright/test');
+  await (await chromium.launch()).close();
+}
+
+async function requireFreePort(endpoint: string): Promise<void> {
+  const { hostname, port } = new URL(endpoint);
+  const server = net.createServer();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(Number(port), hostname, resolve);
+    });
+  } catch {
+    throw missing(`Port ${port} is not free. Stop the staging runtime on this computer first`);
+  }
+  await new Promise((resolve) => server.close(resolve));
+}
+
+/** What this computer needs. It is checked before the tests create the first account. */
+export async function checkPrerequisites(
+  manifest: StagingManifest,
+  { image = inspectImage, browser = startBrowser } = {}
+): Promise<void> {
+  checkSandboxImage(image);
+  await requireFreePort(manifest.runtime.endpoint);
+  try {
+    await browser();
+  } catch {
+    throw missing('The test browser does not start: pnpm exec playwright install chromium');
+  }
 }
 
 export interface TestSummary {
@@ -113,8 +192,25 @@ export function summarize(report: any, commit: string): TestSummary {
   };
 }
 
+/** The lines that tests report on purpose, such as a measured storage limit. */
+export function measurements(report: any): string[] {
+  const lines: string[] = [];
+  const visit = (suite: any) => {
+    for (const spec of suite?.specs ?? [])
+      for (const test of spec.tests ?? [])
+        for (const result of test.results ?? [])
+          for (const { text } of result.stdout ?? []) lines.push(...String(text ?? '').split('\n'));
+    for (const child of suite?.suites ?? []) visit(child);
+  };
+  for (const suite of report?.suites ?? []) visit(suite);
+  return lines
+    .filter((line) => /^HOSTED_[A-Z_]+: /.test(line))
+    .map((line) => redact(line).slice(0, 400));
+}
+
 export function runHostedTests(manifest: StagingManifest, commit: string, env: Vars): void {
   const settings = hostedSettings(manifest, env);
+  const startedAt = Date.now();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'covibe-hosted-'));
   try {
     const reportFile = path.join(dir, 'report.json');
@@ -125,9 +221,11 @@ export function runHostedTests(manifest: StagingManifest, commit: string, env: V
         'test',
         '-c',
         'tests/e2e/playwright.config.ts',
-        'hosted-release',
+        ...Object.keys(HOSTED_FILES).map((name) => `${name}\\.spec\\.ts$`),
         '--reporter=json',
         '--retries=0',
+        // Some tests need the runtime's fixed port, and staging limits password sign-ins.
+        '--workers=1',
         `--output=${path.join(dir, 'output')}`,
       ],
       {
@@ -149,11 +247,16 @@ export function runHostedTests(manifest: StagingManifest, commit: string, env: V
     for (const test of summary.tests) {
       console.log(`${test.status.toUpperCase().padEnd(8)} ${test.seconds}s  ${test.title}`);
     }
-    if (!summary.passed || result.status !== 0) {
+    for (const line of measurements(report)) console.log(line);
+    // The journal is the evidence for cleanup. A test process that was killed reports nothing.
+    const leftovers = unfinishedSince(manifest.supabase.projectRef, startedAt);
+    if (leftovers) {
+      console.log(`${leftovers} test resources may remain. List them: pnpm staging:test:leftovers`);
+    }
+    if (!summary.passed || result.status !== 0 || leftovers) {
       throw new GuardError(
         'failed',
-        `Hosted tests did not all pass. ${summary.tests.length} of at least ${HOSTED_TESTS} reported. ` +
-          'Test accounts may remain if cleanup failed'
+        `Hosted tests did not all pass and clean up. ${summary.tests.length} of ${HOSTED_TESTS} reported`
       );
     }
   } finally {

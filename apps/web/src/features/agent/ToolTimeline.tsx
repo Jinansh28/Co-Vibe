@@ -227,50 +227,57 @@ export function ChangeReviewCard({
         </p>
       )}
       <ul className="ag-change-list">
-        {changes.map((change) => (
-          <li key={change.id}>
-            <span title={change.files.join(', ')}>{change.files.join(', ') || 'Changeset'}</span>
-            <small>
-              {change.status === 'pending'
-                ? 'Pending approval'
-                : change.outcome?.acceptedHunks?.length
-                  ? 'Applied selected hunks'
-                  : statusLabel(change.status)}
-            </small>
-            {change.outcome?.message && <small>{change.outcome.message}</small>}
-            {change.diff && onReviewDiff && (
-              <button
-                type="button"
-                className="ag-review-button"
-                data-testid={
-                  !readOnly && ['pending', 'conflicted', 'apply_failed'].includes(change.status)
-                    ? 'review-diff-button'
-                    : 'view-diff-button'
-                }
-                onClick={() =>
-                  onReviewDiff(change.diff!, {
-                    taskId: task?.id,
-                    taskTitle: task?.prompt,
-                    summary: summaryFor(change.id),
-                    status: (change.status === 'stale'
-                      ? 'unavailable'
-                      : change.status) as ReviewStatus,
-                    message: change.outcome?.message,
-                    acceptedHunks: change.outcome?.acceptedHunks,
-                  })
-                }
-              >
-                {!readOnly && ['pending', 'conflicted', 'apply_failed'].includes(change.status)
-                  ? 'Review changes'
-                  : 'View changes'}{' '}
-                <span aria-hidden="true">↗</span>
-              </button>
-            )}
-            {change.status === 'pending' && !change.diff && (
-              <small>Review details unavailable</small>
-            )}
-          </li>
-        ))}
+        {changes.map((change) => {
+          const waiting = change.unsaved === 'waiting';
+          // Only the person who approved it has it on their computer.
+          const others = change.status === 'unconfirmed' && change.decidedByYou === false;
+          const reviewable =
+            !readOnly &&
+            !waiting &&
+            !others &&
+            ['pending', 'conflicted', 'unconfirmed', 'apply_failed'].includes(change.status);
+          return (
+            <li key={change.id}>
+              <span title={change.files.join(', ')}>{change.files.join(', ') || 'Changeset'}</span>
+              <small>
+                {change.status === 'pending'
+                  ? waiting
+                    ? 'Not saved yet. You can review it once it is saved.'
+                    : 'Pending approval'
+                  : change.outcome?.acceptedHunks?.length
+                    ? 'Applied selected hunks'
+                    : statusLabel(change.status)}
+              </small>
+              {change.outcome?.message && <small>{change.outcome.message}</small>}
+              {change.diff && onReviewDiff && (
+                <button
+                  type="button"
+                  className="ag-review-button"
+                  data-testid={reviewable ? 'review-diff-button' : 'view-diff-button'}
+                  onClick={() =>
+                    onReviewDiff(change.diff!, {
+                      taskId: task?.id,
+                      taskTitle: task?.prompt,
+                      summary: summaryFor(change.id),
+                      status: (change.status === 'stale'
+                        ? 'unavailable'
+                        : change.status) as ReviewStatus,
+                      message: change.outcome?.message,
+                      acceptedHunks: change.outcome?.acceptedHunks,
+                      saved: Boolean(task?.serverTask && change.unsaved !== 'local'),
+                      locked: !reviewable,
+                    })
+                  }
+                >
+                  {reviewable ? 'Review changes' : 'View changes'} <span aria-hidden="true">↗</span>
+                </button>
+              )}
+              {change.status === 'pending' && !change.diff && (
+                <small>Review details unavailable</small>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

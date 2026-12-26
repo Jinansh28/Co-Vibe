@@ -1,10 +1,12 @@
 import { z } from 'zod';
+import { limitedList, limitedRecord, MAX_LIST_ITEMS } from './limits.js';
+import { OperationResultSchema } from './operations.js';
 import { normalizeWorkspaceId } from './workspaceId.js';
 
 export const RuntimeStartSchema = z.object({
   runtimeId: z.string().min(1),
   token: z.string().min(16),
-  capabilities: z.array(z.string()).default([]),
+  capabilities: limitedList(z.string()).default([]),
   version: z.string().min(1),
   os: z.enum(['windows', 'linux', 'darwin']),
 });
@@ -14,9 +16,9 @@ export type RuntimeStartRequest = z.infer<typeof RuntimeStartSchema>;
 export const ProcessExecSchema = z.object({
   processId: z.string().min(1).optional(),
   command: z.string().min(1),
-  args: z.array(z.string()).default([]),
+  args: limitedList(z.string()).default([]),
   cwd: z.string().min(1).optional(),
-  env: z.record(z.string()).optional(),
+  env: limitedRecord(z.string()).optional(),
   timeoutMs: z.number().int().positive().max(300000).default(30000),
 });
 
@@ -34,7 +36,7 @@ export const GitCommandSchema = z.object({
     'fetch',
     'pull',
   ]),
-  args: z.array(z.string()).default([]),
+  args: limitedList(z.string()).default([]),
   worktreePath: z.string().optional(),
 });
 
@@ -63,7 +65,7 @@ export const RuntimeIdentitySchema = z.object({
 });
 
 export const PairingVerifySchema = z.object({
-  challengeId: z.string().uuid(),
+  challengeId: z.guid(),
   workspaceId: RuntimeWorkspaceIdSchema,
 });
 
@@ -90,27 +92,45 @@ export function pairingProofPayload({
 }
 
 export const RUNTIME_GRANT_TTL_SECONDS = 24 * 60 * 60;
-export const RuntimeGrantSchema = z
-  .object({
-    iss: z.literal('co-vibe-worker'),
-    aud: z.literal('co-vibe-runtime-bridge'),
-    sub: RuntimeIdSchema,
-    userId: z.string().min(1),
-    role: z.literal('runtime'),
-    workspaceId: RuntimeWorkspaceIdSchema,
-    iat: z.number().int().positive(),
-    exp: z.number().int().positive(),
-  })
-  .refine(({ iat, exp }) => {
+/**
+ * How far a computer's clock may be behind the Worker when it checks the answer to its own pairing
+ * request. Windows sets the clock in whole seconds after sleep, and a clock that is off by 50 parts
+ * per million loses 30 seconds in a week without synchronization (BUG-046).
+ */
+export const PAIRING_CLOCK_TOLERANCE_SECONDS = 30;
+
+const RuntimeGrantClaimsSchema = z.object({
+  iss: z.literal('co-vibe-worker'),
+  aud: z.literal('co-vibe-runtime-bridge'),
+  sub: RuntimeIdSchema,
+  userId: z.string().min(1),
+  role: z.literal('runtime'),
+  workspaceId: RuntimeWorkspaceIdSchema,
+  iat: z.number().int().positive(),
+  exp: z.number().int().positive(),
+});
+
+/** Only the time of issue has a tolerance. The expiry and the longest lifetime never have one. */
+const checkTimes =
+  (toleranceSeconds: number) =>
+  ({ iat, exp }: { iat: number; exp: number }, ctx: z.RefinementCtx) => {
     const now = Math.floor(Date.now() / 1000);
-    return iat <= now && exp > now && exp > iat && exp - iat <= RUNTIME_GRANT_TTL_SECONDS;
-  });
+    let message: string | undefined;
+    if (exp <= now) message = 'grant_expired';
+    else if (exp <= iat || exp - iat > RUNTIME_GRANT_TTL_SECONDS) message = 'grant_invalid';
+    else if (iat > now + toleranceSeconds) message = `clock_behind_${iat - now}s`;
+    if (message) ctx.addIssue({ code: 'custom', message });
+  };
+
+/** The Worker checks grants with its own clock, so it allows no difference. */
+export const RuntimeGrantSchema = RuntimeGrantClaimsSchema.superRefine(checkTimes(0));
 
 export type RuntimeGrant = z.infer<typeof RuntimeGrantSchema>;
 
+/** Only for a runtime that reads the answer to its own pairing request. */
 export const RuntimeGrantResponseSchema = z.object({
   token: z.string().min(1),
-  grant: RuntimeGrantSchema,
+  grant: RuntimeGrantClaimsSchema.superRefine(checkTimes(PAIRING_CLOCK_TOLERANCE_SECONDS)),
 });
 
 export const PairingTokenResponseSchema = z.object({
@@ -132,6 +152,8 @@ export const RuntimeRpcMethodSchema = z.enum([
   'changeset.accept',
   'changeset.reject',
   'test.run',
+  'agent.cancel',
+  'agent.status',
 ]);
 
 export type RuntimeRpcMethod = z.infer<typeof RuntimeRpcMethodSchema>;
@@ -141,7 +163,7 @@ export const RuntimeRpcRequestSchema = z.object({
   requestId: z.string().min(1),
   method: RuntimeRpcMethodSchema,
   workspaceId: z.string().min(1).transform(normalizeWorkspaceId),
-  params: z.record(z.unknown()).default({}),
+  params: z.record(z.string(), z.unknown()).default({}),
 });
 
 export type RuntimeRpcRequest = z.infer<typeof RuntimeRpcRequestSchema>;
@@ -218,8 +240,86 @@ export const GitCloneBodySchema = z.object({
 export type GitCloneBody = z.infer<typeof GitCloneBodySchema>;
 
 export const ChangeSetAcceptBodySchema = z.object({
-  acceptedHunks: z.array(z.string().min(1)).optional(),
+  acceptedHunks: limitedList(z.string().min(1)).optional(),
   expectedBaseRevision: z.string().min(1).optional(),
 });
 
 export type ChangeSetAcceptBody = z.infer<typeof ChangeSetAcceptBodySchema>;
+
+export const AgentRunParamsSchema = z.object({ runId: z.string().min(1).max(200) });
+
+/**
+ * A saved proposal, as the Worker sends it to a runtime. It has a Git patch, or the whole file if
+ * the workspace has no Git history.
+ */
+export const SavedChangeSetSchema = z.object({
+  taskId: z.string().optional(),
+  baseRevision: z.string().optional(),
+  patch: z.string().optional(),
+  changedFiles: limitedList(z.string()).optional(),
+  filePath: z.string().optional(),
+  originalContent: z.string().optional(),
+  originalExists: z.boolean().optional(),
+  modifiedContent: z.string().optional(),
+});
+
+export type SavedChangeSet = z.infer<typeof SavedChangeSetSchema>;
+
+export const AgentStatusParamsSchema = z.object({
+  runs: z
+    .array(AgentRunParamsSchema.extend({ savedChangeSets: limitedList(z.string()).default([]) }))
+    .max(50)
+    .default([]),
+  changeSets: z
+    .array(SavedChangeSetSchema.extend({ changeSetId: z.string().min(1) }))
+    .max(200)
+    .default([]),
+  /** Started commands without a confirmed result. */
+  operations: z
+    .array(z.object({ operationId: z.guid(), claimId: z.guid() }))
+    .max(200)
+    .default([]),
+});
+
+export type AgentStatusParams = z.input<typeof AgentStatusParamsSchema>;
+
+/** What a runtime knows about one agent run. */
+export const AgentRunReportSchema = z.object({
+  /**
+   * `cancelling` means that something may still be running. `not_started` means that this computer
+   * never started the run and will refuse it from now on. `unknown` promises nothing.
+   */
+  state: z.enum([
+    'running',
+    'cancelling',
+    'cancelled',
+    'completed',
+    'failed',
+    'not_started',
+    'unknown',
+  ]),
+  message: z.string().optional(),
+  /** Proposals that the caller did not list as saved. */
+  proposals: z
+    .array(z.object({ changeSetId: z.string().min(1), filePath: z.string().min(1) }).passthrough())
+    .max(MAX_LIST_ITEMS)
+    .optional(),
+  /** More proposals are waiting. Ask again once these are saved. */
+  more: z.boolean().optional(),
+});
+
+export type AgentRunReport = z.infer<typeof AgentRunReportSchema>;
+
+/**
+ * Whether a change is in the files of one computer. `interrupted` means that applying it started
+ * and that the files do not tell how it ended.
+ */
+export const ChangeSetStateSchema = z.enum(['accepted', 'applying', 'interrupted', 'none']);
+
+export type ChangeSetState = z.infer<typeof ChangeSetStateSchema>;
+
+export const AgentStatusReportSchema = z.object({
+  runs: limitedRecord(AgentRunReportSchema).default({}),
+  changeSets: limitedRecord(ChangeSetStateSchema).default({}),
+  operations: limitedRecord(z.union([z.literal('running'), OperationResultSchema])).default({}),
+});

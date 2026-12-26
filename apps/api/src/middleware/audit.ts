@@ -18,6 +18,8 @@ export const auditMiddleware: MiddlewareHandler<Env> = async (c, next) => {
       let projectId: string | undefined = undefined;
       let workspaceId: string | undefined = undefined;
 
+      const member = path.match(/^\/api\/v1\/projects\/([^/]+)\/members\/([^/]+)$/);
+
       try {
         const resClone = c.res.clone();
         const body = (await resClone.json()) as any;
@@ -40,6 +42,12 @@ export const auditMiddleware: MiddlewareHandler<Env> = async (c, next) => {
             workspaceId = body.workspace.id;
             projectId = body.workspace.projectId;
           }
+        } else if (member) {
+          eventType =
+            c.req.method === 'DELETE' ? 'project.member_removed' : 'project.member_role_changed';
+          targetType = 'project_member';
+          projectId = member[1];
+          targetId = member[2];
         } else if (
           path.match(/^\/api\/v1\/changesets\/[^/]+\/accept$/) &&
           c.req.method === 'POST'

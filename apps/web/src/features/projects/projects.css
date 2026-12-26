@@ -580,3 +580,62 @@
     gap: 12px;
   }
 }
+
+.pd-show-members {
+  margin-left: auto;
+}
+.pd-members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pd-members li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--pd-border, var(--border-subtle));
+}
+.pd-member-text {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pd-member-text small,
+.pd-member-note {
+  color: var(--pd-muted, var(--text-secondary));
+}
+.pd-member-actions {
+  display: flex;
+  gap: 8px;
+}
+.pd-member-actions select {
+  padding: 6px 8px;
+  border: 1px solid var(--pd-border, var(--border-default));
+  border-radius: 8px;
+  background: var(--pd-bg, var(--bg-input));
+  color: inherit;
+  font: inherit;
+}
+.cv-dialog .pd-btn {
+  padding: 6px 12px;
+}
+.pd-member-confirm {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.pd-member-confirm p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.pd-danger,
+.pd-danger:hover {
+  background: var(--error-subtle);
+  border-color: var(--error);
+  color: var(--error);
+}

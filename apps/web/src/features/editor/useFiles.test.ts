@@ -36,6 +36,24 @@ describe('useFiles Hook', () => {
     expect(result.current.fileTree).toEqual(mockFiles);
   });
 
+  it.each([
+    ['is not connected', async () => Response.json({ ok: false }, { status: 401 }), 'Connect your'],
+    [
+      'cannot be reached',
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+      'did not answer',
+    ],
+  ])('says what to do when the runtime %s', async (_, answer, expected) => {
+    global.fetch = vi.fn(answer);
+    const { result } = renderHook(() => useFiles('ws-test'));
+    await act(async () => {
+      await result.current.fetchTree();
+    });
+    expect(useFileTreeStore.getState().errorByWorkspace['ws-test']).toContain(expected);
+  });
+
   it('optimistically removes deleted file and syncs with runtime', async () => {
     const mockFiles = [
       { id: 'README.md', name: 'README.md', type: 'file' as const },
@@ -73,6 +91,18 @@ describe('useFiles Hook', () => {
     });
 
     expect(result.current.fileTree).toEqual([{ id: 'index.js', name: 'index.js', type: 'file' }]);
+  });
+
+  it('names the workspace when it saves a file (BUG-008)', async () => {
+    const request = vi.fn(async (_url: URL | string, _init?: RequestInit) =>
+      Response.json({ ok: true })
+    );
+    global.fetch = request as typeof fetch;
+    const { result } = renderHook(() => useFiles('ws-test'));
+    await act(async () => result.current.saveFileContent('src/a b.ts', 'text'));
+    const [url, init] = request.mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/v1\/files\/content\?path=src%2Fa%20b\.ts$/);
+    expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('ws-test');
   });
 
   it('shares fetched fileTree across independent useFiles consumers for the same workspace', async () => {

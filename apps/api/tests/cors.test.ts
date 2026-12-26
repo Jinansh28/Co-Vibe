@@ -2,6 +2,17 @@ import { describe, it, expect } from 'vitest';
 import app from '../src/index.js';
 
 describe('Worker CORS Allowlist', () => {
+  it('lets the website use every method that a route has (BUG-037)', async () => {
+    const used = new Set(app.routes.map(({ method }) => method).filter((name) => name !== 'ALL'));
+    const res = await app.request('/api/v1/agent/tasks/any/status', {
+      method: 'OPTIONS',
+      headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'PATCH' },
+    });
+    const allowed = res.headers.get('access-control-allow-methods')!.split(',');
+    expect(used).toContain('PATCH');
+    expect(allowed).toEqual(expect.arrayContaining([...used]));
+  });
+
   it('allows default local dev origin and echoes matching Access-Control-Allow-Origin', async () => {
     const res = await app.request('/health', {
       headers: { Origin: 'http://localhost:5173' },

@@ -99,7 +99,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter "./packages/**" run build
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm run docker:build-sandbox
+      - run: docker pull node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
       - run: pnpm run staging:test
         env:
           STAGING_SUPABASE_SECRET_KEY: ${{ secrets.STAGING_SUPABASE_SECRET_KEY }}

@@ -65,7 +65,7 @@ describe('Worker environment self-check', () => {
       commit: 'c1',
       checks: { configuration: 'ok', database: 'ok' },
     });
-    expect(requests).toHaveLength(14);
+    expect(requests).toHaveLength(15);
     expect(requests.every((request) => request.includes('limit=0'))).toBe(true);
   });
 
@@ -100,7 +100,7 @@ describe('Worker environment self-check', () => {
   it('reuses a finished database check for repeated requests', async () => {
     await health(env());
     await Promise.all([health(env()), health(env()), health(env())]);
-    expect(requests).toHaveLength(14);
+    expect(requests).toHaveLength(15);
   });
 
   it.each([

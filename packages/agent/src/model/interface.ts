@@ -33,6 +33,8 @@ export interface GenerateOptions {
   tools?: AITool[];
   temperature?: number;
   maxTokens?: number;
+  /** Ends the request when the task is cancelled. */
+  signal?: AbortSignal;
 }
 
 export interface GenerateResponse {

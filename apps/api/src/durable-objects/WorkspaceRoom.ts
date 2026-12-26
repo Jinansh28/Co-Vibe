@@ -13,6 +13,9 @@ import {
 import type { StoredPairing } from '../routes/runtimePairing.js';
 import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../routes/workspaceWs.js';
 import { getProjectService } from '../services/projectService.js';
+import { ROOM_MEMBER_CHANGED_PATH } from '../services/roomAccess.js';
+import { closeReply } from './closeReply.js';
+import { RoomDocument } from './roomDocument.js';
 import { canWrite, RoomAuthorizationQueue, type MembershipCheck } from './roomAuthorization.js';
 
 const WS_READY_STATE_OPEN = 1;
@@ -52,6 +55,7 @@ function readIdentity(socket: WebSocket): SocketIdentity | null {
 
 export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   private doc: Y.Doc;
+  private readonly saved: RoomDocument;
   private saveFailed = false;
   private workspaceId?: string;
   private queuedBytes = 0;
@@ -76,12 +80,10 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
     this.doc = new Y.Doc();
+    this.saved = new RoomDocument(this.ctx.storage);
 
     this.ctx.blockConcurrencyWhile(async () => {
-      const stored = await this.ctx.storage.get<Uint8Array | ArrayBuffer>('docState');
-      if (stored) {
-        Y.applyUpdate(this.doc, new Uint8Array(stored));
-      }
+      for (const state of await this.saved.load()) Y.applyUpdate(this.doc, state);
     });
   }
 
@@ -111,6 +113,14 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     }
   }
 
+  /**
+   * Presence also goes back to its sender. A browser that hears nothing for 30 seconds gives the
+   * connection up, and a person who is alone in the room would hear nothing else.
+   */
+  private sharePresence(message: ArrayBuffer, check: MembershipCheck): void {
+    this.broadcast(null, message, check);
+  }
+
   /** Sends only to users this check confirmed as current members. */
   private broadcast(
     sender: WebSocket | null,
@@ -135,15 +145,15 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   }
 
   /**
-   * The whole document is one storage value. Hosted Durable Objects reject values above
-   * their size limit, so a failed save has to reach the people whose edits are at risk.
+   * The storage or the maximum size of a document can still refuse a save, so a failure has to
+   * reach the people whose edits are at risk.
    * Batches run one at a time, so saves never overlap. Returns whether the status changed.
    */
   private async saveDocument(): Promise<boolean> {
     const state = Y.encodeStateAsUpdate(this.doc);
     let failed = false;
     try {
-      await this.ctx.storage.put('docState', state);
+      await this.saved.save(state);
     } catch (err) {
       failed = true;
       console.error('WorkspaceRoom document was not saved', {
@@ -196,7 +206,7 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
           : new Response('Forbidden', { status: 403 });
       } else if (item.kind === 'read' || item.kind === 'presence') {
         if (this.closed.has(item.socket) || !check.roles.has(item.userId)) continue;
-        if (item.kind === 'presence') this.broadcast(item.socket, item.frame, check);
+        if (item.kind === 'presence') this.sharePresence(item.frame, check);
         else this.sendDocument(item.socket, item.stateVector);
       }
     }
@@ -240,6 +250,8 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
       /^\/internal\/runtime-pairing\/([\da-f-]{36})$/i
     );
     if (pairingPath) return this.runtimePairing(request, pairingPath[1]);
+    if (new URL(request.url).pathname === ROOM_MEMBER_CHANGED_PATH)
+      return this.memberChanged(request);
 
     const upgradeHeader = request.headers.get('Upgrade');
     if (!upgradeHeader || upgradeHeader !== 'websocket') {
@@ -259,6 +271,17 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     if (join.response?.status === 101 && (await this.ctx.storage.getAlarm()) === null)
       await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
     return join.response ?? new Response('Workspace authorization unavailable', { status: 503 });
+  }
+
+  /** The client reads its role again after this close code, and reconnects if it still may. */
+  private async memberChanged(request: Request): Promise<Response> {
+    const { userId } = await request.json<{ userId: string }>();
+    // Presence may use a recent check, which is out of date now.
+    this.lastCheck = undefined;
+    for (const open of this.openSockets())
+      if (open.userId === userId)
+        this.closeSocket(open.socket, ROOM_ACCESS_DENIED_CLOSE, 'Workspace access changed');
+    return new Response(null, { status: 204 });
   }
 
   /** Closes idle sockets of removed members, which no document traffic would reveal. */
@@ -334,7 +357,7 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
         recent?.users.has(identity.userId) &&
         Date.now() - recent.startedAt < PRESENCE_MAX_AGE_MS
       ) {
-        if (recent.roles.has(identity.userId)) this.broadcast(ws, message, recent);
+        if (recent.roles.has(identity.userId)) this.sharePresence(message, recent);
         return;
       }
     }
@@ -368,11 +391,13 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     }
   }
 
+  /**
+   * The client closed the connection and waits for an answer. The socket is not added to `closed`,
+   * because its last edits may still wait for a membership check and must not be lost.
+   */
   webSocketClose(ws: WebSocket, code: number, reason: string, _wasClean: boolean): void {
     try {
-      if (this.isSocketOpen(ws)) {
-        ws.close(code, reason);
-      }
+      ws.close(...closeReply(code, reason));
     } catch {
       // Ignore already-closed sockets
     }

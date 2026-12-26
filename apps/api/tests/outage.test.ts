@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sign } from 'hono/jwt';
 import app from '../src/index.js';
-import { runtimeBridge } from '../src/services/runtimeBridge.js';
+import { RuntimeOfflineError, sendRuntimeRpc } from '../src/services/runtimeBridge.js';
 import {
   CHANGE_SET_ID,
   PROJECT_ID,
@@ -9,6 +9,7 @@ import {
   TASK_ID,
   USER_SECRET,
   WORKSPACE_ID,
+  createRoomNamespace,
   installSupabaseStub,
   installWorkerSockets,
   stubEnv,
@@ -51,7 +52,7 @@ const protectedRoutes: Route[] = [
     'POST',
     `/api/v1/projects/${PROJECT_ID}/workspaces`,
     { name: 'New' },
-    ['projects', 'users', 'project_members'],
+    ['projects', ...membership],
   ],
   [
     'join project',
@@ -97,12 +98,10 @@ const protectedRoutes: Route[] = [
 describe('Infrastructure failures are not access decisions (BUG-027)', () => {
   let db: ReturnType<typeof installSupabaseStub>;
   beforeEach(() => {
-    runtimeBridge.reset();
     db = installSupabaseStub();
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(() => {
-    runtimeBridge.reset();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -231,7 +230,13 @@ describe('Infrastructure failures are not access decisions (BUG-027)', () => {
       (
         await app.request(
           '/api/v1/runtime/pairing/validate',
-          { method: 'POST', headers: { Authorization: 'Bearer ' + (await runtimeToken(user)) } },
+          {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer ' + (await runtimeToken(user)),
+              'X-CoVibe-Runtime-Protocol': '2',
+            },
+          },
           stubEnv()
         )
       ).status;
@@ -255,11 +260,17 @@ describe('Infrastructure failures are not access decisions (BUG-027)', () => {
 
     it('closes the heartbeat socket for retry in an outage and permanently on revocation', async () => {
       const sockets = installWorkerSockets();
+      const env = stubEnv();
+      env.WORKSPACE_ROOM = createRoomNamespace(() => env).binding;
+      const expectOffline = () =>
+        expect(sendRuntimeRpc(env, WORKSPACE_ID, 'editor', 'git.status')).rejects.toBeInstanceOf(
+          RuntimeOfflineError
+        );
       const connect = async () => {
         const res = await app.request(
           '/ws/runtime?token=' + (await runtimeToken('editor')),
           { headers: { Upgrade: 'websocket' } },
-          stubEnv()
+          env
         );
         expect(res.status).toBe(101);
         return sockets[sockets.length - 1];
@@ -271,7 +282,7 @@ describe('Infrastructure failures are not access decisions (BUG-027)', () => {
       await first.emit('message', ping);
       expect(first.closed?.code).toBe(1013);
       expect(first.sent).toEqual([]);
-      expect(runtimeBridge.hasConnection(WORKSPACE_ID, 'editor')).toBe(false);
+      await expectOffline();
 
       db.failing.clear();
       const second = await connect();
@@ -280,7 +291,7 @@ describe('Infrastructure failures are not access decisions (BUG-027)', () => {
       delete db.roles.editor;
       await second.emit('message', ping);
       expect(second.closed?.code).toBe(1008);
-      expect(runtimeBridge.hasConnection(WORKSPACE_ID, 'editor')).toBe(false);
+      await expectOffline();
     });
   });
 });

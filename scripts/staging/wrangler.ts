@@ -56,6 +56,8 @@ export function checkWranglerConfig(config: Record<string, any>, manifest: Stagi
       EXPECTED_SUPABASE_REF: supabase.projectRef,
       ALLOWED_ORIGINS: web.origin,
       FRONTEND_URL: web.origin,
+      // The manifest allows only a database in ap-south-1.
+      ROOM_LOCATION_HINT: 'apac',
     },
     durable_objects: {
       bindings: cloudflare.durableObjects.map((item) => ({

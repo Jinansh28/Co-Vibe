@@ -1,10 +1,12 @@
 import { z } from 'zod';
+import { limitedList } from './limits.js';
+import { OperationStatusSchema } from './operations.js';
 
 export const WsEnvelopeSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   type: z.string().min(1),
   version: z.literal(1),
-  workspaceId: z.string().uuid(),
+  workspaceId: z.guid(),
   clientId: z.string().min(1),
   timestamp: z.number().int().positive(),
   sequence: z.number().int().nonnegative().optional(),
@@ -25,7 +27,7 @@ export const CursorPositionSchema = z.object({
 export type CursorPosition = z.infer<typeof CursorPositionSchema>;
 
 export const PresenceUpdatedPayloadSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.guid(),
   displayName: z.string().min(1),
   avatarUrl: z.string().url().optional(),
   status: z.enum(['online', 'idle', 'offline']),
@@ -62,14 +64,14 @@ export type ImageAttachment = z.infer<typeof ImageAttachmentSchema>;
 export const AgentTaskRequestSchema = z.object({
   prompt: z.string().min(1),
   image: ImageAttachmentSchema.optional(),
-  images: z.array(ImageAttachmentSchema).optional(),
+  images: limitedList(ImageAttachmentSchema).optional(),
 });
 
 export type AgentTaskRequest = z.infer<typeof AgentTaskRequestSchema>;
 
 export const AgentTaskProgressPayloadSchema = z.object({
-  taskId: z.string().uuid(),
-  runId: z.string().uuid(),
+  taskId: z.guid(),
+  runId: z.guid(),
   state: z.enum([
     'PENDING',
     'PLANNING',
@@ -94,10 +96,12 @@ export const AgentTaskProgressPayloadSchema = z.object({
       createdAt: z.number().optional(),
       patch: z.string().optional(),
       baseRevision: z.string().optional(),
-      changedFiles: z.array(z.string()).optional(),
-      hunks: z.array(z.string()).optional(),
+      changedFiles: limitedList(z.string()).optional(),
+      hunks: limitedList(z.string()).optional(),
     })
     .optional(),
+  /** A command of the agent changed its status. The Worker has the details. */
+  operation: z.object({ id: z.guid(), status: OperationStatusSchema }).optional(),
 });
 
 export type AgentTaskProgressPayload = z.infer<typeof AgentTaskProgressPayloadSchema>;

@@ -1,9 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   DockerManager,
   DEFAULT_SANDBOX_IMAGE,
   resolveSandboxImage,
 } from '../src/docker/DockerManager.js';
+import { skipWithoutDocker } from './helpers/docker.js';
 
 describe('DockerManager Unit & Integration Tests', () => {
   let dockerManager: DockerManager;
@@ -84,7 +88,7 @@ describe('DockerManager Unit & Integration Tests', () => {
     });
 
     it('RT-02 & RT-03: enforces --network=none, CapDrop ALL, no-new-privileges, Init, UID 10001, and no docker.sock bind on container creation', async () => {
-      const manager = new DockerManager();
+      const manager = new DockerManager(undefined, { platform: 'win32', root: false });
       const dockerInstance = manager.getDockerInstance() as unknown as {
         createContainer: (opts: any) => Promise<{ id: string }>;
         getContainer: (id: string) => {
@@ -137,6 +141,66 @@ describe('DockerManager Unit & Integration Tests', () => {
       expect(createSpy).toHaveBeenCalledTimes(1);
       expect(inspectMock).toHaveBeenCalledTimes(1);
     });
+
+    describe('Git metadata of the project', () => {
+      let root: string;
+      let removed: string[];
+      const setup = () => {
+        root = fs.mkdtempSync(path.join(os.tmpdir(), 'covibe-docker-'));
+        removed = [];
+        const manager = new DockerManager(undefined, { platform: 'win32', root: false });
+        const binds: string[][] = [];
+        const instance = manager.getDockerInstance() as unknown as {
+          createContainer: (opts: any) => Promise<{ id: string }>;
+          getContainer: (id: string) => any;
+        };
+        vi.spyOn(instance, 'createContainer').mockImplementation(async (opts: any) => {
+          binds.push(opts.HostConfig.Binds);
+          return { id: `c${binds.length}` };
+        });
+        vi.spyOn(instance, 'getContainer').mockImplementation((id: string) => ({
+          start: async () => {},
+          inspect: async () => ({ State: { Running: true } }),
+          remove: async () => void removed.push(id),
+        }));
+        return { manager, binds };
+      };
+      afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+      it.each([
+        ['folder', () => fs.mkdirSync(path.join(root, '.git'))],
+        ['pointer file', () => fs.writeFileSync(path.join(root, '.git'), 'gitdir: x\n')],
+      ])('is read-only in the sandbox when it is a %s', async (_name, create) => {
+        const { manager, binds } = setup();
+        create();
+        await manager.ensureWorkspaceContainer('ws', root);
+        expect(binds).toEqual([
+          [`${root}:/workspace:rw`, `${path.join(root, '.git')}:/workspace/.git:ro`],
+        ]);
+      });
+
+      it('is never mounted through a link', async () => {
+        const { manager, binds } = setup();
+        fs.mkdirSync(path.join(root, 'elsewhere'));
+        fs.symlinkSync(path.join(root, 'elsewhere'), path.join(root, '.git'), 'junction');
+        await expect(manager.ensureWorkspaceContainer('ws', root)).rejects.toThrow('not a link');
+        expect(binds).toEqual([]);
+      });
+
+      it('replaces a sandbox that started before the project had it', async () => {
+        const { manager, binds } = setup();
+        expect(await manager.ensureWorkspaceContainer('ws', root)).toBe('c1');
+        await manager.protectGitMetadata('ws', root);
+        expect(removed).toEqual([]);
+        fs.mkdirSync(path.join(root, '.git'));
+        await manager.protectGitMetadata('ws', root);
+        expect(removed).toEqual(['c1']);
+        expect(await manager.ensureWorkspaceContainer('ws', root)).toBe('c2');
+        expect(binds[1]).toHaveLength(2);
+        await manager.protectGitMetadata('ws', root);
+        expect(removed).toEqual(['c1']);
+      });
+    });
   });
 
   describe('Container Lifecycle & Execution (Live Docker Integration)', () => {
@@ -157,7 +221,7 @@ describe('DockerManager Unit & Integration Tests', () => {
       skip,
     }) => {
       if (!isDockerAvailable) {
-        skip();
+        skipWithoutDocker(skip);
         return;
       }
 

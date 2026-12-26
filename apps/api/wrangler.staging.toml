@@ -1,9 +1,9 @@
 # Staging only. This file is complete on its own and inherits nothing from wrangler.toml.
 # Deploy with `pnpm staging:worker:deploy`, which compares every value here with
-# config/staging.manifest.json. NOT_CREATED marks values that do not exist yet.
+# config/staging.manifest.json.
 name = "co-vibe-api-staging"
 main = "src/index.ts"
-account_id = "NOT_CREATED"
+account_id = "8980d5a993c7530669f4cff52d43e249"
 compatibility_date = "2024-11-06"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
@@ -17,10 +17,12 @@ required = ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_JWT_SECRET", "RUNTIME_JWT_SEC
 
 [vars]
 ENVIRONMENT = "staging"
-SUPABASE_URL = "NOT_CREATED"
-EXPECTED_SUPABASE_REF = "NOT_CREATED"
-ALLOWED_ORIGINS = "NOT_CREATED"
-FRONTEND_URL = "NOT_CREATED"
+SUPABASE_URL = "https://nygyfveaqipwnwsnsxsa.supabase.co"
+EXPECTED_SUPABASE_REF = "nygyfveaqipwnwsnsxsa"
+ALLOWED_ORIGINS = "https://co-vibe-web-staging.pages.dev"
+FRONTEND_URL = "https://co-vibe-web-staging.pages.dev"
+# New rooms are created in Asia, like the database in ap-south-1. Existing rooms stay where they are.
+ROOM_LOCATION_HINT = "apac"
 
 [[durable_objects.bindings]]
 name = "WORKSPACE_ROOM"

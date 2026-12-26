@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -13,15 +14,21 @@ import {
   selectEnvironment,
 } from './lib/guard';
 import { loadManifest, manifestChecksum, parseManifest } from './lib/manifest';
-import { hostedTarget, resolveBaseURL } from '../tests/e2e/hostedTarget';
+import { hostedRequested, hostedTarget, resolveBaseURL } from '../tests/e2e/hostedTarget';
 import { commands } from './staging';
 import { resolveStagingDatabase } from './staging/database';
+import { LOAD_PLANS, loadTarget } from './staging/load';
+import { testEmail } from './staging/testResources';
 import { checkRuntimeSettings, refuseNearbyEnvFiles } from './staging/runtime';
 import {
   checkDeployedWeb,
+  checkPrerequisites,
+  checkSandboxImage,
   checkWorkerHealth,
   hostedSettings,
   HOSTED_TESTS,
+  measurements,
+  SANDBOX_IMAGE,
   summarize,
 } from './staging/tests';
 import { checkBuildRecord, filesChecksum, scanBuild, webSettings } from './staging/web';
@@ -101,13 +108,29 @@ describe('environment selection', () => {
 });
 
 describe('staging manifest', () => {
-  it('refuses the committed file until the resources exist, and names what is missing', () => {
-    const committed = JSON.parse(
+  it.each([
+    'supabase.projectRef',
+    'supabase.url',
+    'supabase.poolerHost',
+    'cloudflare.accountId',
+    'cloudflare.workerUrl',
+    'web.origin',
+    'web.allowedOrigins',
+  ])('refuses a manifest where only %s is not set, and names it', (name) => {
+    const [group, key] = name.split('.');
+    const input = fixture();
+    input[group][key] = null;
+    expect(() => parseManifest(input)).toThrow(new RegExp(`Not set: ${name}$`));
+    expect(exitCode(() => parseManifest(input))).toBe(EXIT.missing);
+  });
+
+  it('refuses the committed file until every resource exists', () => {
+    const { supabase, cloudflare, web } = JSON.parse(
       fs.readFileSync(path.join(rootDir, 'config/staging.manifest.json'), 'utf8')
     );
-    if (committed.supabase.projectRef !== null) return void expect(loadManifest()).toBeTruthy();
-    expect(() => loadManifest()).toThrow(/supabase\.projectRef.*cloudflare\.accountId/);
-    expect(exitCode(() => loadManifest())).toBe(EXIT.missing);
+    const values = [supabase, cloudflare, web].flatMap((group) => Object.values(group));
+    const incomplete = values.some((value: any) => value === null || value.length === 0);
+    expect(exitCode(() => loadManifest())).toBe(incomplete ? EXIT.missing : undefined);
   });
 
   it('refuses a missing or unreadable file', () => {
@@ -146,12 +169,18 @@ describe('staging manifest', () => {
 
 describe('staging Worker configuration', () => {
   const filled = async () => {
-    const text = fs
-      .readFileSync(STAGING_CONFIG, 'utf8')
-      .replace('account_id = "NOT_CREATED"', `account_id = "${ACCOUNT}"`)
-      .replace('SUPABASE_URL = "NOT_CREATED"', `SUPABASE_URL = "${manifest.supabase.url}"`)
-      .replace('SUPABASE_REF = "NOT_CREATED"', `SUPABASE_REF = "${REF}"`)
-      .replaceAll('"NOT_CREATED"', `"${manifest.web.origin}"`);
+    let text = fs.readFileSync(STAGING_CONFIG, 'utf8');
+    for (const [key, value] of Object.entries({
+      account_id: ACCOUNT,
+      SUPABASE_URL: manifest.supabase.url,
+      EXPECTED_SUPABASE_REF: REF,
+      ALLOWED_ORIGINS: manifest.web.origin,
+      FRONTEND_URL: manifest.web.origin,
+    })) {
+      const line = new RegExp(`^${key} = ".*"$`, 'm');
+      expect(text, key).toMatch(line);
+      text = text.replace(line, `${key} = "${value}"`);
+    }
     const file = path.join(dir, 'wrangler.toml');
     fs.writeFileSync(file, text);
     return readWranglerConfig(file);
@@ -163,11 +192,10 @@ describe('staging Worker configuration', () => {
     expect(() => checkWranglerConfig(config, manifest)).not.toThrow();
   });
 
-  it('refuses the committed placeholders and the production file', async () => {
+  it('matches the committed manifest, and refuses another project and the production file', async () => {
     const committed = await readWranglerConfig();
-    if (committed.account_id === 'NOT_CREATED') {
-      expect(() => checkWranglerConfig(committed, manifest)).toThrow(/account_id does not match/);
-    }
+    expect(() => checkWranglerConfig(committed, loadManifest())).not.toThrow();
+    expect(() => checkWranglerConfig(committed, manifest)).toThrow(/account_id does not match/);
     const production = await readWranglerConfig(path.join(rootDir, 'apps/api/wrangler.toml'));
     expect(() => checkWranglerConfig(production, manifest)).toThrow(/name does not match/);
   });
@@ -388,6 +416,66 @@ describe('hosted tests', () => {
     }
   });
 
+  it('uses exactly the approved sandbox image', () => {
+    // The tag is the one that CI tests and the runtime uses. The digest is from gate 0.
+    const manager = path.join(rootDir, 'apps/runtime/src/docker/DockerManager.ts');
+    const [, image] = fs.readFileSync(manager, 'utf8').match(/DEFAULT_SANDBOX_IMAGE = '([^']+)'/)!;
+    const report = fs.readFileSync(path.join(rootDir, 'docs/staging/gate-0-report.md'), 'utf8');
+    const [name, digest] = SANDBOX_IMAGE.split('@');
+    expect(name).toBe(image);
+    expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(report).toContain(digest);
+
+    expect(hostedSettings(manifest, env).SANDBOX_DOCKER_IMAGE).toBe(SANDBOX_IMAGE);
+    for (const other of ['co-vibe-sandbox:latest', image]) {
+      expect(
+        exitCode(() => hostedSettings(manifest, { ...env, SANDBOX_DOCKER_IMAGE: other })),
+        other
+      ).toBe(EXIT.mismatch);
+    }
+  });
+
+  it('refuses a missing Docker, a missing image and another digest', () => {
+    const digest = SANDBOX_IMAGE.split('@')[1];
+    const code = (status: number | null, stdout: string) => {
+      const inspect = vi.fn(() => ({ status, stdout }));
+      const result = exitCode(() => checkSandboxImage(inspect));
+      expect(inspect).toHaveBeenCalledWith(SANDBOX_IMAGE);
+      return result;
+    };
+    expect(code(0, `["node@${digest}"]\n`)).toBeUndefined();
+    expect(code(null, '')).toBe(EXIT.missing);
+    expect(code(1, '')).toBe(EXIT.missing);
+    for (const bad of ['', 'null', '[]', 'not json', `["node@sha256:${'0'.repeat(64)}"]`]) {
+      expect(code(0, bad), bad).toBe(EXIT.mismatch);
+    }
+    expect(code(0, `["other@${digest}"]`)).toBe(EXIT.mismatch);
+  });
+
+  it('stops before the tests if anything on this computer is missing', async () => {
+    const image = () => ({
+      status: 0,
+      stdout: JSON.stringify([`node@${SANDBOX_IMAGE.split('@')[1]}`]),
+    });
+    const browser = vi.fn(async () => {});
+    const holder = net.createServer();
+    await new Promise<void>((resolve) => holder.listen(0, '127.0.0.1', resolve));
+    const { port } = holder.address() as net.AddressInfo;
+    const target = { ...manifest, runtime: { endpoint: `http://127.0.0.1:${port}` } };
+    const code = (change = {}) =>
+      exitCodeOf(checkPrerequisites(target, { image, browser, ...change }));
+
+    // A runtime that still runs would answer instead of the runtime of the tests.
+    expect(await code()).toBe(EXIT.missing);
+    await new Promise((resolve) => holder.close(resolve));
+    expect(await code()).toBeUndefined();
+    expect(browser).toHaveBeenCalled();
+    expect(await code({ image: () => ({ status: 1, stdout: '' }) })).toBe(EXIT.missing);
+    expect(await code({ browser: () => Promise.reject(new Error('no browser')) })).toBe(
+      EXIT.missing
+    );
+  });
+
   it('refuses a Worker that does not identify itself as healthy staging', async () => {
     const good = { status: 'ok', environment: 'staging', commit: 'c1' };
     const code = (body: unknown) => exitCodeOf(checkWorkerHealth(manifest, 'c1', answer(body)));
@@ -435,6 +523,20 @@ describe('hosted tests', () => {
     }
     expect(summarize(null, 'c1').passed).toBe(false);
   });
+
+  it('keeps the reason of a failed pairing, and no other text of a failed test', () => {
+    const text = [
+      'HOSTED_PAIRING_FAILED: HTTP 401, clock_behind_31s',
+      'HOSTED_PAIRING_FAILED: Bearer abc.def eyJa.b.c person@example.invalid',
+      'Pairing failed (worker_401) with code 482913',
+    ].join('\n');
+    const result = { status: 'failed', stdout: [{ text }], error: { message: 'code 482913' } };
+    const failed = { suites: [{ specs: [{ title: 'pairing', tests: [{ results: [result] }] }] }] };
+    const lines = measurements(failed);
+    expect(lines[0]).toBe('HOSTED_PAIRING_FAILED: HTTP 401, clock_behind_31s');
+    expect(lines).toHaveLength(2);
+    expect(lines.join()).not.toMatch(/482913|abc\.def|eyJ|example\.invalid/);
+  });
 });
 
 describe('browser tests', () => {
@@ -470,19 +572,51 @@ describe('browser tests', () => {
     );
   });
 
+  it('skips hosted tests only if nobody asked for them', () => {
+    expect(hostedRequested({})).toBe(false);
+    expect(hostedRequested({ COVIBE_HOSTED_RELEASE: '1' })).toBe(true);
+    for (const partly of [
+      { COVIBE_HOSTED_RELEASE: 'true' },
+      { COVIBE_HOSTED_RELEASE: '0' },
+      { COVIBE_HOSTED_TARGET: 'staging' },
+    ]) {
+      expect(
+        exitCode(() => hostedRequested(partly)),
+        JSON.stringify(partly)
+      ).toBe(EXIT.missing);
+    }
+    // No hosted test has its own rule for this.
+    const folder = path.join(rootDir, 'tests/e2e');
+    const hosted = fs.readdirSync(folder).filter((name) => /^hosted.*\.ts$/.test(name));
+    for (const name of hosted.filter((item) => item !== 'hostedTarget.ts')) {
+      const text = fs.readFileSync(path.join(folder, name), 'utf8');
+      expect(text, name).not.toContain('COVIBE_HOSTED_RELEASE');
+      expect(text, name).not.toContain('co-vibe-sandbox');
+    }
+  });
+
   it('refuses an unidentified project before it can create an account', () => {
     expect(hostedTarget(settings, load)).toMatchObject({
       supabase: `https://${REF}.supabase.co`,
       api: manifest.cloudflare.workerUrl,
     });
-    expect(hostedTarget(settings, load).email('1', 'A')).toBe('covibe-staging-1-a@example.invalid');
+    expect(hostedTarget(settings, load)).toMatchObject({
+      web: manifest.web.origin,
+      sandboxImage: SANDBOX_IMAGE,
+      identities: manifest.testIdentities,
+    });
+    expect(testEmail(manifest.testIdentities, '1', 'A')).toBe('covibe-staging-1-a@example.invalid');
     // An address in the environment is ignored. Only the manifest names the project.
     expect(
       hostedTarget({ ...settings, SUPABASE_URL: `https://${OTHER_REF}.supabase.co` }, load).supabase
     ).toBe(`https://${REF}.supabase.co`);
 
-    // The committed manifest names no project yet.
-    expect(exitCode(() => hostedTarget(settings))).toBe(EXIT.missing);
+    // A manifest that names no project stops the tests, whatever the environment says.
+    const unidentified = fixture();
+    unidentified.supabase.projectRef = null;
+    expect(exitCode(() => hostedTarget(settings, () => parseManifest(unidentified)))).toBe(
+      EXIT.missing
+    );
     expect(exitCode(() => hostedTarget({ ...settings, COVIBE_HOSTED_TARGET: '1' }, load))).toBe(
       EXIT.mismatch
     );
@@ -506,6 +640,22 @@ describe('GitHub workflows', () => {
     const ci = read('ci.yml');
     expect(ci).not.toMatch(/secrets\.|vars\.|environment:|staging:(?!check)|test:e2e/);
     expect(ci).toMatch(/^permissions:\n {2}contents: read\n/m);
+  });
+
+  it('tests the sandbox with the default image of the runtime, and never skips that', () => {
+    const manager = path.join(rootDir, 'apps/runtime/src/docker/DockerManager.ts');
+    const [, image] = fs.readFileSync(manager, 'utf8').match(/DEFAULT_SANDBOX_IMAGE = '([^']+)'/)!;
+    const ci = read('ci.yml');
+    expect(ci).toContain(`run: docker pull ${image}\n`);
+    expect(ci).toContain("COVIBE_REQUIRE_DOCKER: '1'");
+    expect(ci.indexOf('docker pull')).toBeLessThan(ci.indexOf('test:coverage'));
+  });
+
+  it('gives the hosted tests the approved sandbox image', () => {
+    const staging = read('staging.yml');
+    expect(staging).toContain(`run: docker pull ${SANDBOX_IMAGE}\n`);
+    expect(staging).not.toContain('docker:build-sandbox');
+    expect(staging.indexOf('docker pull')).toBeLessThan(staging.indexOf('run staging:test'));
   });
 
   it('starts staging by hand, in the protected environment, with pinned actions', () => {
@@ -591,6 +741,42 @@ describe('confirmation and output', () => {
   });
 });
 
+describe('load test', () => {
+  const env = {
+    STAGING_SUPABASE_SECRET_KEY: SECRET,
+    STAGING_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE,
+  };
+
+  it('takes every address from the manifest, and needs both keys', () => {
+    const manifest = loadManifest();
+    expect(loadTarget(manifest, env)).toMatchObject({
+      evidence: 'HOSTED',
+      api: manifest.cloudflare.workerUrl,
+      supabase: manifest.supabase.url,
+      projectRef: manifest.supabase.projectRef,
+    });
+    for (const name of Object.keys(env))
+      expect(() => loadTarget(manifest, { ...env, [name]: undefined })).toThrow(name);
+    const swapped = { ...env, STAGING_SUPABASE_PUBLISHABLE_KEY: env.STAGING_SUPABASE_SECRET_KEY };
+    expect(() => loadTarget(manifest, swapped)).toThrow(/public/);
+  });
+
+  it('knows exactly the planned runs, in a form that the command can load', () => {
+    // Node removes the types itself here, unlike Vitest, and refuses some TypeScript.
+    const code = `
+      const { PLANS } = await import('./tests/acceptance/load/plans.ts');
+      await import('./tests/acceptance/load/scenario.ts');
+      await import('./tests/acceptance/fixture.ts');
+      console.log(Object.keys(PLANS).join());`;
+    const result = spawnSync(
+      process.execPath,
+      ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', code],
+      { cwd: rootDir, encoding: 'utf8', env: childEnv({}) }
+    );
+    expect(result.stdout.trim() || result.stderr).toBe(LOAD_PLANS.join());
+  });
+});
+
 describe('commands as run from package.json', () => {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const run = (file: string, args: string[] = []) => {
@@ -632,6 +818,9 @@ describe('commands as run from package.json', () => {
     ['staging.ts', ['worker:deploy', '--target=production']],
     ['staging.ts', ['db:migrate', '--target=development']],
     ['staging.ts', ['worker:deploy', '--target=staging', '--force']],
+    ['staging.ts', ['load', '--target=staging']],
+    ['staging.ts', ['load', '--target=staging', '--plan=100']],
+    ['staging.ts', ['load', '--target=production', '--plan=probe']],
   ])('%s %j is refused', (file, args) => {
     const { code, output } = run(file, args);
     expect(code).toBe(EXIT.mismatch);

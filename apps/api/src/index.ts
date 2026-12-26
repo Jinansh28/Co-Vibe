@@ -13,10 +13,11 @@ import { workspaceWsRoutes } from './routes/workspaceWs.js';
 import { gitRoutes } from './routes/git.js';
 import { changesetRoutes } from './routes/changesets.js';
 import { agentHistoryRoutes } from './routes/agentHistory.js';
+import { agentOperationRoutes, runtimeOperationRoutes } from './routes/agentOperations.js';
 import { checkHealth, configurationProblems } from './services/environmentCheck.js';
-import { ServiceUnavailableError } from './services/serviceErrors.js';
+import { ServiceUnavailableError, WriteError } from './services/serviceErrors.js';
 
-export { WorkspaceRoom } from './durable-objects/WorkspaceRoom.js';
+export { WorkspaceRoom } from './durable-objects/workspaceObject.js';
 
 const app = new Hono<Env>();
 
@@ -27,6 +28,10 @@ app.onError((err, c) => {
       { error: 'Service Unavailable', message: 'A required service is temporarily unavailable' },
       503
     );
+  }
+  if (err instanceof WriteError) {
+    c.header('Cache-Control', 'no-store');
+    return c.json(err.toJSON(), err.status);
   }
   if (err instanceof HTTPException) {
     const res = err.getResponse();
@@ -67,7 +72,8 @@ app.use('*', async (c, next) => {
   const allowed = getWorkerAllowedOrigins(c.env);
   const corsMiddleware = cors({
     origin: (origin) => (allowed.includes(origin) ? origin : undefined),
-    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    // `cors.test.ts` compares this with the registered routes.
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization', 'X-Workspace-Id'],
   });
   return corsMiddleware(c, next);
@@ -105,6 +111,8 @@ app.get('/', (c) => {
 // Runtime WebSocket — unauthenticated at app level (uses its own token auth)
 app.route('/ws/runtime', runtimeWsRoutes);
 app.route('/api/v1/runtime/pairing', runtimePairingExchangeRoutes);
+// Commands of the agent. The runtime uses its grant, and only a signed-in person can decide.
+app.route('/api/v1/runtime/operations', runtimeOperationRoutes);
 
 // Workspace WebSocket — mounted at app level to bypass authMiddleware.
 // The route handler performs its own token introspection via Supabase.
@@ -124,6 +132,7 @@ apiV1.route('/workspaces', runtimePairingRoutes);
 apiV1.route('/workspaces', gitRoutes);
 apiV1.route('/changesets', changesetRoutes);
 apiV1.route('/', agentHistoryRoutes);
+apiV1.route('/', agentOperationRoutes);
 
 app.route('/api/v1', apiV1);
 

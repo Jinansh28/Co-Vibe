@@ -93,7 +93,11 @@ describe('AgentPanel', () => {
   let historyStatus: number;
   let createStatus: number;
   let detailStatus: number;
+  /** Answers to history writes, by the end of their address. Used up in order, then HTTP 200. */
+  let writeStatuses: Record<string, number[]>;
   let serverTasks: AgentTaskRecord[];
+  /** Answers of a test's own, by the end of the address. */
+  let answers: Record<string, () => Response | Promise<Response>>;
   let runHandler: (request: RunPayload) => Promise<Response>;
 
   beforeEach(() => {
@@ -101,6 +105,8 @@ describe('AgentPanel', () => {
     runRequests = [];
     calls = [];
     historyStatus = createStatus = detailStatus = 200;
+    writeStatuses = {};
+    answers = {};
     serverTasks = [past];
     runHandler = async (payload) =>
       new Response(
@@ -119,9 +125,17 @@ describe('AgentPanel', () => {
         const method = init?.method || 'GET';
         const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
         calls.push({ url, method, body });
+        const failure =
+          method !== 'GET' &&
+          Object.entries(writeStatuses)
+            .find(([end]) => url.endsWith(end))?.[1]
+            .shift();
+        if (failure) return response({ error: 'Not saved' }, failure);
+        const answer = Object.entries(answers).find(([end]) => url.endsWith(end))?.[1];
+        if (answer) return answer();
         if (url.includes('/api/v1/agent/info'))
           return response({ ok: true, provider: 'Ollama', model: 'fixture-model' });
-        if (url.includes('/api/v1/agent/run')) {
+        if (url.endsWith('/api/v1/agent/run')) {
           runRequests.push(body as RunPayload);
           return runHandler(body as RunPayload);
         }
@@ -327,11 +341,13 @@ describe('AgentPanel', () => {
 
     expect(screen.queryByText(/tests passed/i)).toBeNull();
     expect(screen.getByTestId('agent-review-card').textContent).toContain('1 affected file');
-    expect(
-      calls.some(
-        (call) => call.method === 'PATCH' && JSON.stringify(call.body).includes('awaiting_review')
-      )
-    ).toBe(true);
+    // The run has ended. The server keeps the task open for review, so no status is claimed here.
+    const saved = calls.filter((call) => call.url.endsWith('/runs/created-run/progress'));
+    expect(saved.at(-1)?.body).toMatchObject({
+      state: 'SUCCESS',
+      message: 'Prepared the changes.',
+    });
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false);
     fireEvent.click(screen.getByTestId('review-diff-button'));
     expect(review).toHaveBeenCalledWith(diff, expect.objectContaining({ status: 'pending' }));
     await act(async () =>
@@ -517,6 +533,331 @@ describe('AgentPanel', () => {
     expect(runRequests).toHaveLength(1);
     await act(async () => view.rerender(panel({ ...props, autoRequestId: 2 })));
     await waitFor(() => expect(runRequests).toHaveLength(2));
+  });
+
+  describe('when the history service fails', () => {
+    const writes = (end: string) =>
+      calls.filter(({ url, method }) => method !== 'GET' && url.endsWith(end));
+    const tools = [
+      { state: 'EXECUTING', stepName: 'Execute Tool', message: 'Executing tool read_file' },
+      { state: 'EXECUTING', stepName: 'Tool Result', message: 'Tool read_file finished' },
+    ];
+    const done = { state: 'SUCCESS', stepName: 'Task Complete', message: 'All done.' };
+    const warning = () => screen.queryByText(/could not be fully synchronized/);
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 200 });
+      runHandler = async (payload) => new Response(events(payload, [...tools, done]));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('repeats a failed write with the same IDs, keeps the order, and runs the agent once', async () => {
+      writeStatuses = { '/progress': [200, 503, 504] };
+      render(panel({ workspaceId: workspace }));
+      await submit('Inspect files');
+      await screen.findByText('All done.');
+      await waitFor(() => expect(writes('/progress')).toHaveLength(5), { timeout: 8000 });
+      const sent = writes('/progress').map(({ body }) => body as Record<string, string>);
+      expect(sent.map(({ stepName }) => stepName)).toEqual([
+        'Execute Tool',
+        'Tool Result',
+        'Tool Result',
+        'Tool Result',
+        'Task Complete',
+      ]);
+      const ids = new Set(sent.slice(0, 4).map(({ toolCallId }) => toolCallId));
+      expect(ids.size).toBe(1);
+      expect([...ids][0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(sent[4].toolCallId).toBeUndefined();
+      expect(runRequests).toHaveLength(1);
+      expect(warning()).toBeNull();
+    });
+
+    it('never sends the completion over a missing record, says so, and saves it later', async () => {
+      writeStatuses = { '/progress': Array(6).fill(503) };
+      render(panel({ workspaceId: workspace }));
+      await submit('Inspect files');
+      await screen.findByText('All done.');
+      await waitFor(() => expect(warning()).not.toBeNull(), { timeout: 20000 });
+      expect(
+        writes('/progress').map(({ body }) => (body as { stepName: string }).stepName)
+      ).not.toContain('Task Complete');
+      expect(runRequests).toHaveLength(1);
+
+      writeStatuses = {};
+      calls = [];
+      await submit('Continue');
+      await waitFor(() => expect(writes('/progress').length).toBeGreaterThanOrEqual(6), {
+        timeout: 8000,
+      });
+      const order = calls
+        .filter(({ method }) => method !== 'GET')
+        .map(({ url, body }) =>
+          url.endsWith('/conversations') ? 'message' : (body as { stepName?: string }).stepName
+        );
+      // What the first message still missed, then the second message with its own run.
+      expect(order.slice(0, 4)).toEqual([
+        'Execute Tool',
+        'Tool Result',
+        'Task Complete',
+        'message',
+      ]);
+      const [message] = writes('/conversations');
+      expect(message.body).toMatchObject({ runId: runRequests[1].runId, content: 'Continue' });
+      expect(runRequests).toHaveLength(2);
+    }, 40000);
+
+    it('repeats a failed start with the IDs that the agent already runs with', async () => {
+      writeStatuses = { '/agent/tasks': [503] };
+      render(panel({ workspaceId: workspace }));
+      await submit('Inspect files');
+      await screen.findByText('All done.');
+      await waitFor(() => expect(writes('/progress')).toHaveLength(3), { timeout: 8000 });
+      const [first, second] = writes('/agent/tasks').map(({ body }) => body);
+      expect(second).toEqual(first);
+      expect(first).toEqual({
+        prompt: 'Inspect files',
+        taskId: runRequests[0].taskId,
+        runId: runRequests[0].runId,
+      });
+      expect(runRequests).toHaveLength(1);
+    });
+
+    it('starts no run while the server knows an unfinished one of another member', async () => {
+      render(panel({ workspaceId: workspace }));
+      await submit('Inspect files');
+      await screen.findByText('All done.');
+      await waitFor(() => expect(writes('/progress')).toHaveLength(3));
+      writeStatuses = { '/conversations': [409] };
+      await submit('Continue');
+      await waitFor(() => expect(writes('/conversations')).toHaveLength(1));
+      expect(await screen.findByText(/Your draft is available to edit and resend/)).toBeTruthy();
+      expect(input().value).toBe('Continue');
+      expect(runRequests).toHaveLength(1);
+      expect(writes('/progress')).toHaveLength(3);
+
+      // Once the other run has ended, the same message can be sent.
+      await submit('Continue');
+      await waitFor(() => expect(runRequests).toHaveLength(2));
+      await waitFor(() => expect(writes('/progress')).toHaveLength(6));
+    });
+
+    it('stops after a refusal and says that the run is only stored here', async () => {
+      writeStatuses = { '/progress': [409] };
+      render(panel({ workspaceId: workspace }));
+      await submit('Inspect files');
+      await screen.findByText('All done.');
+      await waitFor(() => expect(warning()).not.toBeNull());
+      expect(warning()?.textContent).not.toContain('try to save the rest');
+      expect(writes('/progress')).toHaveLength(1);
+    });
+  });
+
+  describe('stopping and checking a run (TASK-062)', () => {
+    const CANCEL = '/agent/tasks/created-task/runs/created-run/cancel';
+    const DIRECT = '/api/v1/agent/runs/created-run/cancel';
+    const RECONCILE = '/reconcile';
+    const sent = (end: string) =>
+      calls.filter(({ url, method }) => method === 'POST' && url.endsWith(end));
+    const outcome = () => screen.getByTestId('agent-outcome').textContent;
+    const stop = () => screen.getByTestId('agent-stop-button') as HTMLButtonElement;
+    const saved = (change: Partial<AgentTaskRecord>): AgentTaskRecord => ({
+      ...past,
+      id: 'created-task',
+      prompt: 'Long task',
+      hasDiff: false,
+      cancelling: false,
+      changeSet: null,
+      runs: [],
+      ...change,
+    });
+    const reconciled = (change: Partial<AgentTaskRecord>, unresolved?: object) => () =>
+      response({ ok: true, task: saved(change), ...(unresolved ? { unresolved } : {}) });
+
+    /** Starts a run that stays active until the test ends its stream. */
+    async function startRun(first: EventFixture[] = []) {
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      runHandler = async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({ start: (value) => void (controller = value) })
+        );
+      await mount({ workspaceId: workspace });
+      await submit('Long task');
+      const emit = (list: EventFixture[]) =>
+        act(async () =>
+          controller.enqueue(new TextEncoder().encode(events(runRequests[0], list) + '\n'))
+        );
+      await emit([{ state: 'EXECUTING', stepName: 'Model Query', message: 'Thinking' }, ...first]);
+      await screen.findByText('Thinking');
+      return { emit, close: () => act(async () => controller.close()) };
+    }
+    const openSaved = async () => {
+      await mount({ workspaceId: workspace });
+      fireEvent.click(screen.getByTestId('agent-history-tab'));
+      const item = await screen.findByTestId('history-task-item');
+      await act(async () => fireEvent.click(item));
+    };
+
+    it('shows a run as cancelled only once it has stopped, and asks once', async () => {
+      answers[CANCEL] = () => response({ ok: true, status: 'cancelling' }, 202);
+      answers[RECONCILE] = reconciled({ status: 'cancelled' });
+      const run = await startRun();
+      await act(async () => {
+        fireEvent.click(stop());
+        fireEvent.click(stop());
+      });
+      expect(sent(CANCEL)).toHaveLength(1);
+      expect(stop().disabled).toBe(true);
+      expect(stop().textContent).toBe('Stopping…');
+      expect(screen.getByTestId('agent-panel').textContent).not.toContain('Cancelled');
+      await run.emit([{ state: 'CANCELLED', stepName: 'Task Cancelled', message: 'It stopped.' }]);
+      await run.close();
+      await waitFor(() => expect(outcome()).toContain('Cancelled'));
+      expect(calls.some(({ method }) => method === 'PATCH')).toBe(false);
+    });
+
+    it('shows the result if the run finished before the request arrived', async () => {
+      answers[CANCEL] = () => response({ ok: true, status: 'completed' });
+      answers[RECONCILE] = reconciled({ status: 'completed' });
+      const run = await startRun();
+      await act(async () => fireEvent.click(stop()));
+      await run.emit([{ state: 'SUCCESS', stepName: 'Task Complete', message: 'Finished first.' }]);
+      await run.close();
+      await waitFor(() => expect(outcome()).toContain('Response complete'));
+    });
+
+    it('asks the runtime directly if the request could not be saved, and says if both fail', async () => {
+      answers[DIRECT] = () => response({ error: 'Offline' }, 503);
+      answers[CANCEL] = () => response({ error: 'Not saved' }, 503);
+      const run = await startRun();
+      await act(async () => fireEvent.click(stop()));
+      expect(sent(DIRECT)).toHaveLength(1);
+      await screen.findByText(/could not be cancelled, so it may still be active/);
+      expect(stop().disabled).toBe(false);
+
+      answers[DIRECT] = () => response({ state: 'cancelled' });
+      await act(async () => fireEvent.click(stop()));
+      expect(sent(DIRECT)).toHaveLength(2);
+      expect(stop().disabled).toBe(true);
+      await run.close();
+    });
+
+    it('calls a run cancelled that the runtime refused because of an earlier request', async () => {
+      let refuse!: (value: Response) => void;
+      await mount({ workspaceId: workspace });
+      runHandler = () => new Promise((resolve) => (refuse = resolve));
+      answers[CANCEL] = () => response({ ok: true, status: 'cancelled' });
+      answers[RECONCILE] = reconciled({ status: 'cancelled' });
+      await submit('Long task');
+      await act(async () => fireEvent.click(stop()));
+      await act(async () => refuse(response({ error: 'Already cancelled' }, 409)));
+      await waitFor(() => expect(outcome()).toContain('Cancelled'));
+    });
+
+    it('checks a lost connection, and does not call it a failure', async () => {
+      const openRunState = { id: 'created-run', status: 'running', startedByYou: true };
+      answers[RECONCILE] = reconciled(
+        { status: 'interrupted', runs: [openRunState] },
+        { code: 'RUNTIME_OFFLINE', message: 'The runtime is offline.' }
+      );
+      const run = await startRun();
+      await run.close();
+      await screen.findByText('The runtime is offline.');
+      expect(outcome()).toContain('Interrupted');
+      expect(calls.find(({ method }) => method === 'PATCH')?.body).toMatchObject({
+        status: 'interrupted',
+        runId: 'created-run',
+      });
+
+      answers[RECONCILE] = reconciled({
+        status: 'completed',
+        runs: [{ ...openRunState, status: 'completed', completedAt: '2026-01-01T10:01:00Z' }],
+      });
+      await act(async () => fireEvent.click(screen.getByText('Check again')));
+      await waitFor(() => expect(outcome()).toContain('Response complete'));
+      expect(screen.queryByText('Check again')).toBeNull();
+      expect(runRequests).toHaveLength(1);
+    });
+
+    it('checks an unfinished run after a reload, and can stop it', async () => {
+      const running = saved({
+        status: 'executing',
+        runs: [{ id: 'created-run', status: 'running', startedByYou: true }],
+      });
+      serverTasks = [running];
+      answers['/agent/tasks/created-task'] = () => response({ task: running });
+      answers[RECONCILE] = () => response({ ok: true, task: running });
+      await openSaved();
+      await waitFor(() => expect(sent(RECONCILE)).toHaveLength(1));
+
+      answers[CANCEL] = () => response({ ok: true, status: 'cancelling' }, 202);
+      answers[RECONCILE] = reconciled(
+        { ...running, cancelling: true },
+        { code: 'STILL_STOPPING', message: 'The agent has not stopped yet.' }
+      );
+      const stopRun = await screen.findByText('Stop run');
+      await act(async () => fireEvent.click(stopRun));
+      await screen.findByText('The agent has not stopped yet.');
+      expect(outcome()).toContain('Cancelling');
+      answers[RECONCILE] = reconciled({ status: 'cancelled', runs: [] });
+      await act(async () => fireEvent.click(screen.getByText('Check again')));
+      await waitFor(() => expect(outcome()).toContain('Cancelled'));
+    });
+
+    it('cannot stop the run of another person', async () => {
+      const others = saved({
+        status: 'executing',
+        runs: [{ id: 'created-run', status: 'running', startedByYou: false }],
+      });
+      serverTasks = [others];
+      answers['/agent/tasks/created-task'] = () => response({ task: others });
+      await openSaved();
+      expect(screen.getByText('Long task')).toBeTruthy();
+      expect(screen.queryByText('Stop run')).toBeNull();
+      expect(sent(RECONCILE)).toHaveLength(0);
+    });
+
+    it('offers a proposal for review only after it is saved', async () => {
+      let save!: (value: Response) => void;
+      const run = await startRun();
+      answers['/progress'] = () => new Promise((resolve) => (save = resolve));
+      await run.emit([
+        {
+          state: 'AWAITING_APPROVAL',
+          stepName: 'Diff Review',
+          message: 'Proposed',
+          diffData: diff,
+        },
+      ]);
+      await screen.findByText(/Not saved yet/);
+      expect(screen.queryByTestId('review-diff-button')).toBeNull();
+      await waitFor(() => expect(save).toBeDefined());
+      delete answers['/progress'];
+      await act(async () => save(response({ ok: true })));
+      await waitFor(() => expect(screen.queryByText(/Not saved yet/)).toBeNull());
+      await run.emit([{ state: 'SUCCESS', stepName: 'Task Complete', message: 'Proposed it.' }]);
+      await run.close();
+      await waitFor(() => expect(outcome()).toContain('Awaiting review'));
+    });
+
+    it.each([
+      [true, 'unconfirmed'],
+      [false, 'locked'],
+    ])('shows an approval without a result as unconfirmed (yours: %s)', async (yours) => {
+      const change = { ...past.changeSet!, status: 'applying', decidedByYou: yours };
+      const open = saved({ status: 'awaiting_review', changeSet: change, changeSets: [change] });
+      serverTasks = [open];
+      answers['/agent/tasks/created-task'] = () => response({ task: open });
+      answers[RECONCILE] = () => response({ ok: true, task: open });
+      await mount({ workspaceId: workspace, onReviewDiff: vi.fn() });
+      fireEvent.click(screen.getByTestId('agent-history-tab'));
+      const item = await screen.findByTestId('history-task-item');
+      await act(async () => fireEvent.click(item));
+      expect(screen.getByTestId('agent-review-card').textContent).toContain('Result not confirmed');
+      // Only the computer that got the approval can settle it.
+      expect(sent(RECONCILE)).toHaveLength(yours ? 1 : 0);
+      expect(Boolean(screen.queryByTestId('review-diff-button'))).toBe(yours);
+      await act(async () => {});
+    });
   });
 
   it('uses the configured API origin for history requests', async () => {

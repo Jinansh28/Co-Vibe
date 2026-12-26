@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 export * from './envelope.js';
 export * from './runtime.js';
+export * from './limits.js';
+export * from './operations.js';
 export * from './projects.js';
 export * from './workspaceId.js';
 export * from './collaboration.js';

@@ -1,16 +1,19 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { sign, verify } from 'hono/jwt';
 import {
   canonicalWorkspaceId,
   normalizeWorkspaceId,
   PairingRedeemSchema,
   RUNTIME_GRANT_TTL_SECONDS,
+  RUNTIME_PROTOCOL_HEADER,
+  RUNTIME_PROTOCOL_VERSION,
   RuntimeIdentitySchema,
   RuntimeGrantSchema,
   type RuntimeGrant,
 } from '@co-vibe/protocol';
 import { resolveJwtSecret, type Env } from '../middleware/auth.js';
 import { getProjectService } from '../services/projectService.js';
+import { roomObject } from '../services/roomObject.js';
 
 export const runtimePairingRoutes = new Hono<Env>();
 export const runtimePairingExchangeRoutes = new Hono<Env>();
@@ -24,10 +27,6 @@ export interface StoredPairing {
   publicKey: string;
   code: string;
   expiresAt: number;
-}
-
-function pairingStore(namespace: DurableObjectNamespace, workspaceId: string) {
-  return namespace.get(namespace.idFromName(workspaceId));
 }
 
 runtimePairingRoutes.post('/:workspaceId/runtime/pairing', async (c) => {
@@ -56,7 +55,7 @@ runtimePairingRoutes.post('/:workspaceId/runtime/pairing', async (c) => {
     .padStart(6, '0');
   const expiresAt = Date.now() + PAIRING_EXPIRY_MS;
   const pairing: StoredPairing = { ...identity.data, workspaceId, userId, code, expiresAt };
-  const stored = await pairingStore(room, workspaceId).fetch(
+  const stored = await roomObject(room, workspaceId, c.env).fetch(
     new Request(`https://room/internal/runtime-pairing/${challengeId}`, {
       method: 'PUT',
       body: JSON.stringify(pairing),
@@ -69,6 +68,7 @@ runtimePairingRoutes.post('/:workspaceId/runtime/pairing', async (c) => {
 });
 
 runtimePairingExchangeRoutes.post('/exchange', async (c) => {
+  if (isOutdated(c)) return c.json(OUTDATED, 426);
   const input = PairingRedeemSchema.safeParse(await c.req.json().catch(() => null));
   if (!input.success) return c.json({ error: 'Invalid pairing request' }, 400);
   const { workspaceId, challengeId } = input.data;
@@ -77,7 +77,7 @@ runtimePairingExchangeRoutes.post('/exchange', async (c) => {
   const secret = resolveJwtSecret('runtime', c.env);
   if (!room || !secret.ok) return c.json({ error: 'Runtime pairing unavailable' }, 500);
 
-  const result = await pairingStore(room, workspaceId).fetch(
+  const result = await roomObject(room, workspaceId, c.env).fetch(
     new Request(`https://room/internal/runtime-pairing/${challengeId}`, {
       method: 'POST',
       body: JSON.stringify(input.data),
@@ -110,7 +110,10 @@ runtimePairingExchangeRoutes.post('/exchange', async (c) => {
  * Recheck an issued grant against current membership before local protected access.
  * Throws when membership cannot be read, so an outage is never treated as a revocation.
  */
-export async function runtimeGrantHasWriteAccess(grant: RuntimeGrant, env: Env['Bindings']) {
+export async function runtimeGrantHasWriteAccess(
+  grant: Pick<RuntimeGrant, 'workspaceId' | 'userId'>,
+  env: Env['Bindings']
+) {
   const membership = await getProjectService(env).checkWorkspaceMembership(
     grant.workspaceId,
     grant.userId
@@ -118,7 +121,19 @@ export async function runtimeGrantHasWriteAccess(grant: RuntimeGrant, env: Env['
   return membership.status === 'ok' && ['owner', 'editor'].includes(membership.role);
 }
 
-runtimePairingExchangeRoutes.post('/validate', async (c) => {
+const isOutdated = (c: Context<Env>) =>
+  !(Number(c.req.header(RUNTIME_PROTOCOL_HEADER)) >= RUNTIME_PROTOCOL_VERSION);
+const OUTDATED = {
+  error: 'Runtime outdated',
+  code: 'RUNTIME_OUTDATED',
+  message: 'Update the runtime. This version runs commands of the agent without asking.',
+};
+
+/** Returns the verified grant of a paired runtime. `write` also needs the current membership. */
+export async function authorizeRuntime(
+  c: Context<Env>,
+  write: boolean
+): Promise<RuntimeGrant | Response> {
   c.header('Cache-Control', 'no-store');
   const secret = resolveJwtSecret('runtime', c.env);
   if (!secret.ok) return c.json({ error: 'Runtime authorization unavailable' }, 503);
@@ -130,11 +145,18 @@ runtimePairingExchangeRoutes.post('/validate', async (c) => {
   } catch {
     return c.json({ error: 'Invalid or expired runtime grant' }, 401);
   }
+  if (isOutdated(c)) return c.json(OUTDATED, 403);
+  if (!write) return grant;
   try {
     if (!(await runtimeGrantHasWriteAccess(grant, c.env)))
       return c.json({ error: 'Runtime access revoked' }, 403);
-    return c.body(null, 204);
+    return grant;
   } catch {
     return c.json({ error: 'Runtime authorization unavailable' }, 503);
   }
+}
+
+runtimePairingExchangeRoutes.post('/validate', async (c) => {
+  const grant = await authorizeRuntime(c, true);
+  return grant instanceof Response ? grant : c.body(null, 204);
 });

@@ -1,3 +1,5 @@
+import { redactSecrets } from '@co-vibe/security';
+
 export interface FailedSpec {
   name: string;
   message: string;
@@ -8,7 +10,15 @@ export interface FailedSpec {
 export interface TestResult {
   passed: boolean;
   failedSpecs: FailedSpec[];
+  /** The reason why there is no result. It is neither a success nor something to repair. */
+  notRun?: string;
 }
+
+/** The answer of the agent, which always says that nothing tested its changes. */
+export const withoutTests = (answer: string | undefined, reason: string) =>
+  [redactSecrets(answer ?? ''), `Not tested: ${redactSecrets(reason)}`]
+    .filter(Boolean)
+    .join('\n\n');
 
 export function formatTestFailures(result: TestResult): string {
   if (result.passed) {

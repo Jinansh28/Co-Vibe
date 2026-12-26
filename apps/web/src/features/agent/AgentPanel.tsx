@@ -4,14 +4,18 @@ import { ResizeHandle, clampSize } from '../../components/layout/ResizeHandle.js
 import { fetchRuntime } from '../../lib/runtimeConfig.js';
 import { apiUrl } from '../../lib/apiConfig.js';
 import { AgentComposer } from './AgentComposer.js';
+import { AgentOperations } from './AgentOperations.js';
 import { ChangeReviewCard, SavedRunDetails, ToolTimeline } from './ToolTimeline.js';
 import {
   changesForTask,
   historyKey,
   mergeHistory,
+  needsCheck,
+  openRun,
   readHistory,
   statusLabel,
   taskStatus,
+  withServerState,
   writeHistory,
   type ActivityEvent,
   type AgentTaskRecord,
@@ -20,8 +24,18 @@ import {
   type ReviewOutcome,
 } from './agentHistory.js';
 import { makeRunRequest, readAgentProgress } from './agentRun.js';
+import {
+  HistoryWriter,
+  writeResult,
+  type HistoryWrite,
+  type WriteResult,
+} from './historyWriter.js';
 import './agent.css';
 import type { ReviewContext } from '../changeset/reviewModel.js';
+
+/** The runtime gets up to ten seconds to stop a run, so these answers can take longer. */
+const RUNTIME_ANSWER_MS = 20_000;
+const taskUrl = (taskId: string) => '/api/v1/agent/tasks/' + encodeURIComponent(taskId);
 
 const DEFAULT_AGENT_WIDTH = 350;
 const DEFAULT_AGENT_MIN_WIDTH = 260;
@@ -129,6 +143,16 @@ function AgentWorkspacePanel({
   const [historyError, setHistoryError] = useState('');
   const [historyDenied, setHistoryDenied] = useState(false);
   const [syncWarning, setSyncWarning] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [runNote, setRunNote] = useState('');
+  /** The run whose progress this panel is reading. `saved` says whether the server knows it. */
+  const activeRun = useRef<{
+    taskId: string;
+    runId: string;
+    saved: boolean;
+    cancelRequested: boolean;
+  }>();
   const busy = useRef(false);
   const mounted = useRef(true);
   const historyRequest = useRef(0);
@@ -197,6 +221,25 @@ function AgentWorkspacePanel({
     [token]
   );
 
+  // A long run can outlive the access token it started with.
+  const historyFetchRef = useRef(historyFetch);
+  historyFetchRef.current = historyFetch;
+  /** Unsaved history by conversation. A further message in it first saves what is missing. */
+  const writers = useRef(new Map<string, HistoryWriter>());
+  const sendWrite = async ({ path, body, method = 'POST' }: HistoryWrite): Promise<WriteResult> => {
+    if (permissions.current.readOnly || !permissions.current.historyAllowed) return 'refused';
+    try {
+      const response = await historyFetchRef.current(path, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return writeResult(response.status);
+    } catch {
+      return 'retry';
+    }
+  };
+
   const publish = (record: AgentTaskRecord | null) => {
     taskRef.current = record;
     if (mounted.current) setTask(record);
@@ -207,6 +250,88 @@ function AgentWorkspacePanel({
     writeHistory(cacheKey, next);
     if (mounted.current) setRecords(next);
   };
+  /** Changes the shown task and its copy in this browser, if they are this one. */
+  const amend = (id: string, change: (record: AgentTaskRecord) => AgentTaskRecord) => {
+    if (taskRef.current?.id === id) publish(change(taskRef.current));
+    if (!recordsRef.current.some((record) => record.id === id)) return;
+    recordsRef.current = recordsRef.current.map((record) =>
+      record.id === id ? change(record) : record
+    );
+    writeHistory(cacheKey, recordsRef.current);
+    if (mounted.current) setRecords(recordsRef.current);
+  };
+
+  /** Compares a task with this user's runtime. It never runs or applies anything. */
+  const checkTask = async (id: string) => {
+    if (permissions.current.readOnly || !permissions.current.historyAllowed) return;
+    setChecking(true);
+    setRunNote('');
+    let note = 'The saved state could not be checked. Try again when the server is reachable.';
+    try {
+      await writers.current.get(id)?.finish([]);
+      const response = await historyFetchRef.current(taskUrl(id) + '/reconcile', {
+        method: 'POST',
+        signal: AbortSignal.timeout(RUNTIME_ANSWER_MS),
+      });
+      const data = response.ok ? await response.json() : null;
+      if (data?.task?.id !== id || data.task.workspaceId !== workspaceId) return;
+      note = data.unresolved?.message ?? '';
+      if (!busy.current) amend(id, (record) => withServerState(record, data.task));
+    } catch {
+      // The note says it.
+    } finally {
+      if (mounted.current) {
+        setChecking(false);
+        if (taskRef.current?.id === id && !busy.current) setRunNote(note);
+      }
+    }
+  };
+
+  const requestCancel = (taskId: string, runId: string) =>
+    historyFetchRef
+      .current(taskUrl(taskId) + '/runs/' + encodeURIComponent(runId) + '/cancel', {
+        method: 'POST',
+        signal: AbortSignal.timeout(RUNTIME_ANSWER_MS),
+      })
+      .catch(() => null);
+
+  /** Asks to stop the run on screen. It counts as cancelled once its last event says so. */
+  const stopActiveRun = async () => {
+    const run = activeRun.current;
+    if (!run || run.cancelRequested) return;
+    run.cancelRequested = true;
+    setCancelling(true);
+    setComposerError('');
+    const saved = run.saved ? await requestCancel(run.taskId, run.runId) : null;
+    if (saved?.status === 200) return;
+    // The request may be unsaved or undelivered. The runtime here stops a run only once, however
+    // often it is asked, so it can also be asked directly.
+    const direct = await fetchRuntime(
+      '/api/v1/agent/runs/' + encodeURIComponent(run.runId) + '/cancel',
+      { method: 'POST' },
+      workspaceId || undefined
+    ).catch(() => null);
+    if (saved?.ok || direct?.ok || activeRun.current !== run) return;
+    run.cancelRequested = false;
+    if (!mounted.current) return;
+    setCancelling(false);
+    setComposerError('The run could not be cancelled, so it may still be active. Try again.');
+  };
+
+  /** Stops a run whose progress this panel does not receive, for example after a reload. */
+  const stopSavedRun = async (id: string, runId: string) => {
+    setChecking(true);
+    const response = await requestCancel(id, runId);
+    if (response?.ok) return checkTask(id);
+    if (!mounted.current) return;
+    setChecking(false);
+    setRunNote(
+      response
+        ? await getResponseMessage(response)
+        : 'The cancellation is not confirmed. Try again when the server is reachable.'
+    );
+  };
+
   const fetchHistory = useCallback(async () => {
     if (!historyAllowed || !workspaceId) return;
     const id = ++historyRequest.current;
@@ -294,6 +419,8 @@ function AgentWorkspacePanel({
     const request = ++detailRequest.current;
     setLoadingDetails(true);
     setHistoryError('');
+    setRunNote('');
+    let onlyLocal = false;
     try {
       const cached = readOnly
         ? undefined
@@ -310,15 +437,8 @@ function AgentWorkspacePanel({
           const data: { task?: AgentTaskRecord } = await response.json();
           if (!data.task || data.task.id !== summary.id || data.task.workspaceId !== workspaceId)
             throw new HistoryDenied('The conversation does not belong to this workspace.');
-          selected = {
-            ...cached,
-            ...data.task,
-            serverTask: true,
-            timelineEvents: cached?.timelineEvents,
-            savedConversationCount: cached?.savedConversationCount,
-            reviewDecisions: cached?.reviewDecisions,
-          };
-        }
+          selected = withServerState(cached, data.task);
+        } else onlyLocal = true;
       }
       if (request !== detailRequest.current || !mounted.current) return;
       if (!selected)
@@ -328,6 +448,11 @@ function AgentWorkspacePanel({
       publish(selected);
       setView('stream');
       followsTail.current = true;
+      if (onlyLocal)
+        setRunNote(
+          'The server did not answer. This is the copy in this browser, and it may be old.'
+        );
+      else if (needsCheck(selected)) void checkTask(selected.id);
     } catch (reason) {
       if (request === detailRequest.current && mounted.current) setHistoryError(messageOf(reason));
     } finally {
@@ -340,9 +465,23 @@ function AgentWorkspacePanel({
     detailRequest.current++;
     publish(null);
     setComposerError('');
+    setRunNote('');
     setView('stream');
     followsTail.current = true;
   };
+
+  /** The first save was late, so the conversation started as a local one. */
+  const confirmServerTask = (id: string) => {
+    amend(id, (record) => ({ ...record, serverTask: true }));
+  };
+
+  const settleProposal = (id: string, changeSetId: string, saved: boolean) =>
+    amend(id, (record) => {
+      const { [changeSetId]: _settled, ...others } = record.unsavedChanges ?? {};
+      return saved
+        ? { ...record, serverTask: true, unsavedChanges: others }
+        : { ...record, unsavedChanges: { ...others, [changeSetId]: 'local' } };
+    });
 
   const executeTask = async (
     textToSend: string,
@@ -364,6 +503,7 @@ function AgentWorkspacePanel({
     setExecuting(true);
     setComposerError('');
     setSyncWarning('');
+    setRunNote('');
     setView('stream');
     followsTail.current = true;
     const previous = taskRef.current;
@@ -371,39 +511,55 @@ function AgentWorkspacePanel({
     let taskId = previous?.id || crypto.randomUUID();
     let runId = crypto.randomUUID();
     let serverTask = previous?.serverTask === true;
-    let syncFailed = false;
+    let writer = writers.current.get(taskId);
+    // A conversation that exists only in this browser has nothing to synchronize with.
+    const saving = Boolean(workspaceId && (!previous || serverTask || (writer && !writer.refused)));
+    if (!writer || writer.refused) writer = new HistoryWriter(sendWrite);
+    const history = writer;
+    history.startRun();
+    let openToolCall: string | undefined;
     let record: AgentTaskRecord | null = null;
-    let writes = Promise.resolve();
     let lastState: ActivityEvent['state'] | undefined;
     let lastMessage = '';
     let lastTerminal: ActivityEvent | undefined;
     const startedAt = new Date().toISOString();
-    const sync = (path: string, body: unknown, method = 'POST') => {
-      if (!serverTask) return;
-      writes = writes.then(async () => {
-        if (syncFailed || permissions.current.readOnly || !permissions.current.historyAllowed)
-          return;
-        try {
-          const response = await historyFetch(path, {
-            method,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          });
-          if (!response.ok) syncFailed = true;
-        } catch {
-          syncFailed = true;
-        }
-      });
+    const sync = (
+      path: string,
+      body: unknown,
+      method?: 'PATCH',
+      onSettled?: HistoryWrite['onSettled']
+    ) => {
+      if (saving) history.add({ path, body, method, onSettled });
     };
-    const taskPath = () => '/api/v1/agent/tasks/' + encodeURIComponent(taskId);
-    const writeProgress = (event: ActivityEvent) =>
-      sync(taskPath() + '/runs/' + encodeURIComponent(runId) + '/progress', event);
+    const taskPath = () => taskUrl(taskId);
+    const writeProgress = (event: ActivityEvent) => {
+      // The runtime runs one tool at a time, so a result belongs to the call that is open.
+      let toolCallId: string | undefined;
+      if (event.stepName === 'Execute Tool') toolCallId = openToolCall = crypto.randomUUID();
+      else if (event.stepName === 'Tool Result') {
+        toolCallId = openToolCall;
+        openToolCall = undefined;
+      }
+      const proposal = event.diffData?.changeSetId;
+      sync(
+        taskPath() + '/runs/' + encodeURIComponent(runId) + '/progress',
+        { ...event, toolCallId },
+        undefined,
+        proposal ? (saved) => settleProposal(taskId, proposal, saved) : undefined
+      );
+    };
     const update = (event: ActivityEvent) => {
       if (!record) return;
       const latest = taskRef.current?.id === record.id ? taskRef.current : record;
+      const proposal = saving ? event.diffData?.changeSetId : undefined;
       record = {
         ...record,
+        serverTask: latest.serverTask,
         reviewDecisions: latest.reviewDecisions,
+        // A person can decide about it once the server has it.
+        unsavedChanges: proposal
+          ? { ...latest.unsavedChanges, [proposal]: 'waiting' }
+          : latest.unsavedChanges,
         timelineEvents: [...(record.timelineEvents || []), event],
         hasDiff: Boolean(record.hasDiff || event.diffData),
       };
@@ -412,31 +568,43 @@ function AgentWorkspacePanel({
     let failure = '';
     let outcome = 'interrupted';
     let requestRejected = false;
+    let cancelledFirst = false;
     try {
-      if (workspaceId && (!previous || serverTask)) {
-        try {
-          const path = previous
-            ? '/api/v1/agent/tasks/' + encodeURIComponent(taskId) + '/conversations'
-            : '/api/v1/workspaces/' + encodeURIComponent(workspaceId) + '/agent/tasks';
-          const response = await historyFetch(path, {
+      if (saving && workspaceId) {
+        const first: HistoryWrite = previous
+          ? {
+              path: taskPath() + '/conversations',
+              body: { id: crypto.randomUUID(), runId, role: 'user', content: text },
+            }
+          : {
+              path: '/api/v1/workspaces/' + encodeURIComponent(workspaceId) + '/agent/tasks',
+              body: { prompt: text, taskId, runId },
+            };
+        // What an earlier message still misses has to be saved before this one.
+        if (!(await history.finish([]))) history.add(first);
+        else {
+          const response = await historyFetch(first.path, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(previous ? { role: 'user', content: text } : { prompt: text }),
-          });
-          if (denied(response)) throw new HistoryDenied('Workspace agent access was denied.');
-          if (!response.ok) throw new Error('History service unavailable.');
-          if (!previous) {
-            const created = await response.json();
-            if (typeof created.taskId !== 'string' || typeof created.runId !== 'string')
-              throw new Error('The task service did not return a task and run ID.');
-            taskId = created.taskId;
-            runId = created.runId;
-            serverTask = true;
+            body: JSON.stringify(first.body),
+          }).catch(() => null);
+          if (response && denied(response))
+            throw new HistoryDenied('Workspace agent access was denied.');
+          // Another member's run is unfinished. A run beside it could not be saved.
+          if (response?.status === 409) throw new HistoryDenied(await getResponseMessage(response));
+          const result = response ? writeResult(response.status) : 'retry';
+          if (result === 'retry') history.add(first);
+          else if (result === 'refused') history.refuse();
+          else if (!previous) {
+            const created = await response!.json().catch(() => null);
+            if (typeof created?.taskId === 'string' && typeof created.runId === 'string') {
+              taskId = created.taskId;
+              runId = created.runId;
+              serverTask = true;
+            } else history.refuse();
           }
-        } catch (reason) {
-          if (reason instanceof HistoryDenied) throw reason;
-          syncFailed = true;
         }
+        writers.current.set(taskId, history);
       }
       if (permissions.current.readOnly || !permissions.current.historyAllowed)
         throw new HistoryDenied('Workspace edit access is required.');
@@ -470,6 +638,12 @@ function AgentWorkspacePanel({
         ...(code ? { snippet: code } : {}),
       });
 
+      activeRun.current = {
+        taskId,
+        runId,
+        saved: serverTask && !history.refused,
+        cancelRequested: false,
+      };
       const response = await fetchRuntime(
         '/api/v1/agent/run',
         {
@@ -483,6 +657,8 @@ function AgentWorkspacePanel({
       );
       if (!response.ok || !response.body) {
         requestRejected = !response.ok;
+        // The cancellation was faster than the start, so the runtime refused the run.
+        cancelledFirst = response.status === 409 && activeRun.current.cancelRequested;
         throw new Error(
           'Runtime error (' + response.status + '): ' + (await getResponseMessage(response))
         );
@@ -506,41 +682,38 @@ function AgentWorkspacePanel({
         failure = lastMessage || 'Task cancelled.';
       } else if (lastState === 'AWAITING_APPROVAL') outcome = 'awaiting_review';
       else throw new Error('The runtime stream closed before a final result was confirmed.');
-      if (lastTerminal) {
-        const pending = changesForTask(taskRef.current).some(
-          (change) => change.status === 'pending'
-        );
-        if (lastTerminal.state === 'SUCCESS' && pending) {
-          // The history progress service maps SUCCESS to completed. Persist the actual
-          // response using the existing conversation endpoint while review stays pending.
-          if (lastTerminal.message)
-            sync(taskPath() + '/conversations', {
-              role: 'assistant',
-              content: lastTerminal.message,
-            });
-        } else {
-          writeProgress(lastTerminal);
-        }
-      }
+      // The server keeps the task open for review if one of its changes still needs a decision.
+      if (lastTerminal) writeProgress(lastTerminal);
     } catch (reason) {
-      failure = messageOf(reason);
-      outcome = requestRejected || reason instanceof HistoryDenied ? 'failed' : 'interrupted';
+      failure = cancelledFirst ? 'The run was cancelled before it started.' : messageOf(reason);
+      outcome = cancelledFirst
+        ? 'cancelled'
+        : requestRejected || reason instanceof HistoryDenied
+          ? 'failed'
+          : 'interrupted';
       if (record)
         update({
           taskId,
           runId,
-          state: 'FAILED',
-          stepName: outcome === 'failed' ? 'Request failed' : 'Request interrupted',
+          state: cancelledFirst ? 'CANCELLED' : 'FAILED',
+          stepName: cancelledFirst
+            ? 'Task Cancelled'
+            : outcome === 'failed'
+              ? 'Request failed'
+              : 'Request interrupted',
           message: failure,
           source: 'client',
         });
     } finally {
-      await writes;
+      const cancelRequested = activeRun.current?.cancelRequested ?? false;
+      activeRun.current = undefined;
       if (record) {
         const latest = taskRef.current?.id === record.id ? taskRef.current : record;
         const result: AgentTaskRecord = {
           ...record,
+          serverTask: latest.serverTask,
           reviewDecisions: latest.reviewDecisions,
+          unsavedChanges: latest.unsavedChanges,
           status: outcome,
           finishedAt: new Date().toISOString(),
           conversations: [
@@ -555,46 +728,32 @@ function AgentWorkspacePanel({
           changesForTask(result).some((change) => change.status === 'pending')
         )
           result.status = 'awaiting_review';
-        if (
-          serverTask &&
-          !syncFailed &&
-          permissions.current.historyAllowed &&
-          !permissions.current.readOnly &&
-          ['awaiting_review', 'interrupted', 'failed'].includes(result.status)
-        ) {
-          try {
-            const response = await historyFetch(
-              '/api/v1/agent/tasks/' + encodeURIComponent(taskId) + '/status',
-              {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  status: result.status === 'interrupted' ? 'failed' : result.status,
-                  ...(failure ? { error: failure } : {}),
-                }),
-              }
-            );
-            if (!response.ok) syncFailed = true;
-          } catch {
-            syncFailed = true;
-          }
-        }
+        // A lost connection says nothing about the run, so this is not its result.
+        if (outcome === 'interrupted' || (!lastTerminal && result.status !== 'cancelled'))
+          sync(
+            taskPath() + '/status',
+            {
+              status: result.status,
+              runId,
+              ...(failure ? { error: failure } : {}),
+            },
+            'PATCH'
+          );
         const runSummary = {
           id: runId,
           status: outcome,
           startedAt,
-          completedAt: result.finishedAt,
+          ...(outcome === 'interrupted' ? {} : { completedAt: result.finishedAt }),
           ...(failure ? { errorMessage: failure } : {}),
         };
         result.runs = [...(result.runs || []).filter((run) => run.id !== runId), runSummary];
-        if (taskRef.current?.id === result.id)
-          result.reviewDecisions = taskRef.current.reviewDecisions;
         publish(result);
         retain(result);
       }
       busy.current = false;
       if (mounted.current) {
         setExecuting(false);
+        setCancelling(false);
         if (failure)
           setComposerError(
             failure.trim() +
@@ -615,9 +774,20 @@ function AgentWorkspacePanel({
             if (code) current.onClearSnippet?.();
           }
         }
-        if (syncFailed)
+      }
+      // The answer is on screen by now. Saving may take longer and must not block the next message.
+      const saved = !saving || !record || (await history.finish());
+      if (saved && record && saving && !serverTask) confirmServerTask(record.id);
+      // What the lost connection or the early cancellation left open, the runtime may know.
+      if (saved && record && saving && (outcome === 'interrupted' || cancelRequested))
+        await checkTask(record.id);
+      if (mounted.current) {
+        if (!saved)
           setSyncWarning(
-            'History could not be fully synchronized. This run is available in the local workspace history.'
+            'History could not be fully synchronized. This run is available in the local workspace history.' +
+              (history.refused
+                ? ''
+                : ' Your next message in this conversation will try to save the rest.')
           );
         if (!permissions.current.historyDenied) void fetchHistory();
       }
@@ -644,18 +814,26 @@ function AgentWorkspacePanel({
   const status = blocked
     ? 'read_only'
     : executing
-      ? events.at(-1)?.state === 'PLANNING'
-        ? 'planning'
-        : events.at(-1)?.state === 'REPAIRING'
-          ? 'needs_fix'
-          : 'running'
+      ? cancelling
+        ? 'cancelling'
+        : events.at(-1)?.state === 'PLANNING'
+          ? 'planning'
+          : events.at(-1)?.state === 'REPAIRING'
+            ? 'needs_fix'
+            : 'running'
       : taskStatus(shownTask);
+  const unfinishedRun = openRun(shownTask);
+  const canCheck = !blocked && needsCheck(shownTask);
+  // A finished answer speaks for itself. These need words, also after a reload.
+  const endedEarly = ['failed', 'cancelled', 'interrupted'].includes(shownTask?.status ?? '');
   const tone =
     status === 'failed' || status === 'interrupted'
       ? 'error'
       : ['running', 'planning', 'needs_fix'].includes(status)
         ? 'working'
-        : ['awaiting_review', 'cancelled', 'read_only'].includes(status)
+        : ['awaiting_review', 'cancelling', 'cancelled', 'unconfirmed', 'read_only'].includes(
+              status
+            )
           ? 'warning'
           : ['completed', 'accepted'].includes(status)
             ? 'success'
@@ -859,6 +1037,17 @@ function AgentWorkspacePanel({
               </div>
               <SavedRunDetails task={shownTask} />
               <ToolTimeline events={events} executing={executing} />
+              {shownTask.serverTask && (
+                <AgentOperations
+                  key={shownTask.id}
+                  taskId={shownTask.id}
+                  active={executing}
+                  unfinished={Boolean(shownTask.runs?.some((run) => !run.completedAt))}
+                  changes={events.filter((event) => event.operation).length}
+                  readOnly={blocked}
+                  request={historyFetch}
+                />
+              )}
               <ChangeReviewCard
                 task={shownTask}
                 events={events}
@@ -866,16 +1055,39 @@ function AgentWorkspacePanel({
                 readOnly={blocked}
                 onReviewDiff={onReviewDiff}
               />
-              {!executing && shownTask.finishedAt && (
+              {!executing && (shownTask.finishedAt || endedEarly || canCheck || runNote) && (
                 <div className="ag-outcome" data-testid="agent-outcome">
                   <strong>{statusLabel(taskStatus(shownTask))}</strong>
-                  <small>
-                    Run ended{' '}
-                    {new Date(shownTask.finishedAt).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </small>
+                  {shownTask.finishedAt && !unfinishedRun && (
+                    <small>
+                      Run ended{' '}
+                      {new Date(shownTask.finishedAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </small>
+                  )}
+                  {canCheck && (
+                    <button
+                      type="button"
+                      className="ag-text-button"
+                      disabled={checking}
+                      onClick={() => void checkTask(shownTask.id)}
+                    >
+                      {checking ? 'Checking…' : 'Check again'}
+                    </button>
+                  )}
+                  {canCheck && unfinishedRun && !shownTask.cancelling && (
+                    <button
+                      type="button"
+                      className="ag-text-button"
+                      disabled={checking}
+                      onClick={() => void stopSavedRun(shownTask.id, unfinishedRun.id)}
+                    >
+                      Stop run
+                    </button>
+                  )}
+                  {runNote && <small role="status">{runNote}</small>}
                 </div>
               )}
             </>
@@ -902,6 +1114,8 @@ function AgentWorkspacePanel({
           onClearSnippet?.();
         }}
         onSend={() => void executeTask(prompt, snippet, attachment)}
+        onStop={() => void stopActiveRun()}
+        cancelling={cancelling}
         disabled={blocked || executing || loadingDetails || visibleHistory}
         executing={executing}
         readOnly={blocked}

@@ -14,11 +14,13 @@ import {
   type ParsedDiff,
 } from './diffParser.js';
 import { GitWorktreeManager } from './worktree.js';
+import { runHostGit } from './hostGit.js';
 
 export {
   GitManager,
   diffParser,
   GitWorktreeManager,
+  runHostGit,
   parseDiff,
   extractPatchHunkIds,
   filterPatchByHunks,

@@ -22,6 +22,8 @@ export interface AgentRunSummary {
   startedAt?: string;
   completedAt?: string;
   errorMessage?: string;
+  startedByYou?: boolean;
+  cancelRequestedAt?: string;
 }
 
 export interface AgentToolCallRecord {
@@ -39,6 +41,7 @@ export interface AgentChangeSetRecord {
   patch?: string;
   changedFiles?: string[];
   status?: string;
+  decidedByYou?: boolean;
   diffData?: DiffData;
 }
 
@@ -47,6 +50,8 @@ export interface AgentTaskSummary {
   workspaceId?: string;
   prompt: string;
   status: string;
+  /** A cancellation was requested, and nobody has confirmed that the run has stopped. */
+  cancelling?: boolean;
   createdAt?: string;
   runCount?: number;
   hasDiff?: boolean;
@@ -59,6 +64,9 @@ export interface AgentTaskRecord extends AgentTaskSummary {
   conversations?: ConversationEntry[];
   timelineEvents?: ActivityEvent[];
   changeSet?: AgentChangeSetRecord | null;
+  changeSets?: AgentChangeSetRecord[];
+  /** Proposals that the server does not have: not yet, or never because it refused them. */
+  unsavedChanges?: Record<string, 'waiting' | 'local'>;
   reviewDecisions?: Record<string, ReviewDecision | ReviewOutcome>;
   serverTask?: boolean;
   savedConversationCount?: number;
@@ -102,10 +110,45 @@ export function writeHistory(key: string | undefined, records: AgentTaskRecord[]
   }
 }
 
+/** The server calls an approval without a confirmed result `applying`. */
+const reviewStatus = (saved?: string) => (saved === 'applying' ? 'unconfirmed' : saved);
+const decisionStatus = (decision: ReviewDecision | ReviewOutcome) =>
+  typeof decision === 'string' ? decision : decision.status;
+const savedChanges = (task?: AgentTaskRecord | null) =>
+  task?.changeSets ?? (task?.changeSet ? [task.changeSet] : []);
+
+/** The saved state of a task. What only this browser knows is kept unless it contradicts that. */
+export function withServerState(
+  cached: AgentTaskRecord | undefined | null,
+  saved: AgentTaskRecord
+): AgentTaskRecord {
+  const statuses = new Map(savedChanges(saved).map(({ id, status }) => [id, reviewStatus(status)]));
+  const agrees = ([id, decision]: [string, ReviewDecision | ReviewOutcome]) => {
+    const status = statuses.get(id);
+    const local = decisionStatus(decision);
+    // After these the proposal still waits for a decision, and their message says why.
+    const failed = ['conflicted', 'apply_failed', 'unavailable'].includes(local);
+    return !status || status === local || (status === 'pending' && failed);
+  };
+  return {
+    ...cached,
+    ...saved,
+    serverTask: true,
+    timelineEvents: cached?.timelineEvents,
+    savedConversationCount: cached?.savedConversationCount,
+    reviewDecisions: Object.fromEntries(
+      Object.entries(cached?.reviewDecisions ?? {}).filter(agrees)
+    ),
+    unsavedChanges: Object.fromEntries(
+      Object.entries(cached?.unsavedChanges ?? {}).filter(([id]) => !statuses.has(id))
+    ),
+  };
+}
+
 export function changesForTask(task?: AgentTaskRecord | null, events = task?.timelineEvents ?? []) {
   const changes = new Map<
     string,
-    { id: string; files: string[]; status: string; diff?: DiffData }
+    { id: string; files: string[]; status: string; diff?: DiffData; decidedByYou?: boolean }
   >();
   for (const event of events) {
     if (event.diffData) {
@@ -118,30 +161,58 @@ export function changesForTask(task?: AgentTaskRecord | null, events = task?.tim
       });
     }
   }
-  if (task?.changeSet) {
-    const cs = task.changeSet;
+  for (const cs of savedChanges(task)) {
     const diff = cs.diffData ?? changes.get(cs.id)?.diff;
     changes.set(cs.id, {
       id: cs.id,
       files: cs.changedFiles?.length ? cs.changedFiles : diff ? [diff.filePath] : [],
-      status: cs.status || 'pending',
+      status: reviewStatus(cs.status) || 'pending',
       diff,
+      decidedByYou: cs.decidedByYou,
     });
   }
   return Array.from(changes.values()).map((change) => {
     const decision = task?.reviewDecisions?.[change.id];
     const outcome = typeof decision === 'object' ? decision : undefined;
-    const local = typeof decision === 'string' ? decision : outcome?.status;
+    const local = decision && decisionStatus(decision);
     const terminalOnServer = change.status === 'accepted' || change.status === 'rejected';
     const status = terminalOnServer ? change.status : (local ?? change.status);
-    return { ...change, status, outcome: outcome?.status === status ? outcome : undefined };
+    return {
+      ...change,
+      status,
+      outcome: outcome?.status === status ? outcome : undefined,
+      unsaved: task?.unsavedChanges?.[change.id],
+    };
   });
+}
+
+const UNFINISHED = ['created', 'planning', 'executing', 'validating', 'needs_fix'];
+
+/** The newest run, if it has no saved result. Only the person who started it can stop it. */
+export function openRun(task?: AgentTaskRecord | null) {
+  const run = task?.serverTask ? task.runs?.at(-1) : undefined;
+  return run && !run.completedAt && run.startedByYou !== false ? run : undefined;
+}
+
+/** Something about this task has no confirmed result, and asking the runtime can settle it. */
+export function needsCheck(task?: AgentTaskRecord | null) {
+  if (!task?.serverTask) return false;
+  return (
+    Boolean(openRun(task)) ||
+    changesForTask(task).some(
+      (change) =>
+        change.unsaved === 'waiting' ||
+        (change.status === 'unconfirmed' && change.decidedByYou !== false)
+    )
+  );
 }
 
 export function taskStatus(task?: AgentTaskRecord | null) {
   if (!task) return 'idle';
+  if (task.cancelling) return 'cancelling';
   if (['failed', 'cancelled', 'interrupted'].includes(task.status)) return task.status;
   const changes = changesForTask(task);
+  if (changes.some((change) => change.status === 'unconfirmed')) return 'unconfirmed';
   if (changes.some((change) => change.status === 'pending')) return 'awaiting_review';
   if (changes.some((change) => change.status === 'conflicted')) return 'conflicted';
   if (changes.some((change) => change.status === 'apply_failed')) return 'apply_failed';
@@ -170,7 +241,10 @@ export function statusLabel(status: string) {
     completed: 'Response complete',
     failed: 'Failed',
     interrupted: 'Interrupted',
+    cancelling: 'Cancelling…',
     cancelled: 'Cancelled',
+    ended: 'Ended without a saved result',
+    unconfirmed: 'Result not confirmed',
     accepted: 'Changes accepted',
     rejected: 'Changes rejected',
     reviewed: 'Review resolved',
@@ -192,14 +266,14 @@ export function mergeHistory(
   return [
     ...server.map((task) => {
       const cached = localById.get(task.id);
-      if (!cached) return { ...task, serverTask: true };
+      // The server decides. Only this browser knows that it lost sight of an unfinished run.
+      const lost =
+        UNFINISHED.includes(task.status) &&
+        ['failed', 'interrupted'].includes(cached?.status ?? '');
       return {
-        ...cached,
         ...task,
-        status: ['failed', 'interrupted', 'cancelled'].includes(cached.status)
-          ? cached.status
-          : task.status,
-        runCount: Math.max(cached.runCount || 0, task.runCount || 0),
+        status: lost ? 'interrupted' : task.status,
+        runCount: Math.max(cached?.runCount || 0, task.runCount || 0),
         serverTask: true,
       };
     }),

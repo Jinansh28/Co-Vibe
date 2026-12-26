@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import type { Env } from '../../src/middleware/auth.js';
-import { WorkspaceRoom } from '../../src/durable-objects/WorkspaceRoom.js';
+import { WorkspaceRoom } from '../../src/durable-objects/workspaceObject.js';
 
 export const USER_SECRET = 'fixture-user-secret-0123456789';
 export const RUNTIME_SECRET = 'fixture-runtime-secret-0123456789';
@@ -175,17 +175,21 @@ export function installWorkerSockets() {
   const sockets: Array<{
     sent: any[];
     closed?: { code?: number; reason?: string };
+    /** Sees every message that the Worker sends. It may throw, as a broken socket does. */
+    onSend?: (data: unknown) => void;
     emit(type: string, event: unknown): Promise<void>;
   }> = [];
   class FakeSocket {
     sent: any[] = [];
     closed?: { code?: number; reason?: string };
+    onSend?: (data: unknown) => void;
     readyState = 1;
     private attachment: unknown;
     private listeners = new Map<string, Array<(event: any) => unknown>>();
     accept() {}
     send(data: unknown) {
       this.sent.push(data);
+      this.onSend?.(data);
     }
     close(code?: number, reason?: string) {
       this.readyState = 3;
@@ -245,11 +249,26 @@ export function createRoomNamespace(env: () => Env['Bindings']) {
         getAlarm: async () => alarm.at,
         setAlarm: async (at: number) => void (alarm.at = at),
       },
-      acceptWebSocket: (socket: WebSocket) => accepted.add(socket),
+      acceptWebSocket: (socket: WebSocket) => {
+        accepted.add(socket);
+        // Cloudflare calls the object for every event of a socket that it accepted.
+        socket.addEventListener?.('message', (event) =>
+          entry.room.webSocketMessage(socket, event.data as string)
+        );
+        socket.addEventListener?.('close', ({ code, reason }) =>
+          entry.room.webSocketClose(socket, code, reason, true)
+        );
+      },
       getWebSockets: () => Array.from(accepted),
     };
     const create = () => new WorkspaceRoom(ctx as unknown as DurableObjectState, env() as never);
-    const entry = { room: create(), storage, accepted, alarm, wake: () => (entry.room = create()) };
+    const entry = {
+      room: create(),
+      storage,
+      accepted,
+      alarm,
+      wake: (): WorkspaceRoom => (entry.room = create()),
+    };
     return entry;
   }
   return {

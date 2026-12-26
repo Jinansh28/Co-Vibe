@@ -924,6 +924,8 @@ Create checkpoints after:
 | capture_preview        | Screenshot               | read       | no                           | 20s     |
 | inspect_runtime_errors | Runtime diagnostics      | read       | no                           | 10s     |
 
+**As built (TASK-062):** the agent has `read_file`, `list_dir`, `write_file`, `run_command` and `run_tests`. Writing changes only the run's own copy. Every command and test, including the automatic tests after a change, needs an approval for that exact operation, because project scripts can run any code. Everything else is refused. The binding rules are in ADR-018 in [architecture.md](architecture.md).
+
 Every tool must:
 
 1. validate JSON input
@@ -1796,21 +1798,21 @@ Example:
 
 ## Permission matrix
 
-| Action          | Default                 | Approval            |
-| --------------- | ----------------------- | ------------------- |
-| Read source     | Allow                   | No                  |
-| Write source    | Allow in workspace      | Plan approval       |
-| Delete file     | Restricted              | Explicit            |
-| Execute test    | Allow approved commands | No                  |
-| Arbitrary shell | Restricted              | Explicit            |
-| Install package | Restricted              | Explicit            |
-| Git status/diff | Allow                   | No                  |
-| Create branch   | Allow                   | Optional            |
-| Commit          | Restricted              | Explicit            |
-| Push            | Deny by default         | Explicit            |
-| Read secrets    | Deny                    | Never via agent     |
-| Network         | Restricted              | Explicit escalation |
-| Deployment      | Deny                    | Explicit/manual     |
+| Action          | Default            | Approval            |
+| --------------- | ------------------ | ------------------- |
+| Read source     | Allow              | No                  |
+| Write source    | Allow in workspace | Plan approval       |
+| Delete file     | Restricted         | Explicit            |
+| Execute test    | Restricted         | Explicit, each time |
+| Arbitrary shell | Restricted         | Explicit            |
+| Install package | Restricted         | Explicit            |
+| Git status/diff | Allow              | No                  |
+| Create branch   | Allow              | Optional            |
+| Commit          | Restricted         | Explicit            |
+| Push            | Deny by default    | Explicit            |
+| Read secrets    | Deny               | Never via agent     |
+| Network         | Restricted         | Explicit escalation |
+| Deployment      | Deny               | Explicit/manual     |
 
 ---
 
@@ -1874,7 +1876,7 @@ pnpm build
 python -m pytest
 ```
 
-Unknown commands require explicit user approval.
+For the agent, every command needs an explicit approval, and an unknown program is refused. Commands that a person starts follow the list above.
 
 ---
 

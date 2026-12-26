@@ -303,42 +303,73 @@ The quality engineering manager monitors basic bug health metrics per release cy
 
 ## 10. CURRENT ACTIVE BUG LOG
 
-| Bug ID      | Title                                                                                                                                       | Severity | Component                                  | Status    | Reported   | Related Task                                                          |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------ | --------- | ---------- | --------------------------------------------------------------------- |
-| **BUG-001** | `pathPolicy.test.ts` tests hardcode POSIX paths as expected values, failing on Windows                                                      | S3       | Security / Testing                         | **FIXED** | 2026-09-23 | TASK-038                                                              |
-| **BUG-002** | `run_command` / `run_tests` tools use `child_process.exec` (shell form), allowing shell metacharacter injection via args after policy check | S1       | Security / Agent                           | **FIXED** | 2026-09-23 | TASK-038                                                              |
-| **BUG-003** | WebSocket collaboration room connection fails: JWT algorithm mismatch (HS256 vs ES256) + WS route behind authMiddleware                     | S1       | Collaboration / WebSocket / Authentication | **FIXED** | 2026-09-23 | TASK-038                                                              |
-| **BUG-004** | Program run button is not working: unwired onRunProject and missing exec API                                                                | S2       | Frontend / Runtime                         | **FIXED** | 2026-09-23 | None                                                                  |
-| **BUG-005** | Editor code vanishes on refresh: Yjs collaboration binding overwrites document before remote sync                                           | S1       | Collaboration / Frontend                   | **FIXED** | 2026-09-24 | None                                                                  |
-| **BUG-006** | Orphan background tasks leaking and causing terminal lag upon project close                                                                 | S2       | Docker / Runtime                           | **FIXED** | 2026-09-27 | None                                                                  |
-| **BUG-007** | Project disappears when returning to dashboard: Projects API fetch missing Authorization header                                             | S2       | Frontend / Authentication                  | **FIXED** | 2026-09-28 | None                                                                  |
-| **BUG-008** | Code executes without output when running user scripts via terminal                                                                         | S2       | Frontend / Runtime                         | **FIXED** | 2026-09-28 | None                                                                  |
-| **BUG-009** | Stale closure in `handleMount` saves active file content to previously opened file tab                                                      | S1       | Frontend / Editor                          | **FIXED** | 2026-11-19 | None                                                                  |
-| **BUG-010** | Missing `synced` and `workspaceId` in `useCollaboration.ts` dependency array leaves editor unbound on page refresh                          | S1       | Collaboration / Frontend                   | **FIXED** | 2026-11-19 | None                                                                  |
-| **BUG-011** | Windows binary execution failure on `./main.exe` in `AppLayout.tsx`                                                                         | S3       | Frontend / Runtime                         | **FIXED** | 2026-11-19 | None                                                                  |
-| **BUG-012** | Workspace playground hangs on load with offline credentials or stopped runtime                                                              | S2       | Frontend / Auth                            | **FIXED** | 2026-11-20 | None                                                                  |
-| **BUG-013** | Projects not displaying on dashboard when remote tables unmigrated or offline                                                               | S2       | Frontend / API Service                     | **FIXED** | 2026-11-21 | None                                                                  |
-| **BUG-014** | Hardcoded React template in editor and file deletion state bugs                                                                             | S2       | Frontend / Runtime Server                  | **FIXED** | 2026-11-21 | None                                                                  |
-| **BUG-015** | Agent tool JSON schemas serialized as empty `{ type: 'object', properties: {} }` under `zod@^3.25.76`                                       | S1       | Agent Tools / Model Orchestration          | **FIXED** | 2026-11-26 | `packages/agent/tests/toolRegistry.test.ts`, `orchestrator.test.ts`   |
-| **BUG-016** | Unvalidated `X-Workspace-Id` path traversal and global `WORKSPACE_ROOT` race in pairing server                                              | S0       | Runtime Server / Agent Tools               | **FIXED** | 2026-11-26 | `apps/runtime/tests/pairing.test.ts`                                  |
-| **BUG-017** | Missing symlink escape resolution in `assertWorkspacePath` & uncovered barrel failing `test:coverage` at 75%                                | S1       | Security Policy / Test Gate                | **FIXED** | 2026-11-26 | `packages/security/tests/pathPolicy.test.ts`, `index.test.ts`         |
-| **BUG-018** | Runtime HTTP API allows wildcard CORS (`*`) without auth and executes commands on host bypassing `DockerManager`/`ProcessManager`           | S0       | Runtime Server / Security                  | **FIXED** | 2026-11-26 | `TASK-055` (`tests/security/regressions/bug-018-security.test.ts`)    |
-| **BUG-019** | Worker `/api/v1/git/*` and `/changesets/*` routes are stubs, `ProjectsPage` drops `repoUrl`, and worktree 3-way patch manager is unwired    | S1       | API Worker / Git / Runtime                 | **FIXED** | 2026-11-27 | `TASK-057`                                                            |
-| **BUG-020** | Missing workspace/project membership RBAC checks on `workspaceWs.ts` and `agentHistory.ts`, plus in-memory-only `auditService.ts`           | S1       | API Worker / AuthZ / Audit                 | **FIXED** | —          | `TASK-056`                                                            |
-| **BUG-021** | `tests/e2e/workspace.spec.ts` (`TASK-040`) contains only commented-out workflow steps and `expect(true).toBe(true)` placeholders            | S2       | QA / Playwright E2E                        | **FIXED** | 2026-11-30 | `TASK-059` (`tests/e2e/workspace.spec.ts`, `tests/e2e/tsconfig.json`) |
-| **BUG-022** | Change-set acceptance reported success without an applied patch                                                                             | S1       | API Worker / Runtime                       | **FIXED** | 2026-12-01 | TASK-060                                                              |
-| **BUG-023** | Opening a project could create a workspace after an unsuccessful list request                                                               | S1       | Frontend / Projects                        | **FIXED** | 2026-12-16 | None                                                                  |
-| **BUG-024** | Dashboard project cache carries data across accounts on a shared browser                                                                    | S1       | Frontend / Privacy                         | **FIXED** | 2026-12-22 | Task 12, Task 13                                                      |
-| **BUG-025** | Previously paired runtime grant retained access after a membership downgrade                                                                | S1       | API Worker / Runtime / AuthZ               | **FIXED** | 2026-12-22 | Task 13                                                               |
-| **BUG-026** | An already-open collaboration socket retains its former editing role, or access after removal                                               | S1       | API Worker / Collaboration / AuthZ         | **OPEN**  | 2026-12-22 | TASK-064. Staging checks due                                          |
-| **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED** | 2026-12-23 | TASK-063                                                              |
-| **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED** | 2026-12-23 | TASK-063                                                              |
-| **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **OPEN**  | 2026-12-23 | TASK-063                                                              |
-| **BUG-031** | CI fails on `main` because Git fixtures need a global Git identity                                                                          | S2       | CI / packages/git tests                    | **FIXED** | 2026-12-23 | TASK-065                                                              |
-| **BUG-032** | Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests                       | S1       | API Worker / Runtime                       | **FIXED** | 2026-12-23 | TASK-065                                                              |
-| **BUG-033** | A Worker without a working database serves from memory and reports healthy                                                                  | S1       | API Worker                                 | **FIXED** | 2026-12-23 | TASK-065                                                              |
-| **BUG-034** | Migrations fail or lock the Worker out on a new Supabase project                                                                            | S1       | Database                                   | **FIXED** | 2026-12-23 | TASK-065                                                              |
-| **BUG-035** | Deployment, migration and hosted-test commands reach production or development by default                                                   | S1       | Scripts / CI                               | **FIXED** | 2026-12-23 | TASK-065                                                              |
+| Bug ID      | Title                                                                                                                                       | Severity | Component                                  | Status                      | Reported   | Related Task                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------ | --------------------------- | ---------- | --------------------------------------------------------------------- |
+| **BUG-001** | `pathPolicy.test.ts` tests hardcode POSIX paths as expected values, failing on Windows                                                      | S3       | Security / Testing                         | **FIXED**                   | 2026-09-23 | TASK-038                                                              |
+| **BUG-002** | `run_command` / `run_tests` tools use `child_process.exec` (shell form), allowing shell metacharacter injection via args after policy check | S1       | Security / Agent                           | **FIXED**                   | 2026-09-23 | TASK-038                                                              |
+| **BUG-003** | WebSocket collaboration room connection fails: JWT algorithm mismatch (HS256 vs ES256) + WS route behind authMiddleware                     | S1       | Collaboration / WebSocket / Authentication | **FIXED**                   | 2026-09-23 | TASK-038                                                              |
+| **BUG-004** | Program run button is not working: unwired onRunProject and missing exec API                                                                | S2       | Frontend / Runtime                         | **FIXED**                   | 2026-09-23 | None                                                                  |
+| **BUG-005** | Editor code vanishes on refresh: Yjs collaboration binding overwrites document before remote sync                                           | S1       | Collaboration / Frontend                   | **FIXED**                   | 2026-09-24 | None                                                                  |
+| **BUG-006** | Orphan background tasks leaking and causing terminal lag upon project close                                                                 | S2       | Docker / Runtime                           | **FIXED**                   | 2026-09-27 | None                                                                  |
+| **BUG-007** | Project disappears when returning to dashboard: Projects API fetch missing Authorization header                                             | S2       | Frontend / Authentication                  | **FIXED**                   | 2026-09-28 | None                                                                  |
+| **BUG-008** | Code executes without output when running user scripts via terminal                                                                         | S2       | Frontend / Runtime                         | **FIXED**                   | 2026-09-28 | None                                                                  |
+| **BUG-009** | Stale closure in `handleMount` saves active file content to previously opened file tab                                                      | S1       | Frontend / Editor                          | **FIXED**                   | 2026-11-19 | None                                                                  |
+| **BUG-010** | Missing `synced` and `workspaceId` in `useCollaboration.ts` dependency array leaves editor unbound on page refresh                          | S1       | Collaboration / Frontend                   | **FIXED**                   | 2026-11-19 | None                                                                  |
+| **BUG-011** | Windows binary execution failure on `./main.exe` in `AppLayout.tsx`                                                                         | S3       | Frontend / Runtime                         | **FIXED**                   | 2026-11-19 | None                                                                  |
+| **BUG-012** | Workspace playground hangs on load with offline credentials or stopped runtime                                                              | S2       | Frontend / Auth                            | **FIXED**                   | 2026-11-20 | None                                                                  |
+| **BUG-013** | Projects not displaying on dashboard when remote tables unmigrated or offline                                                               | S2       | Frontend / API Service                     | **FIXED**                   | 2026-11-21 | None                                                                  |
+| **BUG-014** | Hardcoded React template in editor and file deletion state bugs                                                                             | S2       | Frontend / Runtime Server                  | **FIXED**                   | 2026-11-21 | None                                                                  |
+| **BUG-015** | Agent tool JSON schemas serialized as empty `{ type: 'object', properties: {} }` under `zod@^3.25.76`                                       | S1       | Agent Tools / Model Orchestration          | **FIXED**                   | 2026-11-26 | `packages/agent/tests/toolRegistry.test.ts`, `orchestrator.test.ts`   |
+| **BUG-016** | Unvalidated `X-Workspace-Id` path traversal and global `WORKSPACE_ROOT` race in pairing server                                              | S0       | Runtime Server / Agent Tools               | **FIXED**                   | 2026-11-26 | `apps/runtime/tests/pairing.test.ts`                                  |
+| **BUG-017** | Missing symlink escape resolution in `assertWorkspacePath` & uncovered barrel failing `test:coverage` at 75%                                | S1       | Security Policy / Test Gate                | **FIXED**                   | 2026-11-26 | `packages/security/tests/pathPolicy.test.ts`, `index.test.ts`         |
+| **BUG-018** | Runtime HTTP API allows wildcard CORS (`*`) without auth and executes commands on host bypassing `DockerManager`/`ProcessManager`           | S0       | Runtime Server / Security                  | **FIXED**                   | 2026-11-26 | `TASK-055` (`tests/security/regressions/bug-018-security.test.ts`)    |
+| **BUG-019** | Worker `/api/v1/git/*` and `/changesets/*` routes are stubs, `ProjectsPage` drops `repoUrl`, and worktree 3-way patch manager is unwired    | S1       | API Worker / Git / Runtime                 | **FIXED**                   | 2026-11-27 | `TASK-057`                                                            |
+| **BUG-020** | Missing workspace/project membership RBAC checks on `workspaceWs.ts` and `agentHistory.ts`, plus in-memory-only `auditService.ts`           | S1       | API Worker / AuthZ / Audit                 | **FIXED**                   | —          | `TASK-056`                                                            |
+| **BUG-021** | `tests/e2e/workspace.spec.ts` (`TASK-040`) contains only commented-out workflow steps and `expect(true).toBe(true)` placeholders            | S2       | QA / Playwright E2E                        | **FIXED**                   | 2026-11-30 | `TASK-059` (`tests/e2e/workspace.spec.ts`, `tests/e2e/tsconfig.json`) |
+| **BUG-022** | Change-set acceptance reported success without an applied patch                                                                             | S1       | API Worker / Runtime                       | **FIXED**                   | 2026-12-01 | TASK-060                                                              |
+| **BUG-023** | Opening a project could create a workspace after an unsuccessful list request                                                               | S1       | Frontend / Projects                        | **FIXED**                   | 2026-12-16 | None                                                                  |
+| **BUG-024** | Dashboard project cache carries data across accounts on a shared browser                                                                    | S1       | Frontend / Privacy                         | **FIXED**                   | 2026-12-22 | Task 12, Task 13                                                      |
+| **BUG-025** | Previously paired runtime grant retained access after a membership downgrade                                                                | S1       | API Worker / Runtime / AuthZ               | **FIXED**                   | 2026-12-22 | Task 13                                                               |
+| **BUG-026** | An already-open collaboration socket retains its former editing role, or access after removal                                               | S1       | API Worker / Collaboration / AuthZ         | **VERIFIED ON STAGING**     | 2026-12-22 | TASK-064. Limit: outage tested locally                                |
+| **BUG-027** | Database and authentication outages are reported as access denials, missing records or empty lists                                          | S1       | API Worker / Runtime / AuthZ               | **FIXED**                   | 2026-12-23 | TASK-063                                                              |
+| **BUG-028** | Uppercase and lowercase forms of one workspace UUID open separate rooms and documents                                                       | S1       | API Worker / Collaboration                 | **FIXED**                   | 2026-12-23 | TASK-063                                                              |
+| **BUG-029** | Room documents above the hosted Durable Object value limit stop being saved, with only a server log                                         | S1       | API Worker / Collaboration / Storage       | **VERIFIED ON STAGING**     | 2026-12-23 | TASK-063                                                              |
+| **BUG-030** | The Worker reports success for database writes that failed                                                                                  | S1       | API Worker / Agent history / Workspaces    | **VERIFIED ON STAGING**     | 2026-12-23 | TASK-068                                                              |
+| **BUG-031** | CI fails on `main` because Git fixtures need a global Git identity                                                                          | S2       | CI / packages/git tests                    | **FIXED**                   | 2026-12-23 | TASK-065                                                              |
+| **BUG-032** | Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests                       | S1       | API Worker / Runtime                       | **FIXED**                   | 2026-12-23 | TASK-065                                                              |
+| **BUG-033** | A Worker without a working database serves from memory and reports healthy                                                                  | S1       | API Worker                                 | **FIXED**                   | 2026-12-23 | TASK-065                                                              |
+| **BUG-034** | Migrations fail or lock the Worker out on a new Supabase project                                                                            | S1       | Database                                   | **FIXED**                   | 2026-12-23 | TASK-065                                                              |
+| **BUG-035** | Deployment, migration and hosted-test commands reach production or development by default                                                   | S1       | Scripts / CI                               | **FIXED**                   | 2026-12-23 | TASK-065                                                              |
+| **BUG-036** | Other sites can embed the web app in a frame                                                                                                | S3       | Web hosting                                | **VERIFIED ON STAGING**     | 2026-12-23 | TASK-066                                                              |
+| **BUG-037** | The website cannot save the status of an agent task, because the Worker does not allow `PATCH` from it                                      | S2       | API Worker / CORS                          | **VERIFIED ON STAGING**     | 2026-12-23 | TASK-067                                                              |
+| **BUG-038** | A collaboration room does not answer a client that closes its connection                                                                    | S3       | API Worker / Collaboration                 | **VERIFIED ON STAGING**     | 2026-12-23 | TASK-067                                                              |
+| **BUG-039** | Code in the sandbox can run a program on the host through Git settings, hooks and filters                                                   | S0       | Runtime / Git                              | **VERIFIED ON STAGING**     | 2026-12-23 | TASK-062, before part 3                                               |
+| **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **VERIFIED ON STAGING**     | 2026-12-23 | Found in the test reliability work                                    |
+| **BUG-041** | A stopped or timed-out command leaves its child processes running in the sandbox                                                            | S2       | Runtime / Processes                        | **VERIFIED ON STAGING**     | 2026-12-24 | Found in the live tests of TASK-062                                   |
+| **BUG-042** | The approval card can hide the script that a command really starts                                                                          | S1       | Runtime / API Worker / Agent approval      | **VERIFIED ON STAGING**     | 2026-12-24 | Found in the review of the Zod upgrade                                |
+| **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **VERIFIED ON LINUX IN CI** | 2026-12-24 | Found by the first Docker tests in CI                                 |
+| **BUG-044** | A stopped or timed-out command can be reported as if it ended by itself                                                                     | S2       | Runtime / Processes                        | **VERIFIED ON STAGING**     | 2026-12-24 | Found by an unstable Docker test in CI                                |
+| **BUG-045** | The hosted tests cannot reach the local runtime                                                                                             | S2       | Tests / Staging                            | **VERIFIED ON STAGING**     | 2026-12-24 | Found in gate 5. The product is not affected. Blocks gate 6           |
+| **BUG-046** | A computer with a slightly slow clock cannot pair                                                                                           | S2       | Runtime / Pairing                          | **VERIFIED ON STAGING**     | 2026-12-24 | Found by the hosted tests. Pairing works on staging since `000f2e7`   |
+| **BUG-047** | A hosted test expects the former answer to a repeated approval                                                                              | S3       | Tests / Staging                            | **VERIFIED ON STAGING**     | 2026-12-24 | Found by the hosted tests. The product is not affected. Blocks gate 6 |
+| **BUG-048** | An unfinished AI answer is reported as a completed task                                                                                     | S2       | Agent                                      | **VERIFIED ON STAGING**     | 2026-12-25 | Found by reading the failure handling, with Gemini's documentation    |
+| **BUG-049** | Two people can end up in different workspaces of one project                                                                                | S1       | API Worker / Dashboard                     | **VERIFIED ON STAGING**     | 2026-12-25 | Found while following an open remark in BUG-023                       |
+| **BUG-050** | An editor does not see files that only other people have                                                                                    | S2       | Web / Explorer                             | **VERIFIED ON STAGING**     | 2026-12-25 | Found while preparing gate 7 with two people                          |
+| **BUG-051** | The site does not say why files, access or agent commands are missing                                                                       | S2       | Web / Explorer, Runtime / Agent            | **VERIFIED ON STAGING**     | 2026-12-26 | Found while preparing gate 7 with two people                          |
+| **BUG-052** | The site shows a connected runtime after its pairing has ended                                                                              | S3       | Web / Runtime                              | **OPEN**                    | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-053** | A cancelled command is saved as failed                                                                                                      | S3       | Runtime / Agent approval                   | **OPEN**                    | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-054** | A person who is alone in a room is disconnected and connected again about every 33 seconds                                                  | S2       | API Worker / Collaboration                 | **VERIFIED ON STAGING**     | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-055** | The runtime of a removed member stops without saying why                                                                                    | S3       | Runtime                                    | **VERIFIED ON STAGING**     | 2026-12-26 | Found in gate 7                                                       |
+
+**Staging, at the end of 2026-12-26.** Staging runs `f8caa8c`. BUG-054 and BUG-055 are verified there. The next paragraph is the state before.
+
+**Staging, later on 2026-12-26.** Staging ran `13e1d90`. [Gate 8](staging/gate-8-report.md) passed: with 5 and 20 people, p95 of the permission wait was below 300 ms in each of the six runs. BUG-026 stays open for one check: two computers in different networks. The owner accepted the local outage tests. BUG-036, BUG-040 and BUG-051 are verified there by the last checks of [gate 7](staging/gate-7-report.md), which also found BUG-054 and BUG-055. Both were fixed and not yet published.
+
+**Staging, 2026-12-26.** Staging ran `b2d1eaf`. [Gate 7](staging/gate-7-report.md) ran with two accounts on one Windows computer. It verifies BUG-029, 037, 039, 041, 042, 044, 048, 049 and 050 on staging, for BUG-039 on Windows only. BUG-026 stays open: its functions passed, its speed did not. The next paragraphs are the states before.
+
+**Staging, 2026-12-25.** Staging runs `d6a74e7`, and all 11 hosted tests [passed](staging/gate-6j-report.md). BUG-030, 045, 046 and 047 are verified there, because these tests were their acceptance. BUG-026 stays open until its speed is measured, and every other "staging pending" waits for gate 7. The next paragraph is the state before.
+
+**Staging, 2026-12-24.** The database has migrations 011 and 012 since [gate 2](staging/gate-2-report.md). The Worker runs the fixes since [gate 3](staging/gate-3-report.md), and the site since [gate 4](staging/gate-4-report.md). One person signed in and paired one runtime in [gate 5](staging/gate-5-report.md). None of this verifies a fix. Since 2026-12-25, staging runs `87a49a1` ([report](staging/gate-6g-report.md)), and no hosted test ran with it. In [gate 6](staging/gate-6-report.md), 5 of 9 hosted tests passed. Among them are the hosted tests for BUG-029 and BUG-030, and two of the checks for BUG-026. **No status in this table changed**, because gate 6 did not pass: BUG-026 stays open, and every "staging pending" stays pending. From outside, only parts were seen: for BUG-037 the Worker allows `PATCH` from the staging site, and for BUG-036 the site sends both frame headers. The [rollout plan](staging/rollout-plan.md#what-proves-each-item) names the evidence that each bug needs.
 
 ---
 
@@ -502,6 +533,8 @@ When a user refreshed the browser page, any recent code edits they made (but had
 
 ### Regression Test
 
+**Added on 2026-12-25:** `collaboration/reload.test.ts` fails when this fault is put back. Until then, no test did.
+
 `apps/web/src/App.test.tsx` and all collaboration-related UI tests pass (36/36) confirming no breakage in the editor rendering pipeline.
 
 ### Verification
@@ -601,6 +634,8 @@ Passed `workspaceId` to `useFiles(workspaceId)` inside `EditorPane.tsx` so that 
 
 ### Regression Test
 
+**Added on 2026-12-25:** `editor/useFiles.test.ts` and `EditorPane.test.tsx` fail when this fault is put back. Until then, no test did.
+
 All tests in `@co-vibe/web` pass successfully.
 
 ### Verification
@@ -632,6 +667,8 @@ Refactored `EditorPane.tsx` to use `saveHandlerRef` and a dynamic `performSave` 
 
 ### Regression Test
 
+**Added on 2026-12-25:** `components/layout/EditorPane.test.tsx` fails when this fault is put back. Until then, no test did.
+
 All 37 test suites in `@co-vibe/web` pass.
 
 ### Verification
@@ -662,6 +699,8 @@ On page refresh or initial load, the Monaco editor failed to bind to the Yjs col
 Added `synced` and `workspaceId` to the dependency array on `useEffect` in `useCollaboration.ts`. Also dynamically resolved WebSocket URL scheme (`wss:` vs `ws:`) using `VITE_WS_URL` or `window.location.protocol`.
 
 ### Regression Test
+
+**Added on 2026-12-25:** `collaboration/reload.test.ts` fails when this fault is put back. Until then, no test did.
 
 `@co-vibe/collaboration` and `@co-vibe/web` test suites pass (180/180).
 
@@ -723,6 +762,8 @@ When opening the workspace playground with offline or placeholder Supabase crede
 4. Configured `AppLayout.tsx` to automatically open `'src/App.tsx'` upon workspace initialization.
 
 ### Regression Test
+
+**Added on 2026-12-25:** `auth/startup.test.tsx` fails when this fault is put back. Until then, no test did.
 
 `pnpm --filter web test` (all 8 test files, 36 tests pass).
 
@@ -972,7 +1013,7 @@ The Worker now returns 503 when the runtime is offline and 502 when it cannot co
 
 ## BUG-023 — Opening a project could create a workspace after an unsuccessful list request
 
-**Fixed locally on 2026-12-16.** The dashboard used an empty fallback for failed and malformed workspace-list responses. An owner/editor opening a project could consequently send a create request. The resolver now requires a successful list with a valid empty array before creation. A nonempty list with no usable UUID leaves resolution pending. Three regressions cover a service error, a missing array and a nonempty invalid list. All failed before the fix and passed afterward. Concurrent first opens remain a separate question.
+**Fixed locally on 2026-12-16.** The dashboard used an empty fallback for failed and malformed workspace-list responses. An owner/editor opening a project could consequently send a create request. The resolver now requires a successful list with a valid empty array before creation. A nonempty list with no usable UUID leaves resolution pending. Three regressions cover a service error, a missing array and a nonempty invalid list. All failed before the fix and passed afterward. Concurrent first opens were a separate question. They are now BUG-049.
 
 ## BUG-024 — Dashboard project cache carries data across accounts on a shared browser
 
@@ -983,6 +1024,8 @@ The dashboard now uses an authenticated, account-keyed cache in sessionStorage f
 The mandatory Chromium acceptance scenario passed against the production build using two distinct local signed fixture identities, the actual Supabase client and the real Hono project-list authorization middleware and in-memory service. User A's project and code were cached, survived a same-account offline reload, and were removed on sign-out. User B's pending and forced-failure states contained zero A cards, code controls or project/code values in browser storage, including checks during DOM changes and across all dashboard project views. B retrieved its own project on retry, A retrieved its project after signing back in, and an SDK identity event switched directly to B without a page reload. All ten focused cache-isolation tests and 16 project API tests passed. The hosted staging release scenario remains separate.
 
 The December 1 runtime/room row above is historical. Scoped local grants, RPC sender checks and viewer restrictions have since been implemented and tested. TASK-061 remains blocked on live Worker cross-request RPC ownership. [Current audit](audit.md#186-security)
+
+Two more rows changed with TASK-062, locally only: a tool that passes its time limit is now stopped, and a change-set outcome survives a restart. The missing approval input is still open.
 
 ### Task 13 hosted integration evidence
 
@@ -1002,7 +1045,7 @@ The mandatory same-browser acceptance also passed using actual hosted Supabase A
 
 ## BUG-026 — An already-open collaboration socket retains its former editing role
 
-**Status:** Open, release blocker. Implemented by TASK-064. The hosted regression passes. Staging latency and deployed Worker acceptance are outstanding.
+**Status:** VERIFIED ON STAGING, 2026-12-26. Implemented by TASK-064. The hosted tests passed in gate 6, the latency in [gate 8](staging/gate-8-report.md), and two computers in two networks in [gate 7](staging/gate-7-report.md). A database outage was tested locally only, which the owner accepted.
 
 **Severity:** S1 (High)
 
@@ -1019,6 +1062,22 @@ The new `hosted room denies document writes from a connection opened before role
 The unchanged hosted regression fails on commit `6997de0` and passes on this change when both run against a local Worker, a Supabase stand-in and real PostgreSQL.
 
 **Hosted acceptance, 2026-12-23.** The same unchanged test passed against the hosted development Supabase project with a local Worker. The editor's first write arrived, and its write after the downgrade did not. The fixture accounts and project were confirmed deleted. Close this bug only after authorization overhead is measured below 300 ms p95 in dedicated staging and the acceptance tests pass on a deployed Worker.
+
+**Acceptance tests, TASK-067, 2026-12-23.** `hosted-member-removal.spec.ts` removes an editor while they type. Its local rehearsal passes on Cloudflare's local engine, and so do simulated outages. It has not run on staging. The [load-test design](staging/load-test-design.md) also names a risk to check first: under constant editing the room may reach Cloudflare's limit of requests for one invocation, which would disconnect everyone. This has not been observed.
+
+**Second audit, 2026-12-24.** Every path that uses a role was traced again: the connection, joins, document requests, writes, updates sent to others, presence, the 30-second check, and the runtime's pairing, connection and requests. None of them decides about a document or a runtime request with an earlier role. Presence, which is only who is online and where their cursor is, may use a check that is up to five seconds old, as ADR-015 allows. No product code changed. New tests cover several tabs, different roles in one batch, a role change during a check, switching the workspace, invented identities, and a runtime after a demotion. With the old flaw put back, where a room remembers the first role, 3 of the 6 new tests with the real local Worker and 17 of the 34 room unit tests fail. The status does not change: staging must still show the p95 and pass the acceptance tests.
+
+**Load test ready, 2026-12-25.** `pnpm staging:load` measures the time from an edit to its first delivery, which contains the whole permission check. It is tested locally and has not run on staging. The live collaboration code did not change. See the [design](staging/load-test-design.md#12-what-is-built) and [gate 8](staging/gate-7-to-10-plan.md#gate-8-bug-026-under-load). The bug stays open.
+
+**Staging latency, 2026-12-26.** [Gate 8](staging/gate-8-report.md) passed with `13e1d90`: at most 210 ms with 5 people and at most 205 ms with 20, as the p95 of the worst run. All 135,180 edits of these runs were delivered and saved. Rooms are now created near the database.
+
+**Database outage, accepted on 2026-12-26.** The owner accepts controlled local outage tests, because an outage on staging would stop it for everybody. They ran again that day with the fix for BUG-054, and all passed. `memberRemoval.test.ts` uses the real Worker and room with a simulated database, and `roomAuthorization.test.ts` and `outage.test.ts` cover the single parts:
+
+- No edit, document or new connection is allowed while the membership cannot be read. An edit is neither shown to others nor saved.
+- After about five seconds the waiting person gets 1013, "try again later", never "access removed". A new connection gets 503.
+- After the outage, edits that were kept in the browser are saved. The edit of a person who was removed during it is refused.
+
+**Remaining limit.** This was never shown with a real outage of the hosted database. Real failures may be slower or partial, and an outage of the whole region was not tested.
 
 ## BUG-027 — Database and authentication outages are reported as access denials, missing records or empty lists
 
@@ -1056,25 +1115,103 @@ PostgreSQL compares UUIDs without case, so both spellings pass authorization. `w
 
 ## BUG-029 — Room documents above the hosted Durable Object value limit stop being saved, with only a server log
 
-**Status:** Open. Failures are now visible. The size limit remains.
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: Fixed locally, staging pending. Not deployed.
 
 **Severity:** S1 (High), potential loss of shared edits.
 
 **Component:** `apps/api/src/durable-objects/WorkspaceRoom.ts`.
 
-The room stores the complete document as one value under `docState`. Cloudflare documents a 128 KiB value limit for key-value-backed Durable Objects, which is what `wrangler.toml` requests, and a 2 MB limit for SQLite-backed ones. A failed save is caught and logged. Collaborators keep editing without any sign that the server copy is stale.
+The room stored the complete document as one value under `docState`. Cloudflare documents a 128 KiB value limit for key-value-backed Durable Objects, which is what `wrangler.toml` requests, and [8 MB for SQLite-backed ones](https://developers.cloudflare.com/durable-objects/platform/limits/). A failed save is caught and logged. Collaborators keep editing without any sign that the server copy is stale.
 
 **Layer.** The limit is Durable Object storage. Local runs with documents from 128 KiB to 2.5 MB were delivered to peers, kept the socket open and survived a restart on both storage types, so application validation, Worker handling, WebSocket transport and Yjs encoding are not the cause. PostgreSQL does not store room documents. Local workerd does not enforce the hosted limit, so the hosted failure itself has not been observed.
 
-**Change.** The room logs the size and error without content, and sends collaborators a save-status message. The IDE shows a persistent notice until a save succeeds. New collaborators receive the current status. The last saved copy is kept.
+**First change, TASK-064.** The room logs the size and error without content, and sends collaborators a save-status message. The IDE shows a persistent notice until a save succeeds. New collaborators receive the current status. The last saved copy is kept.
 
-**Evidence.** `apps/api/tests/collaboration/roomPersistence.test.ts` applies the documented limit at the storage boundary. 131,072 bytes saves, and 131,073 bytes warns everyone and is lost on restart.
+**Evidence at that time.** `apps/api/tests/collaboration/roomPersistence.test.ts` applies the documented limit at the storage boundary. 131,072 bytes saves, and 131,073 bytes warns everyone and is lost on restart.
 
-**Remaining.** Storing larger documents needs an approved change: split the document across keys, or move the class to SQLite-backed storage. Either needs a hosted test.
+**Local engine, TASK-067, before the fix.** The installed local engine applies no limit to key-value storage. Its SQLite storage saved 4,100,029 bytes and refused 4,250,028 bytes. Neither figure describes Cloudflare. `hosted-large-documents.spec.ts` will measure the real limit of staging, which uses SQLite. That result will not apply to production, which uses key-value storage.
+
+**Fix, 2026-12-24.** `apps/api/src/durable-objects/roomDocument.ts`. The storage type and the deployment configuration stay the same.
+
+- A document of at most 120,000 bytes is saved as one value, exactly as before.
+- A larger one is saved in parts of 120,000 bytes with an index, in one storage transaction. So all of it is saved, or nothing.
+- When a document becomes small again, the parts are deleted in the same transaction.
+- If a part is missing or has the wrong size, the room does not open. It never continues with an incomplete document, which it would then save over the rest.
+- The maximum is 7,680,000 bytes. Above it, and after any other failed save, people still see the warning, and the last saved copy stays.
+
+**Regression tests.** 12 tests of the room failed before the fix. They cover sizes around both limits, growing and shrinking, documents from before the change, a storage failure in the middle of a save, and damaged parts. In the local engine, documents from 1,000 to 600,000 characters survive a restart after every change, with both storage types and with 131,072 bytes as the limit for each value. The largest saved document there had 6,900,029 bytes.
+
+**Limits.**
+
+- The local engine does not enforce the hosted limit for a value, so the test applies it. Hosted storage is not tested. `hosted-large-documents.spec.ts` is ready for staging, which uses SQLite. Production uses key-value storage and needs its own check.
+- Every save writes the whole document, as before. A large document therefore costs more storage writes for each edit.
+- After a rollback, an older Worker reads only the last copy that fitted into one value. The parts stay, and the new version merges both again.
+
+## BUG-030 — The Worker reports success for database writes that failed
+
+**Status:** VERIFIED ON STAGING, 2026-12-25, with `d6a74e7`: all 11 hosted tests passed ([report](staging/gate-6j-report.md)). Not proven for production.
+
+**Severity:** S1 (High). Work is lost while the person is told that it was saved.
+
+**Component:** `apps/api/src/services/agentHistoryService.ts`, `projectService.ts`, the routes that use them, and the agent panel.
+
+### Root-cause map
+
+The database client returns an error, it does not throw one. Most writes below ignored that error, or ignored that no row matched. Agent tools run in the local runtime, and the browser relays their events to the Worker.
+
+| Write                     | Website request                              | Service method          | Defect before the fix                                                                                              | What the person saw                              |
+| ------------------------- | -------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| Start a task              | `POST /workspaces/:id/agent/tasks`           | `createTask`            | Errors for the run and the first message ignored                                                                   | Started. A task without a run or message remains |
+| Agent message             | `POST /agent/tasks/:id/conversations`        | `addConversation`       | Error ignored. A new ID per request, so a retry duplicates it                                                      | Saved                                            |
+| Tool call                 | `POST …/runs/:runId/progress`                | `recordProgressEvent`   | Error ignored. Start and result are separate rows, so an unfinished call looks the same as a finished one          | Saved                                            |
+| Proposed change           | Same, with `diffData`, or `POST …/changeset` | `saveChangeSet`         | Error ignored and an ID returned. The task then became `awaiting_review`                                           | A saved change waiting for approval              |
+| Completion                | Same, with `SUCCESS` or `FAILED`             | `recordProgressEvent`   | Task marked `completed` **before** its final message was saved                                                     | Completed                                        |
+| Task and run status       | `PATCH /agent/tasks/:id/status`              | `updateTaskStatus`      | Errors and unmatched rows ignored. Any late request overwrote a newer status                                       | Saved                                            |
+| Review decision           | `POST /changesets/:id/accept` or `reject`    | `updateChangeSetStatus` | Error ignored after the files had changed. A repeated accept was sent to the runtime again and saved as a conflict | Accepted, still pending in the database          |
+| Branch name               | `POST /workspaces/:id/branch` or `clone`     | `updateWorkspaceBranch` | Error, unmatched row and invalid ID ignored after Git had switched                                                 | Success                                          |
+| Project and its owner     | `POST /projects`                             | `createProject`         | Failure reported, but a project without an owner remained                                                          | Error, then a second project on retry            |
+| Any write after the first | The panel's save queue                       | `AgentPanel.tsx`        | One failure dropped every later write, with no retry                                                               | A general notice                                 |
+| Follow-up messages        | Progress for a new run ID                    | None                    | The run was never registered, so the database refused every tool call and proposed change of that run              | Saved                                            |
+
+A related gap: the Worker did not check that a run belonged to the task in the address, so a member could attach records to a run of another task.
+
+### Fix, in TASK-068
+
+**What an answer means.** `assertWritten` in `serviceErrors.ts` is the one place that classifies a failed write. Database wording stays in the server log.
+
+| Outcome                      | HTTP | Code              | Meaning for the caller                                |
+| ---------------------------- | ---- | ----------------- | ----------------------------------------------------- |
+| Value not accepted           | 400  | `WRITE_REFUSED`   | Repeating it cannot help                              |
+| Contradicts what is saved    | 409  | `WRITE_CONFLICT`  | The saved record stays                                |
+| Database unavailable         | 503  | `WRITE_NOT_SAVED` | Nothing was saved. Repeat it                          |
+| No answer, or 5 s time limit | 504  | `WRITE_UNKNOWN`   | It may have been saved. Repeating it is safe with IDs |
+| Only a part was saved        | 500  | `WRITE_PARTIAL`   | The message says which part                           |
+| No permission                | 403  | None              | Unchanged. It is decided before anything is written   |
+
+- **Repeating a request.** The website chooses the ID of each task, run, message and tool call before the first request. The Worker uses it as the primary key, so a repeated request finds its own row. The same ID with different content is refused. These request fields are optional, and older requests still work.
+- **Tool calls.** One row per call. It is saved when the tool starts and completed when the tool returns. A row without a result means that the result is unknown. The website never starts the agent again because of a failed save, and the runtime refuses to start the same run twice.
+- **Completion.** The final message is saved first, then the result of the run, then the status of the task. If one step fails, the task is not completed, and repeating the request continues.
+- **Status order.** Only the newest run sets the status of a task, and only until it has ended. The update applies only if the task did not change since it was read. Otherwise it is decided again.
+- **Proposed changes.** A task waits for review only if a pending change is saved. An accepted change is never overwritten by another decision.
+- **Decisions.** If the files changed but the decision was not saved, the answer is a failure with `applied: true`. Accepting again saves the decision. The runtime remembers what it applied and does not apply it twice.
+- **Branch names.** Git keeps the branch it switched to. The answer is `BRANCH_NOT_SAVED` and names the branch.
+- **Partly created tasks and projects** are removed by their exact ID. If that also fails, the answer says so.
+- **Website.** Writes are sent in order and repeated after 1 s and 3 s. Nothing is sent after a missing record. The notice says so, and the next message in that conversation tries to save the rest.
+
+### Evidence
+
+Local only: see [TASK-068 verification](testing.md#task-068-verification--2026-12-23). The database was a fake, so constraints, triggers and joined queries still need the staging check in `hosted-failed-writes.spec.ts`.
+
+### Remaining limits
+
+- Fixed locally by TASK-062: a restarted runtime forgot which changes it had applied, and the server did not record a decision that the website sent directly to the runtime.
+- Unsaved history is kept in the open page only. Closing the page loses the unsaved part on the server. The local copy stays.
+- Fixed locally by BUG-037: on a hosted site the browser blocked the final status of an interrupted or reviewed task.
+- Creating a workspace and joining a project report a failure correctly, but a repeated request after a lost answer can create a second workspace.
 
 ## BUG-031 — CI fails on `main` because Git fixtures need a global Git identity
 
-**Status:** Fixed locally on 2026-12-23. GitHub has not run the fix.
+**Status:** Fixed on 2026-12-23. Confirmed by GitHub on the pull request and on `main`.
 
 **Severity:** S2 (Medium). The coverage gate and everything after it stopped working.
 
@@ -1084,11 +1221,11 @@ The fixtures create a commit without setting an author. Developer computers have
 
 **Evidence.** The job log needs a sign-in, so the cause comes from reproduction. The failing commit `fd24335` passed all 593 tests here, with coverage above every threshold (85.53% lines, 81.71% branches). The same commit with no Git identity failed exactly these eight tests.
 
-**Fix.** Each fixture repository sets its own identity. All 12 tests in the package pass without a global one.
+**Fix.** Each fixture repository sets its own identity. All 12 tests in the package pass without a global one. CI passed every step, including coverage and the migration rehearsal, on `d14c383` and on the merge commit `3a902c0`.
 
 ## BUG-032 — Pairing a second member's runtime disconnects the first and can receive the first member's Git and changeset requests
 
-**Status:** Fixed locally on 2026-12-23. The cross-request limit in TASK-061 remains.
+**Status:** Fixed locally on 2026-12-23. TASK-061 is fixed locally too, and kept this rule: each user's runtime has its own Durable Object.
 
 **Severity:** S1 (High), changes on another person's computer.
 
@@ -1102,7 +1239,7 @@ The Worker kept one runtime per workspace. A second member's runtime closed the 
 
 **Evidence.** `apps/api/tests/runtimeOwnership.test.ts`.
 
-**Remaining.** A member without a runtime can still record a rejection through the Worker. It changes no files, but the runtime that made the proposal is not told. TASK-062 covers that.
+**Remaining.** A member without a runtime can still record a rejection through the Worker. It changes no files. The runtime that made the proposal is not told, but since TASK-062 the Worker refuses to apply a rejected change, and the website no longer sends decisions directly to the runtime.
 
 ## BUG-033 — A Worker without a working database serves from memory and reports healthy
 
@@ -1116,11 +1253,11 @@ With missing database settings or tables, services used memory in every environm
 
 **Fix.** Memory works only in development and tests. Elsewhere the Worker checks its settings before every route, and health checks all required tables. The rules and responses are in [the staging architecture](staging/architecture.md#worker-self-check).
 
-**Evidence.** `apps/api/tests/environmentCheck.test.ts`. In local `wrangler dev`, the staging file without secrets returned 503 on every route tried and `down` from health. Valid settings with an unreachable database returned `degraded`. A healthy report needs a real HTTPS database and has only been tested with stubbed responses.
+**Evidence.** `apps/api/tests/environmentCheck.test.ts`. In local `wrangler dev`, the staging file without secrets returned 503 on every route tried and `down` from health. Valid settings with an unreachable database returned `degraded`. The deployed staging Worker reported `ok` with its real database on 2026-12-23. The failure reports have not been tried there.
 
 ## BUG-034 — Migrations fail or lock the Worker out on a new Supabase project
 
-**Status:** Fixed locally on 2026-12-23. Not verified on a hosted Supabase project.
+**Status:** Fixed on 2026-12-23. All ten migrations applied on the new hosted staging project that day.
 
 **Severity:** S1 (High), blocks staging.
 
@@ -1132,7 +1269,7 @@ New projects do not allow tables in the `auth` schema and no longer grant table 
 
 **Evidence.** `pnpm db:rehearse` passed on 2026-12-23 on a throwaway PostgreSQL 17. The unchanged 001 file was refused under Supabase-like limits, and the runner then applied all ten migrations. It also applied them on plain PostgreSQL without the Supabase roles. A second run changed nothing.
 
-**Remaining.** The rehearsal copies the documented limits of a new project, not Supabase itself. It starts from empty databases, so bringing the development project from 007 to 010 has not been rehearsed. That run also needs approval.
+**Remaining.** The rehearsal and staging both started from empty databases, so bringing the development project from 007 to 010 has not been rehearsed. That run also needs approval.
 
 ## BUG-035 — Deployment, migration and hosted-test commands reach production or development by default
 
@@ -1146,4 +1283,532 @@ New projects do not allow tables in the `auth` schema and no longer grant table 
 
 **Fix.** Each command needs a named environment and an exact match with the staging manifest or a typed development reference. Production is always refused. See the [command table](staging/deployment-runbook.md#commands).
 
-**Evidence.** `scripts/staging.test.ts` and `scripts/migrate.test.ts`. No command has run against a real staging account.
+**Evidence.** `scripts/staging.test.ts` and `scripts/migrate.test.ts`. On 2026-12-23 the migration, Worker and site commands also ran against staging and reached the intended project and account.
+
+## BUG-036 — Other sites can embed the web app in a frame
+
+**Status:** VERIFIED ON STAGING, 2026-12-26, with `13e1d90`: both headers are sent, and a local page that shows the site in a frame stayed empty.
+
+**Severity:** S3 (Low). The attack needs a signed-in user to visit a hostile page and click on it, and most current browsers would show it signed out.
+
+**Component:** `apps/web/public`, Cloudflare Pages.
+
+The site sent neither `X-Frame-Options` nor a `frame-ancestors` policy. Another site could place Co-Vibe in an invisible frame and trick someone into clicking its buttons, such as an approval. Current browsers usually separate storage for embedded sites, so the framed page would be signed out. That lowers the risk but is not a control.
+
+**Evidence.** Response headers of the staging site on 2026-12-23. No attack was tried there.
+
+**Reproduced locally, 2026-12-24.** The local version of Cloudflare Pages served a small page with the `_redirects` of the app. In Chromium, a page of another origin showed it in a frame, with its button.
+
+**Fix.** `apps/web/public/_headers` sends `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` for every address. The development server sends the same headers.
+
+**Regression tests.**
+
+- `tests/acceptance/local/siteHeaders.test.ts` checks the headers with the local version of Cloudflare Pages. It fails without the file.
+- `tests/e2e/embedding.spec.ts` shows in Chromium that another site cannot frame the app. The HTML preview, which is a frame inside the app, still works in `preview-experience.spec.ts`.
+
+**Limits.** The deployed staging site sends the headers only after its next deployment. Check them there.
+
+## BUG-037 — The website cannot save the status of an agent task
+
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: Fixed locally on 2026-12-24, staging pending. Not deployed. Found on 2026-12-23 in TASK-067.
+
+**Severity:** S2 (Medium). A finished or failed task keeps its earlier status on the server.
+
+**Component:** CORS settings in `apps/api/src/index.ts`.
+
+`AgentPanel.tsx` sends `PATCH /api/v1/agent/tasks/:id/status`. The website and the Worker have different addresses, so the browser first asks which methods are allowed. The Worker's list contains `GET`, `POST`, `PUT`, `DELETE` and `OPTIONS`, but not `PATCH`. The browser therefore does not send the request.
+
+**Evidence.** `tests/acceptance/local/failedWrites.test.ts` sends the browser's question to the real Worker code and checks the answer. It was not tried in a browser or on staging.
+
+**A second defect behind it.** Allowing the request alone would not have been safe. The Worker checked only that the sender may edit the workspace. Any editor could therefore report progress, a result, a change or a status for a run on another person's computer, and a new message ended the unfinished run of somebody else.
+
+**Fix.**
+
+- `PATCH` is allowed, for the configured websites only. A test compares the list with the methods of all routes.
+- Only the person who started a run can report about it. Others get 403 `NOT_YOUR_RUN`, on every route that writes about a run. Runs from before migration 011 name nobody, so any editor may still complete them.
+- A message with a run is refused with 409 `RUN_IN_PROGRESS` while another member's run is unfinished in the same conversation. The website shows the reason, keeps the text and starts nothing.
+- What was already right did not change: the allowed statuses, the first result wins, a report about an older run changes nothing, and a failed or unconfirmed write is never reported as saved.
+
+**Evidence.** `tests/acceptance/local/taskStatus.test.ts` has 23 tests against the real Worker in the local engine, with a fake database and the browser's rules for requests between websites. The former expected failure in `failedWrites.test.ts` is now a normal passing test. [Results](testing.md#bug-037-verification--2026-12-24).
+
+**Limits.** It was not tried in a browser or on staging. If a member never returns to an unfinished run, the others need a new conversation, because nobody else can say how that run went.
+
+## BUG-038 — A collaboration room does not answer a client that closes its connection
+
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md) with `f8caa8c`, 2026-12-26. Found on 2026-12-23 in TASK-067.
+
+**Severity:** S3 (Low). No data is affected. The client waits for its own timeout.
+
+**Component:** `webSocketClose` in `apps/api/src/durable-objects/WorkspaceRoom.ts`.
+
+The room answered a close message only while the connection still counted as open, which is no longer true at that moment.
+
+**Reproduced locally, 2026-12-24.** On the local engine, Node's client waited 10 seconds. It then reported code 1006, as for a lost connection.
+
+**Fix.** The room always answers, with the code of the client. Codes that must not be sent are answered with 1000, as the runtime connection already did. Edits that the client sent just before are still checked, saved and shared.
+
+**Regression tests.** `tests/acceptance/local/roomClose.test.ts` failed before the fix in all three cases. `roomAuthorization.test.ts` covers the codes and an edit that waits for its membership check, with and without write access.
+
+**Limits.** Newer Cloudflare compatibility dates may answer automatically. A second answer is ignored. Check the behavior on staging.
+
+## BUG-039 — Code in the sandbox can run a program on the host through Git
+
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. On Windows only: Linux and macOS are not checked with Docker. Before: Fixed locally on 2026-12-23, staging pending. Not released, and not yet checked on Linux, macOS or staging. Found while the approval design of TASK-062 was prepared.
+
+**Severity:** S0 (Critical). A cloned project or an AI-written file could leave the sandbox and act as the user who runs the runtime.
+
+**Component:** every host Git call in `packages/git`, `packages/agent/src/changeset.ts` and `apps/runtime`, and the mounts in `DockerManager.ts`.
+
+### Cause
+
+Git starts programs that the settings of a repository name. The sandbox mounted the whole project, including `.git`, for writing, and the runtime later ran plain Git in the same folder. The Git calls had no protection: no fixed repository, no fixed settings, and the full environment of the user.
+
+### Reproduction on commit `0455582`, with a program that only creates a file
+
+- **Real Docker, agent copy:** the sandbox replaced the `.git` pointer. The `add -N` and `diff` that follow each AI edit ran the program on the host.
+- **Real Docker, project:** the sandbox added a line to `.git/config`. `git status` on the host ran the program.
+- **Without Docker, each one confirmed:** file system monitor, hooks, hooks in project files, filters (also required, included and with `=` in the name), external diff, diff driver, signing program, nested repository, loading of missing objects, merge program, and on Windows a `git.exe` in the project folder.
+- **Without a program, also confirmed:** a pointer, link, shared folder or `core.worktree` made Git work on another folder of the host. A project without `.git` used the repository of a parent folder.
+
+### Fix
+
+1. `packages/git/src/hostGit.ts` is the only place that starts Git on the host. It uses the full path of Git, removes inherited `GIT_*` variables, and refuses a `.git` that leads elsewhere.
+2. For an agent's copy, Git uses the metadata in the project. The `.git` in the copy is ignored.
+3. Hooks, monitors, signing, background maintenance, submodule recursion and downloads are off. Filters, merge programs and configured hooks are found by name and overridden. Diffs use no external program.
+4. The sandbox gets `.git` read-only. A link is refused, because Docker would mount what it leads to. A sandbox that started before the project had a `.git` is removed before Git runs.
+
+### Changed behaviour
+
+- A command in the Co-Vibe terminal can read Git data but can no longer commit or change settings. Use the Git panel.
+- Commits from Co-Vibe are not signed, and hooks such as `pre-commit` do not run for them.
+- Files that need a filter, for example Git LFS, stay pointers in a clone and in an agent's copy. Co-Vibe refuses to commit or patch such a file instead of storing the wrong content.
+- A change that needs a custom merge program is reported as a conflict.
+- Git 2.31 or later is needed on the host.
+
+### Remaining limits
+
+- **Older sandboxes:** one that an earlier runtime version started can still write to `.git` until it is removed. Remove the `covibe-sandbox-…` containers when you update.
+- **Your own tools:** Git in your own terminal or editor still follows the settings of the project. A project that was attacked before this fix can still contain such settings. Project files such as `package.json` scripts are not covered either.
+- **Nested repositories:** their setting is overridden just before Git runs. A sandbox that changes `.gitmodules` at that exact moment could still win for `add` and `commit`. This was not reproduced.
+- **Linux and macOS:** the tests ran on Windows only. CI runs the tests without Docker on Linux.
+
+## BUG-040 — A runtime stops reconnecting after one failed attempt
+
+**Status:** VERIFIED ON STAGING, 2026-12-26, with `13e1d90` on Windows. The runtime alone had no network for two minutes. The Worker reported it as offline all that time, and it answered again by itself 4.3 seconds after the network was back. The runtime of a removed member stopped for good, but without a reason, see BUG-055. The fix is `cafeed0`. Production release is not approved.
+
+**Severity:** S1 (High). The runtime stayed offline until a person acted, after any outage that was longer than the first retry delay of one second.
+
+**Component:** `WorkerClient` in `apps/runtime/src/server/workerClient.ts`.
+
+**Root cause.** The client planned its next attempt only when the socket reported `close`, and ignored `error`. Node 22.13.0 does not report `close` for a connection that never opened:
+
+| Attempt                                    | What Node 22.13.0 reports  |
+| ------------------------------------------ | -------------------------- |
+| Refused port, HTTP 401 or HTTP 503         | `error` only               |
+| Dropped after the request was sent         | `error` only               |
+| Dropped at once, or never answered         | Nothing, during 45 seconds |
+| Open connection that is lost               | `close` 1006               |
+| Open connection that gets an invalid frame | `error`, then `close` 1006 |
+
+The client then stayed in `connecting` or `reconnecting` without a timer. The earlier unit tests used a fake socket that always reported `close`, so they did not show it.
+
+**Fix.** [The connection rules](trd.md#runtime-connection-to-the-worker) are in the TRD.
+
+- `error`, `close` or 10 seconds without an answer ends an attempt, whichever comes first. The socket is detached and closed before the next attempt is planned, so later events have no effect.
+- A failed attempt does not say why. The client therefore asks the existing `/api/v1/runtime/pairing/validate` route, and stops if the pairing is refused with 401 or 403. Without this, the fix would have repeated a revoked pairing for up to 24 hours.
+- Two faults in the same code were found and fixed: `connect()` during a later attempt opened a second connection, and a listener that disconnected the client on `connecting`, `reconnecting` or `connected` could leave a connection or timer behind.
+
+**Regression tests.** `workerClientReconnect.test.ts` (29) and `tests/acceptance/local/runtimeReconnect.test.ts` (2). See [the results](testing.md#bug-040-verification--2026-12-23).
+
+**Limits.** Only Node 22.13.0 on Windows was tested. The retry delays have no random part, so all runtimes try again at about the same time after a Worker outage. A connection that is lost without any event is still noticed only after three unanswered heartbeats, about one minute.
+
+## BUG-041 — A stopped command leaves its child processes running
+
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: Fixed locally, staging pending. The fix was verified in a real Docker container on Windows. It is not deployed.
+
+**Severity:** S2 (Medium). After a time limit or a manual stop, the runtime said that a command had ended while processes that it had started, such as the test runner behind `npm test`, continued in the project's sandbox. They used its limited memory and process slots, and could still change project files. The sandbox limits held. Commands of the agent are not affected, because each one has its own sandbox, which is removed.
+
+**Component:** `ProcessManager` in `apps/runtime/src/process/ProcessManager.ts`.
+
+**Root cause.** Three faults in the script that stops a command:
+
+- It searched `/proc` for `PPID`, but Linux writes `PPid`, so it never found a child.
+- The other way, `pkill`, does not exist in the default image `node:22-bookworm-slim`. Where it exists, it reached the children only, not their children.
+- The runtime did not wait for the script, so it reported the end before the signals were sent.
+
+**Why no test showed it.** The live test looked for leftovers with `ps`, which the default image does not have either, and it used a command without children. An empty answer counted as a success.
+
+**Fix.** The script stops each process before it lists its children, follows the whole tree through `/proc`, and then signals all of them. The runtime waits for it, for at most 5 seconds.
+
+**Regression test.** `TEST-RUN-002` now starts a child and a grandchild, reads `/proc`, and first checks that this shows the processes that must be there. It failed 4 of 4 times with the old code and passed 4 of 4 times with the new one.
+
+**Limits.** A process that detached from its parent before the stop is not found. It ends with the sandbox. The live test ran in an Alpine image, because the default image was not on the test computer.
+
+## BUG-042 — The approval card can hide the script that a command really starts
+
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: Fixed locally, staging pending. The approval system (TASK-062) was never deployed, so no released version had this defect.
+
+**Severity:** S1 (High). A person could approve a command while the card named another script, or none. The sandbox limits held: no network, no secrets and only a disposable copy.
+
+**Component:** `classifyCommand` in `packages/protocol/src/operations.ts`, `OperationGate` in the runtime, `AgentOperations` in the Worker, and the approval card.
+
+**Reproduced with the real npm 10.9.2 and pnpm 12.4.2:**
+
+| Command or setting                                 | Card showed      | What ran                     |
+| -------------------------------------------------- | ---------------- | ---------------------------- |
+| `npm run __proto__`                                | No script        | `__proto__`                  |
+| `npm run -- -x build`                              | `build`          | `-x`                         |
+| `npm run --if-present true build`                  | `true`           | `build`                      |
+| `pnpm run /ev/`, with an empty script of that name | An empty script  | Every script that matches it |
+| `scriptShell` in `pnpm-workspace.yaml`             | The right script | Another program in its place |
+
+**Root cause.** The runtime predicted the script with its own reading of the arguments, which differed from that of npm and pnpm. Nothing compared the result with the command: validation dropped the key `__proto__` silently, and the Worker and the website did not notice that a script was missing.
+
+**Two related gaps.** The runtime ran the command that came back with the approval, not its own. It also read a linked `package.json` through the link, which can lead to another file than in the sandbox. Neither could be used without a faulty Worker or a prepared link.
+
+**Fix.**
+
+- One function, `scriptOf`, names the script. It accepts only forms that npm and pnpm cannot read differently. All others are refused.
+- `hidesScript` compares the command with the scripts that are shown. The runtime does not ask, the Worker answers 422 `SCRIPT_NOT_SHOWN` and saves nothing, and the card offers no approval.
+- The runtime checks that validation changed none of the scripts, calculates the digest itself, and runs only its own proposal.
+- Scripts run only in the main folder, from a normal `package.json`. pnpm is refused if `pnpm-workspace.yaml` has settings that are not known to be harmless.
+- The policy version is now 2, so the Worker refuses a runtime with the older rules.
+
+**Regression tests.** 12 tests of the gate failed before the fix. `shownScripts.test.ts` runs the real npm and pnpm and compares what they start with what the card shows.
+
+**Limits.** The card shows the text of a script, not the files that the script runs. It still says that project scripts can run any code inside the container. The test with a linked `package.json` needs a right that this Windows account does not have, so it was skipped. `npm run --if-present <name>` is now refused, and `npm run <name> --if-present` works.
+
+## BUG-043 — On Linux, a workspace terminal cannot change the files of the project
+
+**Status:** VERIFIED ON LINUX IN CI, with real Docker. The fix is in the runtime of `f8caa8c`. On 2026-12-26 the owner accepted this evidence for the rights of files, instead of a check on a Linux computer. Found on 2026-12-24 by the first run of the Docker tests on Linux. `main` still has the defect.
+
+**Severity:** S2 (Medium). No data or protection is lost, but terminals and commands that a person starts are of little use on Linux. Saving in the editor does not use the sandbox.
+
+**Component:** `RESTRICTED` and `createContainer` in `apps/runtime/src/docker/DockerManager.ts`.
+
+The sandbox always runs as user 10001. The project belongs to the account of the person, usually with files that only this account can write. Docker on Linux applies these rights, so the sandbox can read the project but not change it. The reverse also holds: files that the sandbox creates in a shared folder belong to user 10001, and the person may be unable to change or delete them. Docker Desktop on Windows hides both effects.
+
+**Reproduced on Linux before the fix.** CI run 51536154123 at `a0923ca`, Ubuntu with real Docker: 7 tests failed, all with `Permission denied` or a command that could not write. They are the 4 new tests in `workspaceSandbox.test.ts` and the 3 in `untrustedGitSandbox.test.ts`. An earlier change had opened the rights of the files of those 3 tests. It was taken back, so they show the defect again.
+
+**Not affected:** approved commands of the agent. They work on a copy in memory. macOS was not tested.
+
+**Fix.** The owner chose to run the sandbox as the account that started the runtime. [ADR-019](architecture.md#adr-019--the-account-of-a-terminals-sandbox-on-linux) has the rules, the refused setups and the costs. The code is in `apps/runtime/src/docker/hostAccount.ts` and `ensureWorkspaceContainer`.
+
+- Root, rootless Docker and user namespaces are refused, each with a message that says what to do.
+- No right and no owner in the project is changed.
+- The agent's sandbox did not change. `OperationGate` can no longer name the function that gives a terminal its sandbox.
+
+**Verified on Linux after the fix.** CI run 51537176687 at `996cf43`, Ubuntu with real Docker: all 134 test files passed, with 1,500 tests passed, 0 failed and 1 skipped. The 7 tests above pass without any change of their expectations. They create, edit, rename and delete files, compare the owner and rights before and after, run a test that writes a report, and check that `.git` stays read-only. See [the results](testing.md#bug-043-on-linux--2026-12-24).
+
+**Limits.**
+
+- Rootless Docker and user namespaces were tested with a simulated description of Docker, not with such engines.
+- The test computer was the Ubuntu runner of CI. Other distributions, SELinux and Docker Desktop on Linux were not tried.
+- **Not verified:** a runtime on a real Linux computer that is connected to staging. CI runs the runtime's Docker code on Linux, but not against the deployed Worker.
+- **Not verified:** the refusals on real engines with rootless Docker, user namespaces or Docker Desktop on Linux. These setups are not supported.
+- Files that the old version created still belong to user 10001. The runtime does not change them. The person can correct their owner once, with their own tools.
+- A sandbox of an earlier runtime process is never used again, but it may still run. Remove the `covibe-sandbox-…` containers when you update.
+
+## BUG-044 — A stopped or timed-out command can be reported as if it ended by itself
+
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: Fixed locally, staging pending. Not deployed. Found on 2026-12-24.
+
+**Severity:** S2 (Medium). The command was stopped, but its result was wrong. For an approved command of the agent, the saved result and the audit log could say `failed` with exit code 137 instead of `stopped`. In a terminal, the message about the time limit could be missing. Approval and the limits of the sandbox were not affected.
+
+**Component:** `spawnProcess` and `killProcessTree` in `apps/runtime/src/process/ProcessManager.ts`.
+
+**Evidence.** CI run 51538581845 at `ccc70f2`: `TEST-RUN-002` failed, because a command that passed its time limit gave a result instead of `TIMEOUT`. 1,499 other tests passed. That commit changed only documents, and the same code had passed in the run before.
+
+**Root cause.** The runtime sends the signal and waits until Docker confirms it. The signal also ends the output of the command. If that arrives first, the normal end of a command was reported. The fix of BUG-041 made this more likely, because it waits for the confirmation. `main` waits for less, but has the same order.
+
+**Fix.** Once a stop has begun, the end of the output no longer decides the result. The complete wait for Docker, not only its last part, now ends after 5 seconds, so a Docker that never answers cannot keep the caller waiting.
+
+**Regression tests.** 5 tests in `processManager.test.ts` give the two events in the harmful order. All 5 failed before the fix and passed 5 of 5 times after it. Docker is simulated there. `TEST-RUN-002` checks the same with real Docker, but meets the harmful order only by chance.
+
+### Second part: a stop that nobody confirmed
+
+**Problem.** The first fix (`bcd70b1`) still said that a command had stopped if Docker refused the request or gave no answer within 5 seconds. The terminal then showed `[Killed]` or `[Timeout]`, and the kill route answered `Process terminated`, although the command could still be running. The owner asked for this to be closed before staging.
+
+**Rule now.** A stop counts as confirmed only if both are true:
+
+- the script in the sandbox found the command, sent the signal, and saw that none of the processes it had listed is left;
+- Docker says that the command is not running any more.
+
+Everything else ends with `STOP_UNCONFIRMED` and the text "It may still be running": no answer, a refusal, a missing process number, or a process that survives the signal. The kill route then answers 504 instead of 200, and the terminal shows an error, not "Stopped".
+
+**Commands of the agent.** Their result is saved only after Docker has removed the sandbox, and that also ends every process in it. So an unconfirmed stop becomes `stopped` after the removal, and `unknown` if the removal fails.
+
+**Tests.** 9 cases with a simulated Docker, each for the time limit and for a stop by a person. All 9 failed on `bcd70b1`. One test with real Docker stops a normal command, one that ignores the signal, and one in a paused sandbox. The last two must be reported as unconfirmed, and the test then sees that they are still running. Three more tests cover the kill route and the gate of the agent.
+
+**Limits.**
+
+- A program that detaches itself completely before the stop, so that it is no child of the command any more, is not found in a person's terminal. It ends with the sandbox. For the agent, the sandbox is always removed.
+- A command that ends by itself at the moment of the stop can be reported as unconfirmed. That is the safe direction.
+- An unconfirmed command cannot be stopped again from the terminal. Restarting Docker or removing its sandbox ends it.
+- If a person closes the tab of a running command, the runtime still tries to stop it, but nobody sees whether that was confirmed.
+
+---
+
+## BUG-045 — The hosted tests cannot reach the local runtime
+
+**Status:** VERIFIED ON STAGING, 2026-12-25, with `d6a74e7`: all 11 hosted tests passed ([report](staging/gate-6j-report.md)). Not proven for production.
+
+**Problem.** Two things would have made `hosted identities, real Worker room and local runtime pairing` fail in `tests/e2e/hosted-release.spec.ts`:
+
+1. **Browser permission.** The test never allowed the staging site to contact this computer. Chromium 153 then blocks every request to `127.0.0.1:7891`. Seen on the published site in gate 5, and reproduced locally. Local tests did not show this, because their site is on this computer too.
+2. **Sandbox image.** The test used `co-vibe-sandbox:latest`, because `staging:test` did not pass on an image. That image is not on the test computer and was never approved for staging. `staging.yml` built the same wrong image.
+
+**Fix.** Only tests, the staging command and `staging.yml` changed.
+
+- `allowLocalRuntime` gives one browser context the permission for the staging site in the manifest. It refuses every other address, also an empty one, which would mean all sites. No browser protection is turned off.
+- `staging:test` uses `node:22-bookworm-slim` with the digest of [gate 0](staging/gate-0-report.md). Docker finds the image by this digest, so a moved tag cannot replace it. Another image in the settings is refused. The test also reads the digest back from the container that ran.
+- `staging:test` stops before it creates an account if Docker, the image or the test browser is missing, or if port 7891 is in use.
+- Hosted tests are skipped only if nobody asked for them. A partly set up run is an error. As before, a skipped test counts as a failure of the hosted run.
+
+The digest is not in the staging manifest, because the published site records the checksum of the manifest.
+
+**Tests.** `local-runtime-permission.spec.ts` uses a real Chromium, and a stand-in page instead of staging: before the permission the request is blocked, after it only the staging address gets through. Two other addresses and a second context stay blocked. Both tests failed before the fix. `scripts/staging.test.ts` covers the image, the digest, each missing prerequisite and the partly set up run. No assertion was removed or changed.
+
+**Limits.** The browser tests do not run in CI. The corrected commit is published on staging ([step 6b](staging/gate-6b-report.md)), but whether the hosted test now passes is known only after gate 6.
+
+**Acceptance.** All 9 hosted tests pass on staging.
+
+---
+
+## BUG-046 — A computer with a slightly slow clock cannot pair
+
+**Status:** VERIFIED ON STAGING, 2026-12-25, with `d6a74e7`: all 11 hosted tests passed ([report](staging/gate-6j-report.md)). Not proven for production.
+
+**Problem.** After the Worker accepts a pairing code, it sends a grant with the time of issue. The runtime checked `iat <= now` with **its own clock**. If that clock was behind, the grant seemed to come from the future. The runtime refused it, although the Worker answered 200 and the code was used up. The person read only "Pairing declined, invalid or expired". With a difference of about one second it depended on the moment. With a larger one, pairing never worked.
+
+It failed closed: nobody got access through it.
+
+**Evidence.** In [gate 6](staging/gate-6-report.md) four hosted tests failed at this step, on a computer that was 0.8 to 1.6 seconds behind. The answer of the staging Worker was not recorded, so the link to that run is very likely, not proven. Locally, the real code of the Worker and of the runtime, each with its own clock, could not pair at 1, 2 and 30 seconds.
+
+**Fix.** Only the check of the time of issue, and only where a runtime reads the answer to its own pairing request (`RuntimeGrantResponseSchema`), allows a clock that is up to **30 seconds** behind.
+
+- **Why 30 and not the proposed 60.** The measured difference was at most 1.6 seconds. Windows sets the clock from the hardware clock after sleep, in whole seconds. Between two synchronizations a clock drifts: 50 parts per million, more than usual, are 30 seconds in a week. 5 or 10 seconds would fail after some days offline. More than 30 points to a clock that needs repair, and the person should know.
+- **Unchanged.** The Worker still allows no difference (`RuntimeGrantSchema`). The expiry and the longest lifetime have no tolerance anywhere. The signature, the runtime, the workspace, the single use of a challenge and the live check of the membership stay as they were. A slow computer may keep a grant up to 30 seconds longer in its own list, but the Worker refuses it on time. That was so before.
+- **Reasons.** The runtime writes why a pairing failed to its terminal, for example `Pairing failed (clock_behind_90s)` with one sentence of help. A reason is a fixed word with a number at most. The answer to the browser did not change.
+- **Hosted tests.** They report the same word as `HOSTED_PAIRING_FAILED`, which `staging:test` keeps. All other error text is still deleted.
+
+**Tests.** `apps/api/tests/runtimePairing.test.ts` uses the real Worker and runtime code with two clocks: 1 hour ahead to 30 seconds behind pairs, 31 seconds to 1 hour behind is refused with the reason, a used challenge stays used, and the Worker refuses a grant that is 1 second early, wrongly signed or expired. `apps/runtime/tests/runtimePairing.test.ts` has 14 bad grants and all other reasons, and checks that no code, token or identity is written. `independentRuntimes` reads a reason from a real runtime process.
+
+**Environment, a separate matter.** The test computer has the usual Windows settings (`time.windows.com`, about every 9 hours) and was synchronized on the same day, 6 hours before the tests. An earlier version of the gate 6 report said "never", which was wrong: the status that was read is lost when the time service restarts. The event log shows 13 changes "synchronized with the hardware clock" in three days, all to exactly half a second, as after a sleep. This explains a difference of about a second on a healthy computer. It was not tested whether a new synchronization lasts until the next sleep. No setting was changed.
+
+**Limits.** The Worker compares the time of a new grant with its own clock without tolerance. If two Cloudflare machines differ, a check right after the pairing could fail. This was not seen.
+
+**Acceptance.** All 9 hosted tests pass on staging, with a runtime and a Worker from the same new commit.
+
+## BUG-047 — A hosted test expects the former answer to a repeated approval
+
+**Status:** VERIFIED ON STAGING, 2026-12-25, with `d6a74e7`: all 11 hosted tests passed ([report](staging/gate-6j-report.md)). Not proven for production.
+
+**Problem.** `hosted identities, real Worker room and local runtime pairing` approves a change as person A and again as person B, and expects 404 for the second approval. The runtime answers 200. The line is from before `0455582`, which decided that a repeated approval gets the known result and is never applied twice ([ADR-017](architecture.md)). `apps/runtime/tests/pairing.test.ts` already expects 200. The hosted test had never got this far before.
+
+**Is it a security problem?** No sign of it. With the code of `000f2e7`, a repeated approval never changed the file again, also not after somebody edited it or put it back. Two approvals at the same time applied the change once. A rejection afterwards got 409, and a person without access 403. The [report](staging/gate-6e-report.md#why-one-test-failed) has the table.
+
+**Fix.** The review steps moved into `tests/acceptance/scenarios/reviewDecisions.ts`. The hosted test calls them with Gemini, and `tests/acceptance/local/reviewDecisions.test.ts` calls the same code with a scripted model. All former checks stay, except the outdated line. New are:
+
+- Both people approve again, with the file as approved, after a later edit, and after it was put back. Each time the answer must be 200 with `accepted`, and the file must stay as it is.
+- A rejection after the approval gets 409, and an approval after a rejection gets 404.
+- A failed check names the decision and the answer. Before, the report could only say "Expected: 404, Received: 200".
+
+`apps/runtime/tests/pairing.test.ts` has the same cases for a whole file without Git.
+
+**Do the tests find the fault?** With a fault put in on purpose, where a repeated approval answers 200 but writes the file again, both tests fail. The fault was removed again.
+
+**Steps that staging has not reached yet.** The step with an outdated proposal passes in the local rehearsal. The steps of `hosted membership downgrade revokes an existing issued runtime grant` gave the expected answers in a throwaway copy against the local Worker. Neither is evidence for staging.
+
+**The false alarm.** The helper outside the repository no longer stops for 404 or 409 alone. It still stops for 401 and 403, and now also if a file changed without a valid approval.
+
+**Also outdated.** The table of the endpoints in [testing.md](testing.md) named `409 STALE` for a second approval. It now names the decided answer.
+
+**Acceptance.** The corrected test passes on staging, together with the other 8.
+
+## BUG-048 — An unfinished AI answer is reported as a completed task
+
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Only the step limit occurred there. The other endings are covered by simulated answers. Before: FIXED LOCALLY — STAGING PENDING, 2026-12-25, commit `52ec2a7`.
+
+**Severity:** S2. Nobody's work is lost, but the person is told that a task succeeded when it did not.
+
+**Component:** `packages/agent/src/model/gemini.ts`, `orchestrator.ts`, `repair.ts`, and the new `answer.ts`.
+
+**Problem.** Gemini also answers with HTTP 200 when it blocks a request, gives no answer, stops for safety reasons, or writes an invalid tool call. The agent treated all of these as an empty, finished answer and reported "Task executed successfully". Two more cases looked like success: a task that reached its limit of 5 steps showed the raw output of the last tool as its answer, and an answer that was cut off at the length limit did not say so.
+
+**Fix.**
+
+- A blocked, missing, broken-off or invalid answer fails the task with its reason. None of the tools in such an answer runs.
+- An empty answer without any earlier tool fails too. Silence after a tool is still accepted.
+- At the step limit or the length limit, the answer and the progress message say that the task may be unfinished.
+- Changes that were proposed before stay available for review. Approval rules did not change.
+
+**Regression.** `packages/agent/tests/unfinishedAnswer.test.ts` has 8 tests with answers written after that documentation. 7 of them failed before the fix.
+
+**Limits.** No real blocked or invalid answer was seen, and no AI request was made for this fix.
+
+**Hosted check, prepared and not run.** `hosted-unfinished-answers.spec.ts` uses the real Worker and runtime with 6 scripted answers, without a request to Google. It checks the end of the run, the file, and the status in the database. The same steps pass locally in `tests/acceptance/local/unfinishedAnswers.test.ts`, and failed with the agent from before the fix.
+
+**Acceptance.** On staging, no run ends as completed without an answer or a tool, and a run at its step limit says so. This is row 12 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).
+
+## BUG-049 — Two people can end up in different workspaces of one project
+
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Two accounts on one computer opened a new project 19 ms apart. Before: FIXED LOCALLY — STAGING PENDING, 2026-12-25. The hosted test with two browsers [passed](staging/gate-6j-report.md) with `d6a74e7`. Two real people are still due.
+
+**Severity:** S1. Nothing is deleted, but people do not see each other, and work seems to be gone.
+
+**Component:** `apps/api/src/services/firstWorkspace.ts`, `apps/api/src/services/projectService.ts`, `apps/web/src/features/projects/ProjectsPage.tsx`.
+
+**Problem.** The website opens the first workspace of the list, and creates one if the list is empty. If two people opened a new project at the same moment, each created a workspace and worked alone in it. The Worker also listed workspaces without an order, so two people could open different ones later.
+
+**First fix, `0f7677b`.** The Worker lists the oldest workspace first, and the website reads the list again after creating one. This left a gap:
+
+- Two first visits still saved two workspaces.
+- If one save was slower than the other person's save and second read together, they worked apart. What was written in the younger workspace could not be reached afterwards.
+- The dashboard sorted times as text. With the same millisecond or a whole second, it could name another workspace than the project's list.
+
+**Complete fix, [`d6a74e7`](https://github.com/Jinansh28/Co-Vibe/commit/d6a74e74f6f206aa6eb2b02fbf5de314edbbdfb1), without a migration.** [ADR-020](architecture.md) has the reasons.
+
+1. The first workspace of a project has an ID that is calculated from the project's ID. `workspaces.id` is the primary key, so the database itself accepts only one. Another ID is used only after a saved workspace was seen.
+2. The website asks for a workspace only if there is none (`onlyIfNone`). A request that arrives late gets the saved workspace, with 200 instead of 201.
+3. All three lists use one order: the first workspace, then by time, then by ID.
+
+**Existing data.** Nothing is changed, moved or deleted. A project that has a workspace gets no other one, and opens the oldest as before.
+
+**Regression.**
+
+| Test                                            | Shows                                                                                                                                                              |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm db:rehearse`, on real PostgreSQL          | A second visit waits for the first and is then refused. If the first was not saved, the second creates the workspace. Of 8 visits at the same moment, one is saved |
+| `tests/acceptance/local/firstWorkspace.test.ts` | Real local Worker and room, simulated database: at the same moment, with a slow save, and with a late request, both people share one document                      |
+| `tests/acceptance/local/workspaceOrder.test.ts` | 12 visits at once, older projects, equal and whole-second times, viewers, failures and a lost answer                                                               |
+| `hosted-first-workspace.spec.ts`, test 10 of 11 | Two browsers open one workspace. Passed on staging with `d6a74e7`                                                                                                  |
+
+The three room tests fail with the former service, because two workspaces are saved.
+
+**Limits.**
+
+- While a new Worker version is being published, the former version can still answer some requests. Two first visits in these seconds can still save two workspaces. The new version then opens the same one for everybody.
+- A page that was loaded before the update does not send `onlyIfNone`. It can add an empty second workspace, but opens the first one.
+- If a project already had two workspaces with work in them, everybody opens the older one. No page lets people choose the other.
+
+**Acceptance.** On staging, two people open a new project at the same moment, one workspace is saved, and both see each other. `hosted-first-workspace.spec.ts` checks this with two browsers on one computer. With two real people it is row 17 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).
+
+---
+
+## BUG-050 — An editor does not see files that only other people have
+
+**Status:** VERIFIED ON STAGING in [gate 7](staging/gate-7-report.md), 2026-12-26. Before: FIXED LOCALLY — STAGING PENDING, 2026-12-25. Staging does not have the fix.
+
+**Severity:** S2. Nothing is lost, but the second person sees "Could not load files" or only their own files, so two people cannot start working together.
+
+**Component:** `apps/web/src/features/editor/FileTree.tsx`, `apps/web/src/components/layout/AppLayout.tsx`.
+
+**Problem.** Everybody has their own copy of the project on their own computer. The Explorer and the file search of an owner or editor listed only that copy. The room already had the names of the shared files, but the website showed them only to viewers. The hosted tests did not find it: they open the file for both people through each person's own runtime.
+
+**Fix.** Below their own files, owners and editors see "Shared, not on this computer". The file search lists these files too. They open from the room, also without a runtime. The buttons to create and delete are not offered there, because the file does not exist on this computer. Saving writes it to the person's own copy, as before. Nothing changed in the Worker, the room, the runtime or the permissions.
+
+**Regression.** `FileTree.test.tsx` (the list, without a runtime, and unchanged for viewers), `AppLayout.room.test.tsx` (the page passes the list on, also to the search), and `reload.test.ts` (the shared text opens and can be edited without a runtime). The first two fail without the fix. The third passed before too: only the way to open the file was missing.
+
+**Limits.**
+
+- A file appears after somebody has opened it in the editor. The complete project is not copied to other computers. Git is the way to share it.
+- The room keeps the text of a file that was deleted on a computer, so its name can still appear in this list.
+
+**Acceptance.** On staging, B, without the file and without a runtime, opens a file that A has open. Both see each other's edits. Row 18 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers).
+
+---
+
+## BUG-051 — The site does not say why files, access or agent commands are missing
+
+**Status:** VERIFIED ON STAGING, 2026-12-26, with `13e1d90`: both reasons in the Explorer, the notice after a removal, and the reason for a refused command of the agent.
+
+**Severity:** S2. Nothing is lost and nothing is allowed that should not be. But a person cannot continue without help: it stopped the owner at the start of gate 7.
+
+**Component:** `apps/web/src/features/editor/useFiles.ts`, `FileTree.tsx`, `apps/web/src/components/layout/AppLayout.tsx`, `apps/runtime/src/server/pairingServer.ts`.
+
+**Problem.** Seen on staging with `b2d1eaf`:
+
+1. The Explorer said only "Could not load files". It said the same without a connected runtime and when the browser refused the connection from the site to the computer.
+2. A person who was removed from a project saw "Connection failed" and "No files currently shared".
+3. Commands of the agent need a Git repository with a commit. A new project has none. The runtime refused the commands, but only the AI model was told. The person saw no question and no reason, and the run ended at its step limit.
+
+**Fix.** The Explorer names the reason and the next step. A notice says that the access has ended. The run shows why a command was refused. The rules did not change: the server still decides about access, and commands still need a separate Git copy and an approval.
+
+**Regression.** `useFiles.test.ts` (both reasons), `AppLayout.room.test.tsx` (the notice after a removal, and none for a viewer), and `pairing.test.ts` (the reason in the progress, with and without Git).
+
+**Limits.** A browser reports a stopped runtime and a refused connection in the same way, so one message covers both. Co-Vibe does not create the Git repository itself.
+
+## BUG-052 — The site shows a connected runtime after its pairing has ended
+
+**Status:** OPEN, 2026-12-26. No release blocker.
+
+**Severity:** S3. Access ends as it should. Only the display is wrong.
+
+**Seen on staging:** B lost the editor role while B's runtime was connected, and got it back shortly after. The top bar still said "Runtime Connected", and the terminal worked. But the Worker answered every Git request with `RUNTIME_OFFLINE`, for several minutes, until B paired again. The site gave no hint. In a second try with a shorter loss of the role, Git kept working, but the site said "Runtime Disconnected".
+
+**Cause:** a lost role ends the connection to the Worker for good, on purpose. The site reads only the local pairing, not that connection. The exact order was not investigated.
+
+**Until then:** open the runtime connection and pair again.
+
+## BUG-053 — A cancelled command is saved as failed
+
+**Status:** OPEN, 2026-12-26. No release blocker.
+
+**Severity:** S3. The sandbox was removed after 2.6 seconds, the task is saved as `cancelled`, and no project file changed.
+
+**Seen on staging:** a person cancelled the task while an approved command ran. The command was saved as `failed` with exit code 137. The [design](architecture.md) says `stopped`.
+
+**Cause:** removing the sandbox ends the command, and its exit code arrives before the cancellation is looked at (`inSandbox` in `apps/runtime/src/server/operationGate.ts`). A local test with that order gives the same result.
+
+**What it does not affect.** Checked on 2026-12-26 with local tests. Docker, the Worker's database and the time of the cancellation were simulated in them:
+
+- **Cancellation.** The end is reported only after the sandbox was removed. If it cannot be removed, the command is saved as `unknown`, and never as ended. A cancelled command is never saved as successful.
+- **Audit.** The database writes one row for each step in the same transaction, for `failed` as for `stopped`, and a saved end cannot be changed (`pnpm db:rehearse`, with a real PostgreSQL). Nothing is missing. **The word is wrong, though:** somebody who reads only the row of the command sees a failure. The run itself records the cancellation and its time.
+- **Replay.** `failed` is final, like `stopped`. The command cannot start again, neither with its old start nor with a new one. A repeated approval only shows the saved end, and the cancelled run accepts no new command.
+
+**Tests:** `apps/runtime/tests/operationGate.test.ts` and `tests/acceptance/local/operations.test.ts`, both with BUG-053 in the name.
+
+## BUG-054 — A person who is alone in a room is reconnected about every 33 seconds
+
+**Status:** VERIFIED ON STAGING, 2026-12-26, with `f8caa8c`. One person worked alone for 101 seconds: no disconnection, and all 24 lines were there after a reload.
+
+**Severity:** S2. It affected everybody who works alone, all the time, also while they typed.
+
+**Component:** `apps/api/src/durable-objects/WorkspaceRoom.ts`.
+
+**Seen on staging with `13e1d90`.** After the other person had left, the connection of the remaining person was lost and opened again after 19, 52 and 85 seconds. With two people in the room, both connections stayed open for 12 minutes.
+
+**Cause.** `y-websocket` closes a connection on which nothing arrived for 30 seconds. It expects at least its own presence back, which it renews every 15 seconds. The room sent presence and edits to everybody except the sender, so somebody who was alone received nothing.
+
+**Fix.** The room also returns presence to its sender. The permission check for presence did not change. Edits still go only to the others.
+
+**Tests.**
+
+- `tests/acceptance/local/soloEditing.test.ts`: one person types a line every second for 40 seconds, with the connection library of the browser and the real Worker in the local engine. Without the fix the connection was closed once. With it, it was never closed, and every line was saved.
+- `roomAuthorization.test.ts`: a viewer gets their own presence back, and gets nothing after a removal.
+
+**Limit.** The longest check of one person alone took 101 seconds. That is three times the interval at which the connection was lost before.
+
+## BUG-055 — The runtime of a removed member stops without saying why
+
+**Status:** VERIFIED ON STAGING, 2026-12-26, with `f8caa8c`. A member was removed while their runtime ran. Requests got 403 after 0.9 seconds, and the terminal said after 8.8 seconds that the access was revoked.
+
+**Severity:** S3. The access was right: requests got 403 within one second, and the runtime stayed disconnected even after the person was a member again.
+
+**Component:** `apps/runtime/src/server/workerClient.ts`, `apps/runtime/src/index.ts`.
+
+**Fix.** The runtime writes one line to its terminal when it stops for good. It names the workspace, the reason and what to do:
+
+| Reason                                          | When                                                                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Access was revoked                              | The Worker ends the open connection after a removal or a change to viewer                                    |
+| The Worker does not accept the pairing any more | A new attempt is refused. The answer does not tell a removal from an invalid pairing, so the text names both |
+| The pairing expired                             | After its lifetime                                                                                           |
+| A newer runtime is used                         | The same person paired another runtime                                                                       |
+
+A lost connection and a normal stop write nothing. The text never contains anything that the Worker sent.
+
+**Tests.** `workerClientReconnect.test.ts` covers each reason. `tests/acceptance/local/runtimeReconnect.test.ts` removes a member while the real runtime process runs: the terminal said it once, and the runtime of the other person stayed connected.
+
+**Limit.** The runtime learns about a removal from its next report to the Worker, so the line can take about 15 seconds. The Worker refuses requests at once.

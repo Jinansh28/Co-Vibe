@@ -1,13 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { sign } from 'hono/jwt';
 import app from '../src/index.js';
+import { RUNTIME_GRANT_HEADER } from '../src/durable-objects/RuntimeConnection.js';
 import { inMemoryProjectService, SupabaseProjectService } from '../src/services/projectService.js';
-import {
-  runtimeBridge,
-  RuntimeOfflineError,
-  RuntimeTimeoutError,
-  sendRuntimeRpc,
-} from '../src/services/runtimeBridge.js';
 
 import { DEV_RUNTIME_JWT_SECRET as SECRET } from '../src/middleware/auth.js';
 
@@ -34,7 +29,6 @@ function runtimeClaims(overrides: Record<string, unknown> = {}) {
 
 describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
   beforeEach(() => {
-    runtimeBridge.reset();
     vi.spyOn(inMemoryProjectService, 'checkWorkspaceMembership').mockImplementation(
       async (workspaceId) => ({
         status: 'ok',
@@ -45,7 +39,6 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
     );
   });
   afterEach(() => {
-    runtimeBridge.reset();
     vi.restoreAllMocks();
   });
 
@@ -223,242 +216,53 @@ describe('Worker Runtime WebSocket Route (/ws/runtime)', () => {
     ).toBe(500);
   });
 
-  it('binds replies to the request socket across multiple workspaces, replacement, close and expiry', async () => {
-    const expiresAt = Date.now() + 60_000;
-    const first = { send: vi.fn(), close: vi.fn() };
-    const other = { send: vi.fn() };
-    const replacement = { send: vi.fn() };
-    const closeFirst = runtimeBridge.registerConnection({
-      runtimeId: 'rt-1',
-      workspaceId: 'ws-1',
-      expiresAt,
-      userId: OWNER,
-      socket: first,
-    });
-    runtimeBridge.registerConnection({
-      runtimeId: 'rt-1',
-      workspaceId: 'ws-2',
-      expiresAt,
-      userId: OWNER,
-      socket: other,
-    });
-    const original = sendRuntimeRpc('ws-1', OWNER, 'git.status');
-    const { requestId } = JSON.parse(first.send.mock.calls[0][0]);
-    expect(
-      runtimeBridge.handleIncomingMessage(other, { type: 'rpc.response', requestId, ok: true })
-    ).toBe(false);
-    const rejected = expect(original).rejects.toBeInstanceOf(RuntimeOfflineError);
-    const closeReplacement = runtimeBridge.registerConnection({
-      runtimeId: 'rt-2',
-      workspaceId: 'ws-1',
-      expiresAt,
-      userId: OWNER,
-      socket: replacement,
-    });
-    await rejected;
-    expect(first.close).toHaveBeenCalledOnce();
-    closeFirst();
-
-    const current = sendRuntimeRpc('ws-1', OWNER, 'git.status');
-    const reply = {
-      type: 'rpc.response',
-      requestId: JSON.parse(replacement.send.mock.calls[0][0]).requestId,
-      ok: true,
-      result: 'ready',
-    };
-    expect(runtimeBridge.handleIncomingMessage(first, reply)).toBe(false);
-    expect(runtimeBridge.handleIncomingMessage(replacement, reply)).toBe(true);
-    await expect(current).resolves.toBe('ready');
-    expect(runtimeBridge.handleIncomingMessage(replacement, reply)).toBe(false);
-    closeReplacement();
-    expect(runtimeBridge.hasConnection('ws-1', OWNER)).toBe(false);
-    expect(runtimeBridge.hasConnection('ws-2', OWNER)).toBe(true);
-
-    const expired = { send: vi.fn() };
-    runtimeBridge.registerConnection({
-      runtimeId: 'rt-3',
-      workspaceId: 'ws-expired',
-      expiresAt: Date.now(),
-      userId: OWNER,
-      socket: expired,
-    });
-    await expect(sendRuntimeRpc('ws-expired', OWNER, 'git.status')).rejects.toBeInstanceOf(
-      RuntimeOfflineError
-    );
-    expect(expired.send).not.toHaveBeenCalled();
-  });
-
-  it('routes RPC request/response correlation, handles timeouts, offline errors, and close cleanup', async () => {
-    await expect(sendRuntimeRpc('ws-offline', OWNER, 'git.status', {})).rejects.toThrow(
-      RuntimeOfflineError
-    );
-
-    const sentPayloads: string[] = [];
-    const fakeSocket = {
-      send: (data: string) => {
-        sentPayloads.push(data);
+  it('hands an upgrade to the object of the user and workspace in the grant, without the token', async () => {
+    const names: string[] = [];
+    const requests: Request[] = [];
+    let answer: () => Response = () => new Response('owner');
+    const env = {
+      WORKSPACE_ROOM: {
+        idFromName: (name: string) => name,
+        get: (name: string) => ({
+          fetch: async (request: Request) => {
+            names.push(name);
+            requests.push(request);
+            return answer();
+          },
+        }),
       },
+    } as any;
+    const upgrade = async (secret = SECRET, claims = {}) => {
+      const token = await sign(runtimeClaims(claims), secret, 'HS256');
+      const headers = { Upgrade: 'websocket', [RUNTIME_GRANT_HEADER]: '{"userId":"forged"}' };
+      return { token, response: await app.request(`/ws/runtime?token=${token}`, { headers }, env) };
     };
 
-    const cleanup = runtimeBridge.registerConnection({
-      runtimeId: 'rt-rpc-1',
-      expiresAt: Date.now() + 60_000,
-      workspaceId: 'ws-rpc-1',
+    const { token, response } = await upgrade();
+    expect(await response.text()).toBe('owner');
+    expect(names).toEqual([`runtime:ws-test:${OWNER}`]);
+    expect(JSON.parse(requests[0].headers.get(RUNTIME_GRANT_HEADER)!)).toMatchObject({
       userId: OWNER,
-      socket: fakeSocket,
+      workspaceId: 'ws-test',
     });
+    expect(requests[0].url + JSON.stringify([...requests[0].headers])).not.toContain(token);
 
-    expect(runtimeBridge.hasConnection('ws-rpc-1', OWNER)).toBe(true);
-
-    // Correlated RPC response
-    const rpcPromise = sendRuntimeRpc('ws-rpc-1', OWNER, 'git.status', {}, 5000);
-    expect(sentPayloads).toHaveLength(1);
-    const reqPayload = JSON.parse(sentPayloads[0]);
-    expect(reqPayload.type).toBe('rpc.request');
-    expect(reqPayload.method).toBe('git.status');
-    expect(reqPayload.workspaceId).toBe('ws-rpc-1');
-
-    runtimeBridge.handleIncomingMessage(fakeSocket, {
-      type: 'rpc.response',
-      requestId: reqPayload.requestId,
-      ok: true,
-      result: { staged: ['a.ts'], modified: [], untracked: [] },
+    // A refused runtime never reaches an object.
+    expect((await upgrade('another-secret')).response.status).toBe(401);
+    expect((await upgrade(SECRET, { exp: 1 })).response.status).toBe(401);
+    vi.mocked(inMemoryProjectService.checkWorkspaceMembership).mockResolvedValueOnce({
+      status: 'forbidden',
     });
+    expect((await upgrade()).response.status).toBe(403);
+    expect(names).toHaveLength(1);
 
-    await expect(rpcPromise).resolves.toEqual({
-      staged: ['a.ts'],
-      modified: [],
-      untracked: [],
-    });
-
-    // Timeout case
-    const timeoutPromise = sendRuntimeRpc('ws-rpc-1', OWNER, 'git.diff', {}, 25);
-    await expect(timeoutPromise).rejects.toThrow(RuntimeTimeoutError);
-
-    // Cleanup rejects pending RPCs and marks runtime offline
-    const pendingOnClose = sendRuntimeRpc('ws-rpc-1', OWNER, 'git.status', {}, 5000);
-    cleanup();
-    expect(runtimeBridge.hasConnection('ws-rpc-1', OWNER)).toBe(false);
-    await expect(pendingOnClose).rejects.toThrow(RuntimeOfflineError);
-  });
-
-  it('upgrades GET /ws/runtime with WebSocketPair, handles ping/pong, binary/JSON RPC, and close cleanup', async () => {
-    const OriginalResponse = globalThis.Response;
-    const listeners = new Map<string, Array<(event: any) => void>>();
-    const sentMessages: string[] = [];
-
-    class FakeWebSocket {
-      accept() {}
-      close() {}
-      send(msg: string) {
-        sentMessages.push(msg);
-      }
-      addEventListener(type: string, cb: (event: any) => void) {
-        const list = listeners.get(type) ?? [];
-        list.push(cb);
-        listeners.set(type, list);
-      }
-    }
-
-    (globalThis as any).WebSocketPair = class {
-      0 = new FakeWebSocket();
-      1 = new FakeWebSocket();
+    // The runtime retries after a 503.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    answer = () => {
+      throw new Error('Durable Object reset');
     };
-    (globalThis as any).Response = class extends OriginalResponse {
-      readonly status: number;
-      readonly webSocket: WebSocket | null;
-      constructor(body?: BodyInit | null, init?: ResponseInit & { webSocket?: WebSocket | null }) {
-        const status = init?.status === 101 ? 200 : init?.status;
-        super(body, { ...init, status });
-        this.status = init?.status ?? 200;
-        this.webSocket = init?.webSocket ?? null;
-      }
-    };
-
-    try {
-      const token = await sign(
-        runtimeClaims({ sub: 'rt-ws-upgrade', workspaceId: 'ws-upgrade-1' }),
-        SECRET,
-        'HS256'
-      );
-
-      const res = await app.request(`/ws/runtime?token=${token}`, {
-        headers: { Upgrade: 'websocket' },
-      });
-      expect(res.status).toBe(101);
-      expect(runtimeBridge.hasConnection('ws-upgrade-1', OWNER)).toBe(true);
-
-      const messageHandlers = listeners.get('message') ?? [];
-      expect(messageHandlers.length).toBeGreaterThan(0);
-
-      // Ping -> Pong
-      for (const h of messageHandlers) {
-        await h({ data: JSON.stringify({ type: 'ping', id: 'p-1' }) });
-      }
-      expect(sentMessages).toHaveLength(1);
-      expect(JSON.parse(sentMessages[0])).toMatchObject({ type: 'pong', replyTo: 'p-1' });
-
-      // Binary ArrayBuffer RPC response & invalid JSON ignored safely
-      const rpcPromise = sendRuntimeRpc('ws-upgrade-1', OWNER, 'git.status', {}, 5000);
-      const req = JSON.parse(sentMessages[1]);
-      const encoded = new TextEncoder().encode(
-        JSON.stringify({
-          type: 'rpc.response',
-          requestId: req.requestId,
-          ok: true,
-          result: { branch: 'main' },
-        })
-      );
-      for (const h of messageHandlers) {
-        await h({ data: encoded });
-        h({ data: 'not-valid-json{' });
-      }
-      await expect(rpcPromise).resolves.toEqual({ branch: 'main' });
-
-      vi.mocked(inMemoryProjectService.checkWorkspaceMembership).mockResolvedValue({
-        status: 'forbidden',
-      });
-      for (const h of messageHandlers)
-        await h({ data: JSON.stringify({ type: 'ping', id: 'revoked' }) });
-      expect(runtimeBridge.hasConnection('ws-upgrade-1', OWNER)).toBe(false);
-      expect((await app.request(`/ws/runtime?token=${token}`)).status).toBe(403);
-      // Close event cleans up runtime registration
-      for (const h of listeners.get('close') ?? []) {
-        h({});
-      }
-      expect(runtimeBridge.hasConnection('ws-upgrade-1', OWNER)).toBe(false);
-    } finally {
-      globalThis.Response = OriginalResponse;
-      delete (globalThis as any).WebSocketPair;
-    }
-
-    // socket.send throwing marks runtime offline immediately
-    runtimeBridge.registerConnection({
-      runtimeId: 'rt-throw',
-      expiresAt: Date.now() + 60_000,
-      workspaceId: 'ws-throw',
-      userId: OWNER,
-      socket: {
-        send: () => {
-          throw new Error('socket broken');
-        },
-      },
-    });
-    await expect(sendRuntimeRpc('ws-throw', OWNER, 'git.status', {}, 500)).rejects.toThrow(
-      RuntimeOfflineError
-    );
-    expect(runtimeBridge.hasConnection('ws-throw', OWNER)).toBe(false);
-
-    // reset() cancels pending RPCs cleanly
-    runtimeBridge.registerConnection({
-      runtimeId: 'rt-reset',
-      expiresAt: Date.now() + 60_000,
-      workspaceId: 'ws-reset',
-      userId: OWNER,
-      socket: { send: () => {} },
-    });
-    const pendingReset = sendRuntimeRpc('ws-reset', OWNER, 'git.status', {}, 5000);
-    runtimeBridge.reset();
-    await expect(pendingReset).rejects.toThrow(RuntimeOfflineError);
+    const failed = (await upgrade()).response;
+    expect(failed.status).toBe(503);
+    expect(await failed.text()).not.toContain('Durable Object');
   });
 });

@@ -15,11 +15,16 @@ export interface ProjectCardData {
 interface ProjectCardProps {
   project: ProjectCardData;
   onOpenWorkspace: (projectId: string, workspaceId?: string) => void;
+  onShowMembers?: () => void;
 }
 
 const marks: readonly ProjectIconName[] = ['code', 'cube', 'bolt'];
 
-export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpenWorkspace }) => {
+export const ProjectCard: React.FC<ProjectCardProps> = ({
+  project,
+  onOpenWorkspace,
+  onShowMembers,
+}) => {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const timer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -85,6 +90,16 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpenWorkspa
           )}
           <span>Created {formattedDate}</span>
         </div>
+        {onShowMembers && (
+          <button
+            className="pd-btn pd-open pd-show-members"
+            type="button"
+            onClick={onShowMembers}
+            aria-label={`Members of ${project.name}`}
+          >
+            Members
+          </button>
+        )}
         <button
           className="pd-btn pd-open"
           type="button"

@@ -1,6 +1,6 @@
 # Staging architecture
 
-**Status:** Approved. Repository changes from TASK 15 Phase C are implemented locally, 2026-12-23. **No cloud resource exists**, nothing has been deployed, and no migration has run on a hosted project. Each of those still needs separate approval.
+**Status:** Approved. Repository changes from TASK 15 Phase C are merged to `main`, 2026-12-23. The Cloudflare account, Pages project, Supabase project and GitHub environment exist. Migrations 001 to 012 are applied, the last two on 2026-12-24. The Worker and the site run commit `000f2e7` since 2026-12-24, see [step 6d](gate-6d-report.md). **The hosted tests have not passed**, see the [last report](gate-6e-report.md), so staging is not accepted yet. Every later migration, deployment and hosted test still needs separate approval.
 
 **Release decision:** still NO-GO. BUG-026 stays open until its deployed-Worker tests and p95 target pass in staging.
 
@@ -12,6 +12,7 @@
 | [migration-runbook.md](migration-runbook.md)   | Database setup, keys, test data, recovery              |
 | [security-checklist.md](security-checklist.md) | Boundaries and checks                                  |
 | [cost-and-capacity.md](cost-and-capacity.md)   | Prices, limits and expected load                       |
+| [load-test-design.md](load-test-design.md)     | Proposal for measuring the authorization wait          |
 
 ## 1. What the analysis found
 
@@ -173,7 +174,7 @@ The check reads no rows. A good result is reused for 60 seconds and a bad one fo
 
 ### Separate configuration file
 
-`apps/api/wrangler.staging.toml`, with `NOT_CREATED` in place of each value that does not exist yet:
+`apps/api/wrangler.staging.toml`. Its account, Supabase and web values are copies of the manifest, and the target check requires an exact match:
 
 ```toml
 name = "co-vibe-api-staging"
@@ -316,11 +317,18 @@ The Worker keeps one runtime per workspace. When a second one connects:
 
 **Changed in Phase C:** the Worker now keeps one runtime per user in each workspace. Pairing a second person's runtime no longer closes the first, and a Git or changeset request goes only to the runtime of the person who sent it. Someone without a runtime gets the existing offline response (503). This was fixed before TASK-061 on purpose, because a working bridge would otherwise have exposed the last point above.
 
-Still open under TASK-061: the connection list lives in one Worker instance's memory, and a deployed Worker cannot use a socket that another request opened.
+**Changed by TASK-061:** each user's runtime connection in a workspace is now owned by its own Durable Object, so any request can use it. This is built and tested locally, and not deployed.
 
-### Proposed design
+### Design
 
-A second Durable Object class, `RuntimeHub`, with one object per workspace. It holds the runtime sockets and routes requests. It is separate from `WorkspaceRoom` so that a slow Git request cannot delay editing or its p95.
+[ADR-016](../architecture.md#adr-016--one-durable-object-owns-each-runtime-connection) is the design that was built. It replaces the separate `RuntimeHub` class that this section first proposed. The objects use the existing namespace, so the staging configuration and manifest do not change. A slow Git request cannot delay editing, because a room is always a different object.
+
+The table shows the original proposal. Four of its rules were not built, because TASK-061 did not need them:
+
+- **Registration:** no stored list of runtimes with a label or connection times. The open connection is the only record.
+- **Replacement:** the user's newest pairing wins without a question. There is no `RUNTIME_ALREADY_ACTIVE` answer and no separate close code.
+- **Interface:** the two new messages were not added.
+- **Changesets from another person:** a decision does not wait for the original runtime. TASK-062 kept this: each person decides on their own computer, and the saved decision is shared.
 
 ```mermaid
 flowchart LR
@@ -336,9 +344,10 @@ flowchart LR
   BB -- "terminal, files, AI" --> RB
   BA -- "Git as Alice" --> W["Worker"]
   BB -- "Git as Bob" --> W
-  W --> H["RuntimeHub for the workspace"]
-  H -- "Alice's requests only" --> RA
-  H -- "Bob's requests only" --> RB
+  W --> HA["Object for Alice's runtime"]
+  W --> HB["Object for Bob's runtime"]
+  HA -- "Alice's requests only" --> RA
+  HB -- "Bob's requests only" --> RB
 ```
 
 | Topic             | Rule                                                                                                                                                                                            |
@@ -363,42 +372,44 @@ flowchart LR
 
 **Compatibility:** `RuntimeGrant` already carries user, runtime and workspace IDs, so its format does not change. The new error and close codes are additions. An older daemon treats an unknown close code as a disconnect and reconnects, so it needs updating with the Worker.
 
-This design needs its own approval as part of TASK-061. The first staging deployment works without it. Pairing can be tested, but Git and changeset requests through the Worker return 503.
+The current staging deployment predates this change. Until it is redeployed, Git and changeset requests through the Worker return 503 there.
 
 ### Staging runtime setup
 
 - Port 7891, so a development runtime on 7890 is never mistaken for it.
-- Settings come from one staging file outside the repository. The launcher turns off `.env` loading, which needs a small source change.
+- Settings come from one staging file outside the repository. The launcher refuses to start if the runtime could also find a `.env` file.
 - A new, empty workspace folder. The launcher refuses a folder inside the repository or one used by development.
 - At startup, the runtime reads the Worker's health check and stops unless it reports `staging`.
 - Each tester runs it on their own computer. Nothing is hosted.
 
-**Browser permission:** Chrome 142 and later [ask before a public site contacts this computer](https://developer.chrome.com/blog/local-network-access). Testers must allow it for the staging site. The installed Playwright 1.63.0 has a `local-network-access` permission for tests. Chrome's page does not say clearly whether `http://127.0.0.1` from an HTTPS page is exempt from mixed-content blocking. Check this first, because all local features depend on it. The local pages used so far could not show the problem.
+**Browser permission:** Chrome 142 and later [ask before a public site contacts this computer](https://developer.chrome.com/blog/local-network-access). Testers must allow it for the staging site. The installed Playwright 1.63.0 has a `local-network-access` permission for tests. Chrome's page does not say clearly whether `http://127.0.0.1` from an HTTPS page is exempt from mixed-content blocking. [Gate 5](gate-5-report.md) answered it for Chromium 153: with the permission it works, without it the browser blocks the request. The local pages used so far could not show the problem.
 
 ## 9. Acceptance and performance
 
 Every result records the commit, Worker version, project reference and time. A skipped test counts as a failure. Local results are not accepted.
 
-| ID    | Scenario                  | Passes when                                                                                                                                                                 | Ready?                                        |
-| ----- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| ST-01 | Isolation                 | Every command refuses a missing, development or production-named target. Staging credentials get no access elsewhere                                                        | Needs Phase C                                 |
-| ST-02 | Supabase sign-in          | A valid user signs in. Wrong password, expired token and another project's token are refused                                                                                | After deployment                              |
-| ST-03 | BUG-024 cache isolation   | The existing hosted test passes: account B never sees account A's projects in the same browser, including offline                                                           | After deployment                              |
-| ST-04 | BUG-026 downgrade         | The existing hosted test passes unchanged except for its settings. A write after the downgrade is not delivered or saved                                                    | After deployment                              |
-| ST-05 | BUG-026 removal           | A removed member receives no later edits. An idle connection closes within about 30 seconds plus one check. Reconnection is refused                                         | New hosted test                               |
-| ST-06 | BUG-026 outage            | With the database unreachable: no writes, retry code, pairing kept, and recovery without data loss. Needs a safe way to simulate it, see [decision 7](#12-decisions-needed) | New hosted test                               |
-| ST-07 | BUG-026 p95               | See below                                                                                                                                                                   | New load test                                 |
-| ST-08 | Two-account collaboration | Edits converge both ways, survive reconnection, and match after a room restart                                                                                              | After deployment                              |
-| ST-09 | Runtime pairing           | Pairing, wrong code, reuse, expiry, viewer refusal and revocation                                                                                                           | After deployment                              |
-| ST-10 | TASK-061 bridge           | Git status, diff, branch and commit succeed when the runtime connected in an earlier request, and after reconnection                                                        | **Blocked:** TASK-061                         |
-| ST-11 | Several runtimes          | Two users on two computers pair with one project. Each request reaches its own user's runtime. Neither disconnects the other                                                | **Blocked:** runtime design                   |
-| ST-12 | TASK-062 changesets       | A decision survives restart, applies once, detects a changed base, and reports a failed save                                                                                | **Blocked:** TASK-062                         |
-| ST-13 | Agent approval and cancel | A sensitive tool cannot start without approval. Cancel stops the provider, tool and process                                                                                 | **Blocked:** TASK-062                         |
-| ST-14 | Large documents           | 127 KiB, 129 KiB, 1 MiB and just above the storage limit. Each is restored exactly after restart, or shows the save warning                                                 | Staging storage only, not production evidence |
-| ST-15 | Failed database writes    | A failed insert or update never appears as success. Known gaps are still open in agent history and branch names                                                             | **Blocked:** known gaps                       |
-| ST-16 | Deployment recovery       | Redeploy during editing, then roll back one version without a class change. Clients reconnect and no confirmed edit is lost                                                 | After deployment                              |
+| ID    | Scenario                  | Passes when                                                                                                                                                                 | Ready?                                                                            |
+| ----- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| ST-01 | Isolation                 | Every command refuses a missing, development or production-named target. Staging credentials get no access elsewhere                                                        | Needs Phase C                                                                     |
+| ST-02 | Supabase sign-in          | A valid user signs in. Wrong password, expired token and another project's token are refused                                                                                | After deployment                                                                  |
+| ST-03 | BUG-024 cache isolation   | The existing hosted test passes: account B never sees account A's projects in the same browser, including offline                                                           | After deployment                                                                  |
+| ST-04 | BUG-026 downgrade         | The existing hosted test passes unchanged except for its settings. A write after the downgrade is not delivered or saved                                                    | After deployment                                                                  |
+| ST-05 | BUG-026 removal           | A removed member receives no later edits. An idle connection closes within about 30 seconds plus one check. Reconnection is refused                                         | Test written, not run on staging                                                  |
+| ST-06 | BUG-026 outage            | With the database unreachable: no writes, retry code, pairing kept, and recovery without data loss. Needs a safe way to simulate it, see [decision 7](#12-decisions-needed) | Local tests only, accepted by the owner                                           |
+| ST-07 | BUG-026 p95               | See below                                                                                                                                                                   | Designed, not built                                                               |
+| ST-08 | Two-account collaboration | Edits converge both ways, survive reconnection, and match after a room restart                                                                                              | After deployment                                                                  |
+| ST-09 | Runtime pairing           | Pairing, wrong code, reuse, expiry, viewer refusal and revocation                                                                                                           | After deployment                                                                  |
+| ST-10 | TASK-061 bridge           | Git status, diff, branch and commit succeed when the runtime connected in an earlier request, and after reconnection                                                        | Rehearsed locally. Needs redeployment                                             |
+| ST-11 | Several runtimes          | Two users on two computers pair with one project. Each request reaches its own user's runtime. Neither disconnects the other                                                | Rehearsed locally. Needs redeployment                                             |
+| ST-12 | TASK-062 changesets       | A decision survives restart, applies once, detects a changed base, and reports a failed save                                                                                | Rehearsed locally. Migration 011 is applied. Needs redeployment and a hosted test |
+| ST-13 | Agent approval and cancel | A sensitive tool cannot start without approval. Cancel stops the provider, tool and process                                                                                 | Cancel rehearsed locally. **Blocked:** approval is not built                      |
+| ST-14 | Large documents           | 127 KiB, 129 KiB, 1 MiB and just above the storage limit. Each is restored exactly after restart, or shows the save warning                                                 | Test written, not run on staging. Staging storage only, not production evidence   |
+| ST-15 | Failed database writes    | A failed insert or update never appears as success. Agent history and branch names were fixed locally in TASK-068                                                           | Test written. Needs a deployment with TASK-068                                    |
+| ST-16 | Deployment recovery       | Redeploy during editing, then roll back one version without a class change. Clients reconnect and no confirmed edit is lost                                                 | After deployment                                                                  |
 
 ### p95 method
+
+The [load-test design](load-test-design.md) from TASK 17 replaces the details below where they differ. In particular, it reads counters through a protected route instead of log lines.
 
 Three times are recorded separately:
 
@@ -435,18 +446,18 @@ Steps are in the [deployment runbook](deployment-runbook.md#rollback).
 
 ## 11. Risks
 
-| Risk                                                                | Likelihood | Impact   | Response                                                             |
-| ------------------------------------------------------------------- | ---------- | -------- | -------------------------------------------------------------------- |
-| p95 misses 300 ms because the room is far from Mumbai               | Medium     | High     | Record location, use new rooms, test the `apac` hint                 |
-| Chrome blocks or prompts for the local runtime                      | Medium     | High     | Check in the first hour of staging, before other tests               |
-| Fixing TASK-061 routes one user's Git request to another's computer | High       | Critical | Approve the runtime rules with TASK-061                              |
-| Free plan limits stop a load test partway                           | Medium     | Medium   | See [cost and capacity](cost-and-capacity.md)                        |
-| Public logs or reports expose test data                             | Medium     | High     | No traces or videos, short retention, output checked before upload   |
-| Staging passes on SQLite while production uses key-value storage    | High       | High     | Label it, and settle section 6 before release                        |
-| Large rooms lose unsaved content when production is deployed        | Unknown    | High     | Find affected rooms before any production deployment                 |
-| Free Supabase project pauses before a test                          | High       | Low      | Preflight check and restore                                          |
-| Supabase removes the old key format in early 2027                   | High       | Medium   | Staging uses new keys. Development needs its own change              |
-| One person approves their own deployments                           | High       | Medium   | Typed confirmation and a written record. A second reviewer is better |
+| Risk                                                                | Likelihood | Impact   | Response                                                                         |
+| ------------------------------------------------------------------- | ---------- | -------- | -------------------------------------------------------------------------------- |
+| p95 misses 300 ms because the room is far from Mumbai               | Medium     | High     | Record location, use new rooms, test the `apac` hint                             |
+| Chrome blocks or prompts for the local runtime                      | Medium     | High     | Check in the first hour of staging, before other tests                           |
+| Fixing TASK-061 routes one user's Git request to another's computer | High       | Critical | One object per user and workspace, compared again before sending. Tested locally |
+| Free plan limits stop a load test partway                           | Medium     | Medium   | See [cost and capacity](cost-and-capacity.md)                                    |
+| Public logs or reports expose test data                             | Medium     | High     | No traces or videos, short retention, output checked before upload               |
+| Staging passes on SQLite while production uses key-value storage    | High       | High     | Label it, and settle section 6 before release                                    |
+| Large rooms lose unsaved content when production is deployed        | Unknown    | High     | Find affected rooms before any production deployment                             |
+| Free Supabase project pauses before a test                          | High       | Low      | Preflight check and restore                                                      |
+| Supabase removes the old key format in early 2027                   | High       | Medium   | Staging uses new keys. Development needs its own change                          |
+| One person approves their own deployments                           | High       | Medium   | Typed confirmation and a written record. A second reviewer is better             |
 
 ## 12. Decisions needed
 
@@ -455,7 +466,7 @@ Steps are in the [deployment runbook](deployment-runbook.md#rollback).
 | 1   | Was `co-vibe-api` ever deployed, and in which account?                       | **Still unknown.** Phase C found no sign of a deployment, but only the Cloudflare account can settle it. Production settings are unchanged |
 | 2   | Does the 300 ms gate apply to authorization wait or only the database check? | **Decided:** the full authorization wait                                                                                                   |
 | 3   | Is there a limit for end-to-end delivery?                                    | Record it first, then agree one                                                                                                            |
-| 4   | Approve `RuntimeHub` and the ownership rules for TASK-061?                   | Yes, as a separate task after the first deployment                                                                                         |
+| 4   | Approve `RuntimeHub` and the ownership rules for TASK-061?                   | Replaced by ADR-016, with the same ownership rules. Waiting for review                                                                     |
 | 5   | May another member's approval change files on the runtime owner's computer?  | **Decided:** no, not without the owner's explicit approval                                                                                 |
 | 6   | Free or paid Cloudflare plan for the load test?                              | Start Free. Use Paid, from $5 a month, for the full p95 test                                                                               |
 | 7   | How may staging simulate a database outage?                                  | Deploy a short-lived test version with an unreachable database address. Do not add an outage switch to the Worker                          |
@@ -476,7 +487,7 @@ Phase C updated the tracking documents, `CLAUDE.md`, `README.md` and `.env.examp
 
 ## 14. Order for Phase C
 
-Steps 1 to 5 are implemented in the repository and await review. They created nothing outside it. The container rehearsal in step 4 passed on 2026-12-23. The hosted load test in step 5 is not built.
+Steps 1 to 5 are implemented and merged to `main`. They created no cloud resource. The container rehearsal in step 4 passed on 2026-12-23. The hosted load test in step 5 is not built.
 
 1. Find and fix the coverage failure in CI, and the two unformatted files.
 2. Add the manifest, its checker, and refusal in the existing deploy and migrate commands.

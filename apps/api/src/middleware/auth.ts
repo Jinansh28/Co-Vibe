@@ -22,6 +22,8 @@ export type Env = {
     GITHUB_CLIENT_ID?: string;
     GITHUB_CLIENT_SECRET?: string;
     WORKSPACE_ROOM?: DurableObjectNamespace;
+    /** Where Cloudflare should create new rooms. It should be near the database. */
+    ROOM_LOCATION_HINT?: DurableObjectLocationHint;
     ALLOWED_ORIGINS?: string;
     FRONTEND_URL?: string;
     ENVIRONMENT?: string;

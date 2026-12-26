@@ -9,11 +9,11 @@ import type { Env } from '../middleware/auth.js';
 import { getProjectService } from '../services/projectService.js';
 import { getGithubTokenService } from '../services/githubTokenService.js';
 import {
-  RuntimeOfflineError,
   RuntimeRpcRemoteError,
-  RuntimeTimeoutError,
+  runtimeUnavailable,
   sendRuntimeRpc,
 } from '../services/runtimeBridge.js';
+import { WriteError } from '../services/serviceErrors.js';
 
 export const gitRoutes = new Hono<Env>();
 
@@ -48,12 +48,8 @@ async function authorizeWorkspaceGit(
 }
 
 function handleGitRpcError(c: Context<Env>, err: unknown): Response {
-  if (err instanceof RuntimeOfflineError) {
-    return c.json({ error: 'Service Unavailable', message: err.message }, 503);
-  }
-  if (err instanceof RuntimeTimeoutError) {
-    return c.json({ error: 'Gateway Timeout', message: err.message }, 504);
-  }
+  const unavailable = runtimeUnavailable(err);
+  if (unavailable) return c.json(unavailable.body, unavailable.status);
   if (err instanceof RuntimeRpcRemoteError) {
     const status =
       err.status === 400 || err.status === 403 || err.status === 404 || err.status === 409
@@ -77,13 +73,49 @@ function handleGitRpcError(c: Context<Env>, err: unknown): Response {
   );
 }
 
+/**
+ * Saves the branch that Git already uses. A failure is reported as exactly that. Git is not
+ * switched back, because its state is the correct one.
+ */
+async function saveBranch(
+  c: Context<Env>,
+  workspaceId: string,
+  branch: string,
+  alreadyDone: string
+): Promise<Response | null> {
+  try {
+    await getProjectService(c.env).updateWorkspaceBranch(workspaceId, branch);
+    return null;
+  } catch (err) {
+    if (!(err instanceof WriteError)) throw err;
+    return c.json(
+      {
+        success: false,
+        error: err.toJSON().error,
+        code: 'BRANCH_NOT_SAVED',
+        branch,
+        message:
+          `${alreadyDone}, but Co-Vibe could not confirm that the branch name was saved. ` +
+          `Switch to "${branch}" again to save it.`,
+      },
+      err.status
+    );
+  }
+}
+
 gitRoutes.get('/:workspaceId/status', async (c) => {
   const workspaceId = normalizeWorkspaceId(c.req.param('workspaceId'));
   const authError = await authorizeWorkspaceGit(c, workspaceId, false);
   if (authError) return authError;
 
   try {
-    const status = await sendRuntimeRpc(workspaceId, c.get('authUser').sub, 'git.status', {});
+    const status = await sendRuntimeRpc(
+      c.env,
+      workspaceId,
+      c.get('authUser').sub,
+      'git.status',
+      {}
+    );
     return c.json({ status });
   } catch (err) {
     return handleGitRpcError(c, err);
@@ -97,6 +129,7 @@ gitRoutes.get('/:workspaceId/diff', async (c) => {
 
   try {
     const result = await sendRuntimeRpc<{ diff?: string } | string>(
+      c.env,
       workspaceId,
       c.get('authUser').sub,
       'git.diff',
@@ -126,26 +159,24 @@ gitRoutes.post('/:workspaceId/branch', async (c) => {
     return c.json(
       {
         error: 'Bad Request',
-        message: parsed.error.errors[0]?.message || 'Validation failed',
+        message: parsed.error.issues[0]?.message || 'Validation failed',
         details: parsed.error.format(),
       },
       400
     );
   }
 
+  const branch = parsed.data.branchName;
   try {
-    await sendRuntimeRpc(workspaceId, c.get('authUser').sub, 'git.branch', {
-      branchName: parsed.data.branchName,
-    });
-    await getProjectService(c.env).updateWorkspaceBranch(workspaceId, parsed.data.branchName);
-
-    return c.json({
-      success: true,
-      branch: parsed.data.branchName,
+    await sendRuntimeRpc(c.env, workspaceId, c.get('authUser').sub, 'git.branch', {
+      branchName: branch,
     });
   } catch (err) {
     return handleGitRpcError(c, err);
   }
+
+  const failure = await saveBranch(c, workspaceId, branch, `Git switched to "${branch}"`);
+  return failure ?? c.json({ success: true, branch });
 });
 
 gitRoutes.post('/:workspaceId/commit', async (c) => {
@@ -165,7 +196,7 @@ gitRoutes.post('/:workspaceId/commit', async (c) => {
     return c.json(
       {
         error: 'Bad Request',
-        message: parsed.error.errors[0]?.message || 'Validation failed',
+        message: parsed.error.issues[0]?.message || 'Validation failed',
         details: parsed.error.format(),
       },
       400
@@ -175,7 +206,7 @@ gitRoutes.post('/:workspaceId/commit', async (c) => {
   const authUser = c.get('authUser');
 
   try {
-    await sendRuntimeRpc(workspaceId, c.get('authUser').sub, 'git.commit', {
+    await sendRuntimeRpc(c.env, workspaceId, c.get('authUser').sub, 'git.commit', {
       message: parsed.data.message,
       stageAll: parsed.data.stageAll ?? false,
       authorName:
@@ -209,7 +240,7 @@ gitRoutes.post('/:workspaceId/clone', async (c) => {
     return c.json(
       {
         error: 'Bad Request',
-        message: parsed.error.errors[0]?.message || 'Validation failed',
+        message: parsed.error.issues[0]?.message || 'Validation failed',
         details: parsed.error.format(),
       },
       400
@@ -225,8 +256,10 @@ gitRoutes.post('/:workspaceId/clone', async (c) => {
     authToken = null;
   }
 
+  let result: { branch?: string } | undefined;
   try {
-    const result = await sendRuntimeRpc<{ branch?: string }>(
+    result = await sendRuntimeRpc<{ branch?: string }>(
+      c.env,
       workspaceId,
       c.get('authUser').sub,
       'git.clone',
@@ -237,17 +270,18 @@ gitRoutes.post('/:workspaceId/clone', async (c) => {
       },
       30000
     );
-
-    if (result?.branch) {
-      await getProjectService(c.env).updateWorkspaceBranch(workspaceId, result.branch);
-    }
-
-    return c.json({
-      success: true,
-      repoUrl: parsed.data.repoUrl,
-      ...(result?.branch ? { branch: result.branch } : {}),
-    });
   } catch (err) {
     return handleGitRpcError(c, err);
   }
+
+  const failure =
+    result?.branch &&
+    (await saveBranch(c, workspaceId, result.branch, 'The repository was cloned'));
+  if (failure) return failure;
+
+  return c.json({
+    success: true,
+    repoUrl: parsed.data.repoUrl,
+    ...(result?.branch ? { branch: result.branch } : {}),
+  });
 });

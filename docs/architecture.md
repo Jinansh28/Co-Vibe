@@ -2854,9 +2854,305 @@ The supplied technical design selects this exact technology family and explicitl
 
 **Unavailable database:** The room retries for up to about five seconds, applies nothing and sends no document data. It then closes the waiting sockets with 1013. The client keeps its edits and reconnects. A new connection receives 503.
 
-**Presence:** Awareness carries no document text. It may use a membership result that is at most five seconds old. An alarm rechecks connected users every 30 seconds, so idle sockets of removed members also close.
+**Presence:** Awareness carries no document text. It also goes back to its sender, because a browser gives up a connection on which it hears nothing for 30 seconds (BUG-054). It may use a membership result that is at most five seconds old. An alarm rechecks connected users every 30 seconds, so idle sockets of removed members also close.
 
 **Consequences:** Every write batch costs one database round trip, and shared editing pauses while the database is unavailable. The query must go to the primary database, not a read replica.
+
+### How a room saves its document
+
+A document of at most 120,000 bytes is one value, `docState`. A larger one is saved as `docPart:0` and so on, with the index `docParts`, in one transaction. A room with an incomplete document does not open. The maximum is 7,680,000 bytes, and above it people are told that the document is not saved (BUG-029).
+
+## ADR-016 — One Durable Object owns each runtime connection
+
+**Status:** Implemented locally for TASK-061. Not deployed.
+
+**Context:** The Worker kept runtime sockets in a map in its own memory. Cloudflare binds a socket to the request that opened it, and it may serve the next request from another instance. A later Git request therefore failed with HTTP 503 although the runtime was connected.
+
+**Decision:** Each pair of workspace and user has one object in the existing `WORKSPACE_ROOM` namespace, named `runtime:<workspace ID>:<user ID>`. It holds that user's runtime socket and sends every request to it. Rooms keep their names, so a runtime object is never a room, and a slow Git command cannot delay editing.
+
+| Topic                        | Rule                                                                                                                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Registration**             | The socket is the registration. Its verified identity is stored with it and survives hibernation. Nothing else is stored, so nothing can be left behind                      |
+| **Authentication**           | The Worker checks the signature, expiry and current membership before it contacts the object. The object receives the verified grant, never the token                        |
+| **Routing**                  | The object name comes from the signed-in user and the authorized workspace, never from a request field. The object compares both again before it sends                       |
+| **Membership**               | Checked for each API request by the Worker and at each heartbeat, every 15 seconds, by the object. Lost access closes with 1008, an unreadable database with 1013, as before |
+| **Concurrency**              | The object creates a random ID for each request. An answer counts only once, and only from the socket that received the request                                              |
+| **Reconnection**             | The new socket replaces the old one. A runtime with an older pairing than the connected one is refused with 1008, so it cannot displace the newer runtime                    |
+| **Stale connection**         | Without a message for 50 seconds, the object closes the socket and reports the runtime as offline. The runtime reconnects by itself after three unanswered heartbeats        |
+| **Lost during a call**       | Reading Git returns 503. Anything that can change files returns 504 with `RUNTIME_OUTCOME_UNKNOWN`, because it may have run. Nothing is repeated automatically               |
+| **Worker or object restart** | The runtime reconnects with its existing pairing. Requests in progress end as described above                                                                                |
+| **Runtime restart**          | A new process has a new identity and must be paired again, as before                                                                                                         |
+
+**Why it fits Cloudflare:** A Durable Object is the documented place for state that several requests share. The object uses the hibernation interface, so an idle connection is not billed for duration. An unanswered request keeps the object in memory.
+
+**Alternatives**
+
+- **A separate `RuntimeHub` class**, as first proposed in the staging design. It separates the code better, but needs a new binding and a class migration in the production file, and Cloudflare does not allow a rollback past such a migration. The namespace already stores runtime pairing codes. Moving later is easy, because no data would have to move.
+- **One object for each workspace.** Then only a comparison would separate two members' runtimes. Now they are separate objects.
+- **Retries or a shared variable in the Worker.** They cannot work, because the socket belongs to another request.
+
+**Consequences:** `WorkspaceRoom.ts` and its authorization are unchanged. Deploying the Worker disconnects every runtime once, and each reconnects by itself. `workspaceObject.ts` decides whether an object acts as a room or as a runtime connection. No configuration, binding or migration changes.
+
+## ADR-017 — Durable runs, cancellation and review decisions
+
+**Status:** Implemented locally for TASK-062. Not deployed. Needs migration 011, which staging has since 2026-12-24.
+
+**Context:** The [audit](audit.md#follow-up--task-062-run-and-changeset-audit-2026-12-23) found that a run could not be stopped, that closing the page lost its result, and that decisions reached the computer without reaching the database.
+
+**Decision:** Two records decide, and memory never does.
+
+| Record                          | What it decides                                                               | Written by                           |
+| ------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------ |
+| Database rows                   | What every member sees: task, run, cancellation request and review decision   | The Worker, with conditional writes  |
+| Operation journal on a computer | What this computer has started, finished, stopped or applied to its own files | The runtime, before and after acting |
+
+The journal is a small file for each run and each applied change, next to the workspace folders and outside the project files. It holds IDs, states, times and the final message of a run. It holds no file contents. The runtime writes it before it acts and does not act if it cannot write it.
+
+### Runs
+
+| Saved run state       | Meaning                                                           | Next                     |
+| --------------------- | ----------------------------------------------------------------- | ------------------------ |
+| `created`             | Saved, and nothing was reported yet                               | `running`, or any result |
+| `running`             | The runtime has reported progress                                 | Any result               |
+| `completed`, `failed` | Final                                                             | None                     |
+| `cancelled`           | Final. The runtime confirmed that everything has stopped          | None                     |
+| `ended`               | Final. A newer message replaced it and its result was never saved | None                     |
+
+- A cancellation request is a separate column, `cancel_requested_at`. An unfinished run with it is shown as `cancelling`. It is not a result, so a run that finishes first is saved as `completed`.
+- The first result wins. A run takes a result only while it has none, and a later event cannot change it.
+- A task can be `interrupted`: the website lost its connection and nobody can say yet how the run went. This is not final.
+- When a run completes, its changes decide the status of the task: `awaiting_review` while one is open, `accepted` or `rejected` if all were decided the same way, and otherwise `completed`.
+
+### Cancellation
+
+| Stage                         | Evidence                                                                                                         |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 1. Requested                  | The website sent the request. Nothing is promised                                                                |
+| 2. Accepted                   | `cancel_requested_at` is saved. Only then does the Worker answer                                                 |
+| 3. Delivered                  | The runtime has written the request to its journal                                                               |
+| 4. Acknowledged               | The model request, tools and commands have settled, and the sandbox and its working copy are removed             |
+| 5. Completed                  | The run and task are saved as `cancelled`                                                                        |
+| 6. Not able to complete (yet) | The run stays `cancelling`, with a code that says why: offline, no answer, still stopping or a change is applied |
+
+- The Worker sends the request to the runtime of the person who asks, so only the person who started a run can cancel it.
+- Repeating a request is safe. It delivers the same request again and never creates a second one.
+- After the request reaches the runtime, no further model request, tool, command or proposal starts. A run that has not started is refused later.
+- Cancelling undoes nothing. Agent tools work in a separate copy, so the project files change only when a person accepts a change.
+
+### Review decisions
+
+| Saved change state    | Meaning                                                                  | Next                                                                                       |
+| --------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `pending`             | Saved and waiting for a person                                           | `applying`, `rejected`                                                                     |
+| `applying`            | A person approved it, `decided_by` says who. The result is not confirmed | `accepted`, `conflicted`, `rejected` if no part was selected, or `pending` if it never ran |
+| `accepted`            | The runtime applied it and the result is saved. Final                    | None                                                                                       |
+| `rejected`            | Final. This changed: a rejected change could be accepted later           | None                                                                                       |
+| `conflicted`, `stale` | It could not be applied and no file changed                              | `applying`, `rejected`                                                                     |
+
+- The Worker saves the approval first, then asks the runtime, then saves the result. Each write names the version it expects, so an approval and a rejection cannot both succeed.
+- After `RUNTIME_OUTCOME_UNKNOWN` or `RUNTIME_TIMEOUT`, the change stays `applying`. Before, it went back to `pending`, which hid that files may have changed.
+- Only the person who approved it can continue. Accepting again asks the same computer, whose journal answers without applying it twice.
+- An accepted change can still be accepted by another member for their own computer. That does not change the saved decision.
+
+### Races
+
+| Race                                            | Result                                                                                                                  |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Approve and reject                              | One conditional write matches. The other request gets 409                                                               |
+| The same approval twice                         | The second request joins the first on the runtime and gets the same answer                                              |
+| Complete and cancel                             | The runtime decides once, in its journal. The database keeps the first result                                           |
+| Approve and cancel                              | Each writes first and then reads the other. The approval withdraws, or the cancellation waits until it is settled       |
+| A late event after a final state                | Ignored                                                                                                                 |
+| The runtime applies a change and the save fails | 503 with `applied: true`, and the change stays `applying`                                                               |
+| The runtime stops while it applies a change     | It compares the patch with the files. Fully there is `accepted`, not there is `pending`, anything else stays `applying` |
+| The runtime stops during a run                  | The run is `failed`, or `cancelled` if that was requested. Its sandbox is removed first                                 |
+
+### Recovery
+
+The Worker owns recovery, and it runs when a person needs the answer. There is no scheduler. `POST /api/v1/agent/tasks/:taskId/reconcile` first delivers every open cancellation again. Then it asks the caller's runtime about unfinished runs and undecided changes, and saves only what the runtime knows. The order matters: a run that a crash left behind must end as `cancelled`, not as `failed`. If the runtime says that an approved change is not in the files, the Worker believes it only once the approval is 30 seconds old, because a younger request may still be on its way. Until then the change stays `applying`. Reconciling never starts a run and never applies a change. The website calls it when a person opens an unfinished task or loses the connection to a run.
+
+A change that stays uncertain needs a person: once its files are restored or completed, checking again settles it.
+
+**Migration 011:** adds `cancelled` and `interrupted` for tasks, `applying` for changes, and three columns: `agent_runs.started_by`, `agent_runs.cancel_requested_at` and `change_sets.decided_by`. The existing checks refuse these values, and no existing column can hold them. It only adds, so the deployed Worker keeps working with it. Apply it before the new Worker, which reports itself unhealthy without it.
+
+**Alternatives**
+
+- **Keep the state in a Durable Object.** The Worker would then have a second source of truth beside the database, and it still would not know what happened on the computer.
+- **Let the runtime write to the database.** It would need a new credential and API for work that the website and the Worker can already do.
+- **Repeat an unanswered request automatically.** It could change files a second time.
+- **Database functions for each step.** They would make two rows change together. Conditional writes are enough, and the existing code uses them.
+
+**Limits**
+
+- A journal knows only its own computer. A person who switches computers can be told that a change is `pending` although the other computer applied it. No computer applies it twice.
+- Events between closing the page and the end of a run are not saved, except the result and the proposals.
+- A proposal too large for one answer of the runtime (512 KiB) cannot be recovered after the page was closed.
+- A run that the database shows as `created` can be saved as cancelled through another computer of the same person, because that computer cannot know that it already started elsewhere.
+- The browser still passes on the events of a run, as before. So the Worker trusts a member who may write to the workspace, also when an event says that the run was cancelled or finished. Only the cancel route and reconciling ask the runtime itself.
+- Nothing here runs a remote operation exactly once. A change is applied at most once per computer, and an unknown result is shown as unknown.
+- Approval before each sensitive tool is not part of this decision. It stays open in TASK-062.
+
+## ADR-018 — Approval before sensitive agent tools
+
+**Status:** Implemented locally for TASK-062. Not deployed. Needs migrations 011 and 012, which staging has since 2026-12-24, and runtimes of the same version.
+
+**Context:** The agent could run commands and tests in its sandbox without asking. The command, the project scripts and the changed files can all be chosen by a model that read untrusted text. FR-28 requires an approval first.
+
+**Decision:** The runtime proposes one exact operation, the Worker saves it, the person who started the run decides, and the runtime may start it once. The model, the website and the name of a tool decide nothing.
+
+### Classification
+
+| What the agent asks for                                                      | Policy       | Reason                                                                                                                                         |
+| ---------------------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_file`, `list_dir`                                                      | Automatic    | They read only the run's copy, and refuse protected files                                                                                      |
+| `write_file`                                                                 | Automatic    | It changes only the run's copy. The project changes after the [review of the change](#adr-017--durable-runs-cancellation-and-review-decisions) |
+| Deleting or overwriting project files                                        | No such tool | A change set can contain it, so a person reviews it. A command can do it only in its disposable copy                                           |
+| `run_command`, `run_tests`, and the automatic tests after a change           | Approval     | They run code that the project or the model can choose                                                                                         |
+| Git commands on local files                                                  | Approval     | They run in the disposable copy, which has no `.git`                                                                                           |
+| Git that reaches another repository or changes settings                      | Refused      | `push`, `fetch`, `clone`, `config`, `remote` and every option before the command                                                               |
+| Installing or publishing packages, and network addresses                     | Refused      | The sandbox has no network                                                                                                                     |
+| Files that may contain secrets, and `--env-file`                             | Refused      | Nobody should approve them by mistake                                                                                                          |
+| Deployment and infrastructure tools, and scripts named for them              | Refused      | They are never part of an agent run                                                                                                            |
+| `--prefix`, `--filter` and similar options of npm and pnpm, and `node --run` | Refused      | They would run another script than the one that the person sees                                                                                |
+| Every other program and every unknown tool                                   | Refused      | The list names what is allowed                                                                                                                 |
+
+**The classification is not the protection.** A script named `test` can run anything, so a refusal by name only avoids pointless questions. What limits an approved command is the sandbox. There is no "always allow".
+
+### One operation
+
+| Saved state                        | Meaning                                                         | Next                                           |
+| ---------------------------------- | --------------------------------------------------------------- | ---------------------------------------------- |
+| `pending`                          | Waiting for a decision, for 30 minutes                          | `approved`, `rejected`, `expired`, `cancelled` |
+| `approved`                         | The runtime may start it, for 2 minutes                         | `executing`, `expired`, `cancelled`            |
+| `executing`                        | Started once, by one claim                                      | `succeeded`, `failed`, `stopped`, `unknown`    |
+| `unknown`                          | It may have run. Only the computer that ran it can add a result | `succeeded`, `failed`, `stopped`               |
+| `denied`                           | Refused by the policy. Final                                    | None                                           |
+| `rejected`, `expired`, `cancelled` | It did not run. Final                                           | None                                           |
+| `succeeded`, `failed`, `stopped`   | It ended, or for `stopped` certainly did not start. Final       | None                                           |
+
+- **The digest** is a SHA-256 over the workspace, task, run, computer, tool, every argument, folder, image ID, limits, policy version, the fingerprint of all files and what the person was shown. The decision and the start both name it. Any other value is refused.
+- **The preview** shows the scripts of `package.json` that npm or pnpm would start. Only forms of a command that both cannot read differently are accepted. If a script cannot be found or shown, nobody is asked and nothing runs. The runtime, the Worker and the website each check this (BUG-042).
+- **The runtime** calculates the digest itself and runs its own proposal, not a command from an answer of the Worker.
+- **The snapshot** is a copy of the run's files, without `.git`. It is made before the question, and its fingerprint is checked again before the start. Later changes of the project or the run do not reach it.
+- **The Worker** saves every step with a conditional write, and the triggers of migration 012 enforce the same rules for every writer. Both time limits are checked there, not on the computer.
+- **The audit log** gets one row for each step, in the same transaction.
+
+### Who decides
+
+- Only the person who started the run, with a current role of owner or editor. It uses their computer.
+- The Worker compares three things: the person in the runtime's signed grant, the person saved with the run, and the computer that the grant names. An unnamed older run is refused. Two computers of one person are different computers.
+- A grant of a runtime is no session, so a runtime cannot approve its own operation.
+- Losing the role ends all of it: the decision, the registration and the start each read the current membership.
+
+### Cancellation
+
+A cancellation saves itself first and then closes what waits. A start saves itself first and then reads the cancellation. The database also locks the run for both. So either the start is refused, or the cancellation sees a started command. That one is shown as running until the runtime has removed its sandbox and reports `stopped`. Cancelling undoes nothing.
+
+### What the sandbox enforces
+
+The runtime sets these limits and reads the important ones back from Docker before it starts the command:
+
+- a new container for each command, from the image ID that was approved
+- no network, no added devices, user 10001, no capabilities and no new privileges
+- a read-only root file system, and the snapshot as the only folder of the computer, read-only
+- `/workspace` as a copy in memory, 1 GB of memory, 2 CPUs and 256 processes
+- none of the computer's variables, and no Docker socket
+
+An image that declares its own volume is refused, because that would be a second writable place.
+
+It shares the kernel of the computer or of Docker's virtual machine. An escape through the kernel or Docker is not covered.
+
+### Failures
+
+| Failure                                   | Result                                                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Docker or its image is missing            | Nobody is asked, and the agent continues without the command                                                             |
+| The operation cannot be saved             | Nothing runs                                                                                                             |
+| The answer to a start is lost             | The runtime repeats it with the same claim, for at most 2 minutes. Another claim is refused                              |
+| The result cannot be saved                | The run ends as failed. The result stays in the computer's journal, and checking the task saves it                       |
+| The runtime stops before the start        | `stopped`                                                                                                                |
+| The runtime stops during the command      | `unknown`. The sandbox is removed, and the command is never repeated                                                     |
+| Docker does not answer during the command | 10 seconds after the time limit, the sandbox is removed and the command is `stopped`. If it cannot be removed, `unknown` |
+| Docker disappears during the command      | `unknown`. Before, an unknown exit code counted as a success                                                             |
+
+**Old runtimes** run commands without asking. The Worker refuses to pair them, and refuses the access check that they make before every local request, such as starting the agent. They need an update.
+
+**Migration 012** adds the table `agent_operations` and its triggers, and changes nothing else. Deploy in this order: migrations 011 and 012, the Worker, the website, the runtimes. After the Worker, every older runtime stops working until it is updated.
+
+**Alternatives**
+
+- **Asking in the website and sending the answer to the runtime.** The runtime would trust the browser, and nobody could later prove what was approved.
+- **Approving a kind of command for a whole run.** The same command can do something else after the next change of a file.
+- **Checking the files again instead of copying them.** They could change between the check and the start.
+
+**Limits**
+
+- The working copy comes from Git, so it has no installed packages. Many test commands therefore end with an error, although they were approved.
+- A project above 256 MB or 50 000 files cannot run commands of the agent.
+- If Docker hangs while it makes or removes a sandbox, the run and its cancellation wait. They stay shown as unfinished. Restarting the runtime settles them.
+- Terminal commands and tests that a person starts are not covered. Starting them is the decision.
+- The fingerprint proves which files were used. It does not prove that they are harmless, and neither does the preview.
+
+## ADR-019 — The account of a terminal's sandbox on Linux
+
+**Status:** Approved by the owner and implemented on 2026-12-24 for BUG-043.
+
+**Problem.** Every sandbox ran as user 10001. On Linux, Docker applies the rights of files, so a terminal could not change the project of the person.
+
+**Decision.** There are two kinds of sandbox, and only the first one changes:
+
+| Sandbox                                     | Made by                    | User on Linux                        | Sees                                     |
+| ------------------------------------------- | -------------------------- | ------------------------------------ | ---------------------------------------- |
+| Terminal, and tests that a person starts    | `ensureWorkspaceContainer` | The account that started the runtime | The project, writable. `.git`, read-only |
+| Approved commands and tests of the AI agent | `createSnapshotSandbox`    | 10001, checked again after the start | A read-only copy, and nothing else       |
+
+On Windows and macOS, both still use 10001. Docker Desktop gives the access there.
+
+**Before a terminal starts on Linux,** the runtime refuses, each with its own message:
+
+1. a runtime whose user or group is root;
+2. rootless Docker, and separately user namespaces. Docker reports both. There, the number of an account in the sandbox means another account on the computer;
+3. a Docker engine that does not describe itself.
+
+After the start, the sandbox must run as that account and see the same owner of the project as the runtime. Otherwise it is removed. This also covers an engine on another computer.
+
+**What does not change:** no network, no capabilities, no new privileges, the limits for memory, CPU and processes, and Git through `hostGit` only. The runtime never changes the rights or the owner of a file in the project.
+
+**The agent cannot use a terminal's sandbox.** Its only path to running code is `OperationGate`, whose type offers three functions of Docker and not `ensureWorkspaceContainer`. The two ways to a terminal's sandbox are `POST /api/v1/exec`, which needs the local grant of a person's browser, and the `test.run` request of the Worker, which no route sends today. An approved command has no network, so it can reach neither.
+
+**Costs**
+
+- Someone who escapes from a terminal's container has the rights of the person, no longer those of an unused account.
+- A command in the terminal can read files of the project that only the person may read, and can create programs in the project that run with the person's rights (setuid). On a computer with several users, keep the project in a folder that the others cannot open.
+- Files that are open to the person only through another group stay closed in the sandbox.
+
+**Alternatives**
+
+- **Access lists for user 10001.** They would change rights in the folder of the person.
+- **`chmod` or `chown` of the project.** The same, and other accounts could get access.
+- **Rootless Docker with user 0 in the sandbox.** Possible later. It needs its own rules, because root in the sandbox would then be the person.
+
+## ADR-020 — One first workspace per project
+
+**Status:** Approved by the owner and implemented on 2026-12-25 for BUG-049.
+
+**Problem.** A project gets its first workspace when somebody opens it. Two people who did this at the same moment each created one, and could work apart.
+
+**Decision.** The first workspace has a fixed ID: a UUID version 5 with the project's ID as its namespace. The primary key of `workspaces` then refuses a second one, whichever Worker and whichever website sends it.
+
+- **The rule that makes this safe:** a random ID is used only after a saved workspace of the project was seen. So the first workspace that is saved always has the fixed ID, except in projects that had a workspace before.
+- **`onlyIfNone`** in `POST /api/v1/projects/:id/workspaces` marks a first visit. If a workspace exists, the answer is that one with 200, and nothing is added. Without it, the request adds a workspace and gets 201. An older Worker ignores the field.
+- **One order** for every list: the fixed ID first, then the time, then the ID. The clocks of two Workers can differ, so time alone is not enough.
+
+**The ID is not a secret.** Whoever knows a project's ID can calculate it. Every request still checks membership and role.
+
+**If workspaces can be deleted one day,** the feature must also clear the room of the deleted workspace. The next first workspace of the project gets the same ID, and would otherwise show the old document.
+
+**Alternatives**
+
+- **A unique index on the project.** It would forbid a second workspace, which the API allows, and fail for projects that have two.
+- **A marker column with a partial unique index.** It works, but needs a migration on data that is in use.
+- **Creating the workspace together with the project.** Projects without a workspace exist, so the race would stay for them.
 
 ---
 

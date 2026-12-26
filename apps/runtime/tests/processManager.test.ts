@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { PassThrough } from 'node:stream';
 import { EventEmitter } from 'node:events';
 import { StreamBuffer } from '../src/process/streamBuffer.js';
@@ -9,6 +9,7 @@ import {
   resolveSandboxImage,
 } from '../src/docker/DockerManager.js';
 import type { WsEnvelope, TerminalOutputPayload } from '@co-vibe/protocol';
+import { skipWithoutDocker } from './helpers/docker.js';
 
 describe('StreamBuffer Unit Tests', () => {
   it('buffers and separates stdout stream chunks', () => {
@@ -142,17 +143,35 @@ describe('ProcessManager Unit Tests (Mocked Docker)', () => {
     expect(stderrChunks).toEqual(['stderr_msg\n']);
   });
 
+  it.each([
+    ['Docker cannot tell the exit code', async () => ({ ExitCode: null })],
+    ['Docker is gone', async () => Promise.reject(new Error('no such container'))],
+  ])('reports no success if %s', async (_label, inspect) => {
+    const stream = new EventEmitter() as any;
+    stream.destroy = vi.fn();
+    const manager = new ProcessManager({
+      getContainer: () => ({
+        exec: async () => ({ start: async () => stream, inspect }),
+      }),
+      modem: { demuxStream: () => void setTimeout(() => stream.emit('end'), 5) },
+    } as any);
+    await expect(
+      manager.execCommand('test-container', ['node', 'a.js'], { timeoutMs: 5000 })
+    ).rejects.toMatchObject({ code: 'NO_RESULT' });
+  });
+
   it('rejects with TIMEOUT error and executes process tree killer on timeout', async () => {
     const mockStream = new EventEmitter() as any;
     mockStream.destroy = vi.fn();
 
     const killExec = {
       start: vi.fn().mockResolvedValue(null),
+      inspect: vi.fn().mockResolvedValue({ Running: false, ExitCode: 0 }),
     };
 
     const mainExec = {
       start: vi.fn().mockResolvedValue(mockStream),
-      inspect: vi.fn().mockResolvedValue({ ExitCode: 0 }),
+      inspect: vi.fn().mockResolvedValue({ Running: false, ExitCode: 137 }),
     };
 
     let execCallCount = 0;
@@ -229,9 +248,11 @@ describe('ProcessManager Unit Tests (Mocked Docker)', () => {
 
     const killExec = {
       start: vi.fn().mockResolvedValue(null),
+      inspect: vi.fn().mockResolvedValue({ Running: false, ExitCode: 0 }),
     };
     const mainExec = {
       start: vi.fn().mockResolvedValue(mockStream),
+      inspect: vi.fn().mockResolvedValue({ Running: false, ExitCode: 137 }),
     };
 
     let execCallCount = 0;
@@ -267,6 +288,120 @@ describe('ProcessManager Unit Tests (Mocked Docker)', () => {
       code: 'KILLED',
     });
     expect(manager.getActiveProcesses().length).toBe(0);
+  });
+
+  describe('a command that was stopped (BUG-044)', () => {
+    interface Engine {
+      /** What happens to the output of the command when the signal is sent. */
+      output?: 'end' | 'error' | 'stays open';
+      /** The request to send the signal. */
+      request?: 'accepted' | 'refused' | 'never answered';
+      /** What the script in the sandbox found. 0 means that all processes are gone. */
+      script?: number | null;
+      /** What Docker says about the command afterwards. */
+      command?: 'gone' | 'running' | 'not known';
+    }
+    const setup = ({
+      output: event = 'end',
+      request = 'accepted',
+      script = 0,
+      command = 'gone',
+    }: Engine = {}) => {
+      const output = Object.assign(new EventEmitter(), { destroy: vi.fn() });
+      let calls = 0;
+      const manager = new ProcessManager({
+        getContainer: () => ({
+          exec: async () => {
+            if (calls++ === 0)
+              return {
+                start: async () => output,
+                inspect: async () => {
+                  if (command === 'not known') throw new Error('no such exec');
+                  return command === 'gone'
+                    ? { Running: false, ExitCode: 137 }
+                    : { Running: true, ExitCode: null };
+                },
+              };
+            if (request === 'refused') throw new Error('Docker refused the request');
+            return {
+              start: async () => {
+                if (event !== 'stays open') output.emit(event, new Error('connection closed'));
+                await new Promise((resolve) => {
+                  if (request === 'accepted') setTimeout(resolve, 50);
+                });
+                return null;
+              },
+              inspect: async () => ({ Running: false, ExitCode: script }),
+            };
+          },
+        }),
+        modem: { demuxStream: () => {} },
+      } as any);
+      return manager;
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it.each(['end', 'error'] as const)('timed out, also if its output has an %s', async (event) => {
+      const manager = setup({ output: event });
+      const proc = await manager.spawnProcess('c', ['npm', 'test'], { timeoutMs: 20 });
+      await expect(proc.wait()).rejects.toMatchObject({ code: 'TIMEOUT' });
+      expect(proc.status).toBe('timed_out');
+      expect(manager.getActiveProcesses()).toEqual([]);
+    });
+
+    it.each(['end', 'error'] as const)(
+      'was killed, also if its output has an %s',
+      async (event) => {
+        const manager = setup({ output: event });
+        const proc = await manager.spawnProcess('c', ['npm', 'test'], { timeoutMs: 10_000 });
+        const ended = expect(proc.wait()).rejects.toMatchObject({ code: 'KILLED' });
+        expect(await manager.killProcess(proc.processId)).toBe(true);
+        await ended;
+        expect(proc.status).toBe('killed');
+        expect(manager.getActiveProcesses()).toEqual([]);
+      }
+    );
+
+    it('is stopped only once, and both callers get the same answer', async () => {
+      const manager = setup();
+      const proc = await manager.spawnProcess('c', ['npm', 'test'], { timeoutMs: 10_000 });
+      const ended = expect(proc.wait()).rejects.toMatchObject({ code: 'KILLED' });
+      expect(await Promise.all([proc.kill(), proc.kill()])).toEqual([true, true]);
+      await ended;
+    });
+
+    const notConfirmed: Array<[string, Engine]> = [
+      ['Docker never answers', { request: 'never answered' }],
+      ['Docker refuses the request', { request: 'refused' }],
+      ['the output ends, but Docker never answers', { output: 'end', request: 'never answered' }],
+      [
+        'the output stays open and Docker never answers',
+        { output: 'stays open', request: 'never answered' },
+      ],
+      ['the process number is missing in the sandbox', { script: 3 }],
+      ['a process survives the signal', { script: 4 }],
+      ['Docker cannot tell how the script ended', { script: null }],
+      ['Docker says that the command still runs', { command: 'running' }],
+      ['Docker does not know the command any more', { command: 'not known' }],
+    ];
+    it.each(notConfirmed)('is never reported as stopped if %s', async (_name, engine) => {
+      vi.useFakeTimers();
+      for (const how of ['time limit', 'kill']) {
+        const manager = setup(engine);
+        const proc = await manager.spawnProcess('c', ['npm', 'test'], {
+          timeoutMs: how === 'kill' ? 60_000 : 20,
+        });
+        const ended = expect(proc.wait()).rejects.toMatchObject({
+          code: 'STOP_UNCONFIRMED',
+          message: expect.stringContaining('may still be running'),
+        });
+        const killed = how === 'kill' ? proc.kill() : undefined;
+        await vi.advanceTimersByTimeAsync(5_200);
+        await ended;
+        expect(await (killed ?? false)).toBe(false);
+        expect(proc.status).toBe('unconfirmed');
+      }
+    });
   });
 
   it('streamLogs attaches and unsubscribes stream listeners', async () => {
@@ -432,7 +567,7 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     skip,
   }) => {
     if (!isDockerAvailable || !containerId) {
-      skip();
+      skipWithoutDocker(skip);
       return;
     }
 
@@ -456,11 +591,52 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     expect(stderrChunks.join('')).toContain('stderr_msg\n');
   });
 
+  it('confirms a stop only if the command is really gone (BUG-044)', async ({ skip }) => {
+    if (!isDockerAvailable || !containerId) {
+      skipWithoutDocker(skip);
+      return;
+    }
+    const manager = new ProcessManager(dockerManager);
+    const container = dockerManager.getDockerInstance().getContainer(containerId);
+    const start = async (script: string) => {
+      const proc = await manager.spawnProcess(containerId!, ['sh', '-c', script]);
+      await new Promise<void>((resolve) => {
+        proc.onOutput(() => resolve());
+      });
+      return { proc, ended: proc.wait().catch((error) => error) };
+    };
+    const isRunning = async (marker: string) =>
+      (await container.top()).Processes.some((line: string[]) => line.join(' ').includes(marker));
+
+    const normal = await start('echo ready; while :; do sleep 0.2; done; : normal-one');
+    expect(await normal.proc.kill()).toBe(true);
+    expect(await normal.ended).toMatchObject({ code: 'KILLED' });
+    expect(await isRunning('normal-one')).toBe(false);
+
+    // It ignores this signal, so it goes on.
+    const deaf = await start('trap "" TERM; echo ready; while :; do sleep 0.2; done; : deaf-one');
+    expect(await deaf.proc.kill('SIGTERM')).toBe(false);
+    expect(await deaf.ended).toMatchObject({ code: 'STOP_UNCONFIRMED' });
+    expect(deaf.proc.status).toBe('unconfirmed');
+    expect(await isRunning('deaf-one')).toBe(true);
+
+    // Docker refuses to send anything to a paused sandbox.
+    const paused = await start('echo ready; while :; do sleep 0.2; done; : paused-one');
+    await container.pause();
+    try {
+      expect(await paused.proc.kill()).toBe(false);
+      expect(await paused.ended).toMatchObject({ code: 'STOP_UNCONFIRMED' });
+    } finally {
+      await container.unpause();
+    }
+    expect(await isRunning('paused-one')).toBe(true);
+  }, 30_000);
+
   it('TEST-RUN-002 (RT-04): execution timeout & forced SIGKILL cleanup triggers within < 1500ms and kills process tree', async ({
     skip,
   }) => {
     if (!isDockerAvailable || !containerId) {
-      skip();
+      skipWithoutDocker(skip);
       return;
     }
 
@@ -469,7 +645,9 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     let error: any = null;
 
     try {
-      await processManager.execCommand(containerId, ['sleep', '300'], {
+      // A child and a grandchild, as `npm test` has them.
+      const tree = '(sleep 300; true) & sh -c "sleep 301; true"; true';
+      await processManager.execCommand(containerId, ['sh', '-c', tree], {
         timeoutMs: 1000,
       });
     } catch (err) {
@@ -482,12 +660,13 @@ describe('ProcessManager Integration Tests (Live Container)', () => {
     expect(duration).toBeGreaterThanOrEqual(950);
     expect(duration).toBeLessThan(1500);
 
-    // Verify process tree inside container is completely terminated (no orphan sleep 300 processes)
-    const checkOrphans = await dockerManager.execCommand(containerId, [
+    // The default image has no `ps`, so the processes are read from the kernel.
+    const { stdout: left } = await dockerManager.execCommand(containerId, [
       '/bin/sh',
       '-c',
-      'ps aux | grep "[s]leep 300" || true',
+      "cat /proc/[0-9]*/cmdline | tr '\\0' ' '",
     ]);
-    expect(checkOrphans.stdout.trim()).toBe('');
+    expect(left).toContain('sleep infinity');
+    expect(left).not.toMatch(/sleep 30[01]/);
   });
 });
