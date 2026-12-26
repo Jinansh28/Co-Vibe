@@ -34,4 +34,4 @@ The internet provider of this computer sends `*.workers.dev` to Cloudflare in **
 ## Still needed for BUG-026
 
 1. Two people on two computers in different networks.
-2. An outage of the database gives a retry, not a denial. This is tested locally only, because it would stop staging for everyone. The owner decides whether that is enough.
+2. An outage of the database gives a retry, not a denial. This is tested locally only, because it would stop staging for everyone. The owner accepted that on 2026-12-26.

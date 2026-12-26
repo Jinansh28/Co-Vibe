@@ -3069,6 +3069,8 @@ The daemon keeps at most one connection, one attempt or one planned attempt for 
 | The Worker closes with 1008                                | Stops                                                                                    |
 | The pairing expires, or the daemon stops                   | Stops, and removes its timers and connection                                             |
 
+When it stops for good by itself, it writes the reason once to its terminal: access revoked, pairing not accepted any more, pairing expired, or a newer runtime in use.
+
 It waits 1, 2 and then 5 seconds before each next attempt, and starts again with 1 second after a successful connection. Reconnecting never repeats a request or sends an earlier answer.
 
 A Git or changeset request that gets no result from the runtime answers with one of these codes. `code` is new since TASK-061:

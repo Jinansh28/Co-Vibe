@@ -77,7 +77,7 @@ The [load-test design](load-test-design.md#12-what-is-built) describes what the 
 | `failed`         | An edit was lost, or a connection closed                                                   | Stop. Find the cause                                                                                         |
 | `invalid`        | The computer that sends could not keep its schedule                                        | Close other programs, let it cool, and repeat this run once                                                  |
 
-Also needed for BUG-026: rows 4 and 5 of gate 7, `hosted-member-removal`, and the outage row of the [security checklist](security-checklist.md#bug-026-on-the-deployed-worker). The outage cannot be produced on staging without breaking its database for everyone. The local tests cover it. **The owner decides** whether that is enough or whether a short outage is planned.
+Also needed for BUG-026: rows 4 and 5 of gate 7, `hosted-member-removal`, and the outage row of the [security checklist](security-checklist.md#bug-026-on-the-deployed-worker). The outage cannot be produced on staging without breaking its database for everyone. The local tests cover it. The owner accepted them on 2026-12-26.
 
 ## Gate 9: recovery drill
 

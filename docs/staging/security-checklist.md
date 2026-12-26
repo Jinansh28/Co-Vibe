@@ -80,7 +80,7 @@
 - [ ] Reconnecting does not restore access.
 - [x] A promoted viewer can write. See the [gate 9 report](gate-9-report.md).
 - [ ] Two people connected through different networks share one room.
-- [ ] An outage gives a retry, not a denial.
+- [x] An outage gives a retry, not a denial. Shown by local tests only, which the owner accepted on 2026-12-26. See [BUG-026](../bugs.md#bug-026--an-already-open-collaboration-socket-retains-its-former-editing-role).
 - [x] p95 authorization wait is below 300 ms with 5 and with 20 people. See the [gate 8 report](gate-8-report.md).
 
 BUG-026 stays open until every item in this section has recorded evidence.

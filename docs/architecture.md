@@ -2854,7 +2854,7 @@ The supplied technical design selects this exact technology family and explicitl
 
 **Unavailable database:** The room retries for up to about five seconds, applies nothing and sends no document data. It then closes the waiting sockets with 1013. The client keeps its edits and reconnects. A new connection receives 503.
 
-**Presence:** Awareness carries no document text. It may use a membership result that is at most five seconds old. An alarm rechecks connected users every 30 seconds, so idle sockets of removed members also close.
+**Presence:** Awareness carries no document text. It also goes back to its sender, because a browser gives up a connection on which it hears nothing for 30 seconds (BUG-054). It may use a membership result that is at most five seconds old. An alarm rechecks connected users every 30 seconds, so idle sockets of removed members also close.
 
 **Consequences:** Every write batch costs one database round trip, and shared editing pauses while the database is unavailable. The query must go to the primary database, not a read replica.
 

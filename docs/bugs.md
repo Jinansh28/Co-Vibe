@@ -358,10 +358,10 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-051** | The site does not say why files, access or agent commands are missing                                                                       | S2       | Web / Explorer, Runtime / Agent            | **VERIFIED ON STAGING**             | 2026-12-26 | Found while preparing gate 7 with two people                          |
 | **BUG-052** | The site shows a connected runtime after its pairing has ended                                                                              | S3       | Web / Runtime                              | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
 | **BUG-053** | A cancelled command is saved as failed                                                                                                      | S3       | Runtime / Agent approval                   | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
-| **BUG-054** | A person who is alone in a room is disconnected and connected again about every 33 seconds                                                  | S2       | API Worker / Collaboration                 | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
-| **BUG-055** | The runtime of a removed member stops without saying why                                                                                    | S3       | Runtime                                    | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-054** | A person who is alone in a room is disconnected and connected again about every 33 seconds                                                  | S2       | API Worker / Collaboration                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-055** | The runtime of a removed member stops without saying why                                                                                    | S3       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found in gate 7                                                       |
 
-**Staging, later on 2026-12-26.** Staging runs `13e1d90`. [Gate 8](staging/gate-8-report.md) passed: with 5 and 20 people, p95 of the permission wait was below 300 ms in each of the six runs. BUG-026 stays open for two checks: two computers in different networks, and the owner's decision about the outage test. BUG-036, BUG-040 and BUG-051 are verified there by the last checks of [gate 7](staging/gate-7-report.md), which also found BUG-054 and BUG-055.
+**Staging, later on 2026-12-26.** Staging runs `13e1d90`. [Gate 8](staging/gate-8-report.md) passed: with 5 and 20 people, p95 of the permission wait was below 300 ms in each of the six runs. BUG-026 stays open for one check: two computers in different networks. The owner accepted the local outage tests. BUG-036, BUG-040 and BUG-051 are verified there by the last checks of [gate 7](staging/gate-7-report.md), which also found BUG-054 and BUG-055. Both are fixed and not yet published.
 
 **Staging, 2026-12-26.** Staging ran `b2d1eaf`. [Gate 7](staging/gate-7-report.md) ran with two accounts on one Windows computer. It verifies BUG-029, 037, 039, 041, 042, 044, 048, 049 and 050 on staging, for BUG-039 on Windows only. BUG-026 stays open: its functions passed, its speed did not. The next paragraphs are the states before.
 
@@ -1043,7 +1043,7 @@ The mandatory same-browser acceptance also passed using actual hosted Supabase A
 
 ## BUG-026 — An already-open collaboration socket retains its former editing role
 
-**Status:** Open, release blocker. Implemented by TASK-064. The hosted tests and the staging latency passed. Two computers in different networks and the decision about the outage test are outstanding.
+**Status:** Open, release blocker. Implemented by TASK-064. The hosted tests and the staging latency passed. Two computers in different networks are outstanding.
 
 **Severity:** S1 (High)
 
@@ -1068,6 +1068,14 @@ The unchanged hosted regression fails on commit `6997de0` and passes on this cha
 **Load test ready, 2026-12-25.** `pnpm staging:load` measures the time from an edit to its first delivery, which contains the whole permission check. It is tested locally and has not run on staging. The live collaboration code did not change. See the [design](staging/load-test-design.md#12-what-is-built) and [gate 8](staging/gate-7-to-10-plan.md#gate-8-bug-026-under-load). The bug stays open.
 
 **Staging latency, 2026-12-26.** [Gate 8](staging/gate-8-report.md) passed with `13e1d90`: at most 210 ms with 5 people and at most 205 ms with 20, as the p95 of the worst run. All 135,180 edits of these runs were delivered and saved. Rooms are now created near the database.
+
+**Database outage, accepted on 2026-12-26.** The owner accepts controlled local outage tests, because an outage on staging would stop it for everybody. They ran again that day with the fix for BUG-054, and all passed. `memberRemoval.test.ts` uses the real Worker and room with a simulated database, and `roomAuthorization.test.ts` and `outage.test.ts` cover the single parts:
+
+- No edit, document or new connection is allowed while the membership cannot be read. An edit is neither shown to others nor saved.
+- After about five seconds the waiting person gets 1013, "try again later", never "access removed". A new connection gets 503.
+- After the outage, edits that were kept in the browser are saved. The edit of a person who was removed during it is refused.
+
+**Remaining limit.** This was never shown with a real outage of the hosted database. Real failures may be slower or partial, and an outage of the whole region was not tested.
 
 ## BUG-027 — Database and authentication outages are reported as access denials, missing records or empty lists
 
@@ -1751,26 +1759,44 @@ The three room tests fail with the former service, because two workspaces are sa
 
 ## BUG-054 — A person who is alone in a room is reconnected about every 33 seconds
 
-**Status:** OPEN, 2026-12-26.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-26.
 
-**Severity:** S2. It affects everybody who works alone, all the time. Access is still checked on every new connection. The editor keeps its text and sends it again after a reconnection, so a loss is not expected.
+**Severity:** S2. It affected everybody who works alone, all the time, also while they typed.
 
 **Component:** `apps/api/src/durable-objects/WorkspaceRoom.ts`.
 
 **Seen on staging with `13e1d90`.** After the other person had left, the connection of the remaining person was lost and opened again after 19, 52 and 85 seconds. With two people in the room, both connections stayed open for 12 minutes.
 
-**Cause, read in the code.** `y-websocket` closes a connection on which nothing arrived for 30 seconds. It expects at least its own presence back, which it renews every 15 seconds. The room sends presence and edits to everybody except the sender. Somebody who is alone therefore receives nothing.
+**Cause.** `y-websocket` closes a connection on which nothing arrived for 30 seconds. It expects at least its own presence back, which it renews every 15 seconds. The room sent presence and edits to everybody except the sender, so somebody who was alone received nothing.
 
-**Proposed fix, not built.** The room also returns presence to its sender. The permission check for presence does not change. It needs a regression test and a new version of the Worker on staging.
+**Fix.** The room also returns presence to its sender. The permission check for presence did not change. Edits still go only to the others.
 
-**Not checked.** Typing alone during such a reconnection, and what the person sees then.
+**Tests.**
+
+- `tests/acceptance/local/soloEditing.test.ts`: one person types a line every second for 40 seconds, with the connection library of the browser and the real Worker in the local engine. Without the fix the connection was closed once. With it, it was never closed, and every line was saved.
+- `roomAuthorization.test.ts`: a viewer gets their own presence back, and gets nothing after a removal.
+
+**Not checked.** A person alone on staging, for longer than 40 seconds.
 
 ## BUG-055 — The runtime of a removed member stops without saying why
 
-**Status:** OPEN, 2026-12-26.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-26.
 
-**Severity:** S3. The access is right: requests got 403 within one second, and the runtime stayed disconnected even after the person was a member again.
+**Severity:** S3. The access was right: requests got 403 within one second, and the runtime stayed disconnected even after the person was a member again.
 
-**Component:** `apps/runtime/src/server/workerClient.ts`, `stopIfRevoked`.
+**Component:** `apps/runtime/src/server/workerClient.ts`, `apps/runtime/src/index.ts`.
 
-**Problem.** The runtime prints nothing when it stops for good. The person cannot tell why, or that a new pairing is needed. Seen on staging with `13e1d90` during 75 seconds after the removal.
+**Fix.** The runtime writes one line to its terminal when it stops for good. It names the workspace, the reason and what to do:
+
+| Reason                                          | When                                                                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Access was revoked                              | The Worker ends the open connection after a removal or a change to viewer                                    |
+| The Worker does not accept the pairing any more | A new attempt is refused. The answer does not tell a removal from an invalid pairing, so the text names both |
+| The pairing expired                             | After its lifetime                                                                                           |
+| A newer runtime is used                         | The same person paired another runtime                                                                       |
+
+A lost connection and a normal stop write nothing. The text never contains anything that the Worker sent.
+
+**Tests.** `workerClientReconnect.test.ts` covers each reason. `tests/acceptance/local/runtimeReconnect.test.ts` removes a member while the real runtime process runs: the terminal said it once, and the runtime of the other person stayed connected.
+
+**Limit.** The runtime learns about a removal from its next report to the Worker, so the line can take about 15 seconds. The Worker refuses requests at once.
