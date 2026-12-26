@@ -85,7 +85,8 @@ describe('One workspace UUID has one identity (BUG-028)', () => {
       syncProtocol.readSyncMessage(decoder, encoding.createEncoder(), received, null);
       expect(received.getText('src/a.ts').toString()).toBe('shared across spellings');
     }
-    expect([...storage.keys()]).toEqual(['docState']);
+    // Next to the count of saved rows, there is one document.
+    expect([...storage.keys()].filter((key) => key !== 'savedRows')).toEqual(['docState']);
   });
 
   it('still authorizes every spelling separately', async () => {

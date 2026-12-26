@@ -76,6 +76,8 @@ describe('SupabaseProjectService Unit Tests', () => {
           insert: vi.fn().mockReturnThis(),
           select: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({ data: mockProjectRow, error: null }),
+          // The projects this person owns, including the new one.
+          eq: vi.fn().mockResolvedValue({ data: [{ id: mockProjectRow.id }], error: null }),
         };
       }
       if (table === 'project_members') {

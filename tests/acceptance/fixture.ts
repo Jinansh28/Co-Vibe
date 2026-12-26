@@ -33,6 +33,8 @@ export interface AcceptanceTarget extends TestProject {
   /** Local tests may call the Worker's code directly instead of over the network. */
   apiFetch?: typeof fetch;
   journalDir?: string;
+  /** One person can own only a few projects. Local tests share one, so they make room here. */
+  ownership?: { release(): void; restore(): void };
 }
 
 /**
@@ -93,6 +95,7 @@ export async function createFixture<T extends AcceptanceTarget>(target: T) {
     request(actor, path, { method, body: JSON.stringify(body) });
 
   async function project(actor: Identity, label: string): Promise<Project> {
+    target.ownership?.release();
     const response = await post(actor, '/api/v1/projects', { name: projectName(runId, label) });
     if (response.status !== 201)
       throw new Error('Fixture project creation returned HTTP ' + response.status);
@@ -166,6 +169,7 @@ export async function createFixture<T extends AcceptanceTarget>(target: T) {
   }
 
   async function cleanup() {
+    target.ownership?.restore();
     const run = readJournal(journal.file);
     let failures = 0;
     for (const resource of run.leftovers.filter((item) => item.kind === 'user')) {

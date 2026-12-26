@@ -13,9 +13,11 @@ import {
 import type { StoredPairing } from '../routes/runtimePairing.js';
 import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../routes/workspaceWs.js';
 import { getProjectService } from '../services/projectService.js';
+import { MAX_RECORD_BYTES_PER_DAY, ROOM_RECORD_PATH } from '../services/recordBudget.js';
 import { ROOM_MEMBER_CHANGED_PATH } from '../services/roomAccess.js';
 import { closeReply } from './closeReply.js';
-import { RoomDocument } from './roomDocument.js';
+import { DailyBudget } from './dailyBudget.js';
+import { RoomDocument, rowsForSave } from './roomDocument.js';
 import { canWrite, RoomAuthorizationQueue, type MembershipCheck } from './roomAuthorization.js';
 
 const WS_READY_STATE_OPEN = 1;
@@ -25,6 +27,17 @@ const RETRY_CLOSE = 1013;
 const PRESENCE_MAX_AGE_MS = 5000;
 const SWEEP_INTERVAL_MS = 30_000;
 const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
+
+/**
+ * All rooms together may write 100,000 rows a day on the free plan, and nobody can save after
+ * that. A busy room first saves less often, which loses nothing. The pauses stay far below the 30
+ * seconds of silence after which a browser gives the connection up.
+ */
+export const MAX_SAVED_ROWS_PER_DAY = 18_000;
+const SAVE_PAUSES = [
+  { fromRows: 12_000, ms: 5000 },
+  { fromRows: 6_000, ms: 1000 },
+];
 
 /** Who a socket belongs to. It deliberately holds no role. */
 interface SocketIdentity {
@@ -56,6 +69,8 @@ function readIdentity(socket: WebSocket): SocketIdentity | null {
 export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   private doc: Y.Doc;
   private readonly saved: RoomDocument;
+  private readonly savedRows: DailyBudget;
+  private readonly records: DailyBudget;
   private saveFailed = false;
   private workspaceId?: string;
   private queuedBytes = 0;
@@ -75,15 +90,28 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     connectedUsers: () => this.openSockets().map(({ userId }) => userId),
     process: (batch, check) => this.process(batch, check),
     unavailable: (batch) => this.refuse(batch),
+    pauseMs: () => {
+      const rows = this.savedRows.usedToday();
+      return SAVE_PAUSES.find(({ fromRows }) => rows >= fromRows)?.ms ?? 0;
+    },
   });
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
     this.doc = new Y.Doc();
     this.saved = new RoomDocument(this.ctx.storage);
+    this.savedRows = new DailyBudget(this.ctx.storage, 'savedRows', 10, MAX_SAVED_ROWS_PER_DAY);
+    this.records = new DailyBudget(
+      this.ctx.storage,
+      'recordBytes',
+      64 * 1024,
+      MAX_RECORD_BYTES_PER_DAY
+    );
 
     this.ctx.blockConcurrencyWhile(async () => {
       for (const state of await this.saved.load()) Y.applyUpdate(this.doc, state);
+      await this.savedRows.load();
+      await this.records.load();
     });
   }
 
@@ -145,14 +173,16 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   }
 
   /**
-   * The storage or the maximum size of a document can still refuse a save, so a failure has to
-   * reach the people whose edits are at risk.
+   * The storage, the maximum size of a document or the limit of the day can still refuse a save, so
+   * a failure has to reach the people whose edits are at risk.
    * Batches run one at a time, so saves never overlap. Returns whether the status changed.
    */
   private async saveDocument(): Promise<boolean> {
     const state = Y.encodeStateAsUpdate(this.doc);
     let failed = false;
     try {
+      if (!(await this.savedRows.take(rowsForSave(state.byteLength))))
+        throw new Error('This room has reached its limit of saved rows for today.');
       await this.saved.save(state);
     } catch (err) {
       failed = true;
@@ -252,6 +282,10 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     if (pairingPath) return this.runtimePairing(request, pairingPath[1]);
     if (new URL(request.url).pathname === ROOM_MEMBER_CHANGED_PATH)
       return this.memberChanged(request);
+    if (new URL(request.url).pathname === ROOM_RECORD_PATH) {
+      const { bytes } = await request.json<{ bytes: number }>();
+      return new Response(null, { status: (await this.records.take(bytes)) ? 204 : 429 });
+    }
 
     const upgradeHeader = request.headers.get('Upgrade');
     if (!upgradeHeader || upgradeHeader !== 'websocket') {

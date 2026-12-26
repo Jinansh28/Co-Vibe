@@ -141,6 +141,9 @@ export async function startFakeSupabase() {
     return undefined;
   }
 
+  /** The real owners of the projects that are lent out. */
+  const owners = new Map<string, string>();
+
   type Embed = { name: string; inner: boolean; children: Embed[] };
   function parseEmbeds(select: string): Embed[] {
     const found: Embed[] = [];
@@ -370,6 +373,21 @@ export async function startFakeSupabase() {
     },
     recover() {
       fault = undefined;
+    },
+    /** Lends each project to somebody else, as if every test had its own Alice. Roles stay. */
+    ownership: {
+      release() {
+        for (const project of tables.projects) {
+          if (owners.has(project.id)) continue;
+          owners.set(project.id, project.owner_id);
+          project.owner_id = randomUUID();
+        }
+      },
+      restore() {
+        for (const project of tables.projects)
+          project.owner_id = owners.get(project.id) ?? project.owner_id;
+        owners.clear();
+      },
     },
     /** Runs the action once, right before the next such request takes effect. */
     interrupt(table: string, method: string, action: () => Promise<unknown> | void) {

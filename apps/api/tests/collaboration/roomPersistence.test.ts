@@ -5,9 +5,10 @@ import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
 import { ROOM_SAVE_STATUS_MESSAGE } from '@co-vibe/protocol';
 import { DOCUMENT_PART_BYTES, MAX_DOCUMENT_BYTES } from '../../src/durable-objects/roomDocument.js';
-import { WorkspaceRoom } from '../../src/durable-objects/WorkspaceRoom.js';
+import { MAX_SAVED_ROWS_PER_DAY, WorkspaceRoom } from '../../src/durable-objects/WorkspaceRoom.js';
 import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../../src/routes/workspaceWs.js';
 import { inMemoryProjectService } from '../../src/services/projectService.js';
+import { MAX_RECORD_BYTES_PER_DAY, ROOM_RECORD_PATH } from '../../src/services/recordBudget.js';
 import { installWorkerSockets } from '../helpers/supabaseStub.js';
 
 /**
@@ -21,6 +22,9 @@ const NOT_SAVED = [ROOM_SAVE_STATUS_MESSAGE, 0];
 describe('Room document persistence (BUG-029)', () => {
   let sockets: ReturnType<typeof installWorkerSockets>;
   let stored: Map<string, any>;
+  /** What the room counts for the limits of a day, apart from the document. */
+  let counters: Map<string, any>;
+  let counterWrites: number;
   let put: ReturnType<typeof vi.fn>;
   let log: ReturnType<typeof vi.spyOn>;
   let workspaceId: string;
@@ -38,6 +42,8 @@ describe('Room document persistence (BUG-029)', () => {
     workspaceId = created.workspace.id;
     sockets = installWorkerSockets();
     stored = new Map();
+    counters = new Map();
+    counterWrites = 0;
     log = vi.spyOn(console, 'error').mockImplementation(() => {});
     put = vi.fn(async (key: string, value: unknown) => write(stored, key, value));
     failInTransaction = undefined;
@@ -84,11 +90,15 @@ describe('Room document persistence (BUG-029)', () => {
         blockConcurrencyWhile: async (fn: () => Promise<void>) => fn(),
         storage: {
           get: async (key: string | string[]) => {
-            if (typeof key === 'string') return stored.get(key);
+            if (typeof key === 'string') return counters.get(key) ?? stored.get(key);
             expect(key.length).toBeLessThanOrEqual(128);
             return new Map(key.filter((k) => stored.has(k)).map((k) => [k, stored.get(k)]));
           },
-          put,
+          put: async (key: string, value: unknown) => {
+            if (!['savedRows', 'recordBytes'].includes(key)) return put(key, value);
+            counterWrites++;
+            counters.set(key, value);
+          },
           transaction,
           getAlarm: async () => null,
           setAlarm: async () => {},
@@ -169,6 +179,102 @@ describe('Room document persistence (BUG-029)', () => {
     const { room, join } = createRoom();
     await send(room, await join(), Y.encodeStateAsUpdate(documentOf(DOCUMENT_PART_BYTES)));
     expect([...stored.keys()]).toEqual(['docState']);
+  });
+
+  describe('limit of a day', () => {
+    const today = () => new Date().toISOString().slice(0, 10);
+    const insert = (doc: Y.Doc, text: string) => {
+      const before = Y.encodeStateVector(doc);
+      doc.getText('a.ts').insert(0, text);
+      return Y.encodeStateAsUpdate(doc, before);
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it('counts the saves in few writes, also after the room was started again', async () => {
+      const doc = new Y.Doc();
+      const { room, join } = createRoom();
+      const editor = await join();
+      for (let i = 0; i < 12; i++) await send(room, editor, insert(doc, 'x'));
+      expect(counterWrites).toBe(2);
+      expect(counters.get('savedRows').counted).toBeGreaterThanOrEqual(12);
+      const counted = counters.get('savedRows').counted;
+
+      const next = createRoom();
+      await send(next.room, await next.join(), insert(doc, 'x'));
+      expect(counters.get('savedRows').counted).toBeGreaterThan(counted);
+    });
+
+    it('saves less often when a room is very busy, and loses nothing', async () => {
+      vi.useFakeTimers();
+      counters.set('savedRows', { day: today(), counted: 12_000 });
+      const doc = new Y.Doc();
+      const { room, join } = createRoom();
+      const editor = await join();
+      await vi.advanceTimersByTimeAsync(5000);
+      put.mockClear();
+      const saves = () => put.mock.calls.filter(([key]) => key === 'docState').length;
+      for (let i = 0; i < 20; i++) {
+        void send(room, editor, insert(doc, `${i} `));
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(saves()).toBe(1);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(saves()).toBe(2);
+      expect(textIn(stored.get('docState'))).toBe(doc.getText('a.ts').length);
+      expect(statuses(editor)).toEqual([]);
+    });
+
+    it('still waits for a slow database after a pause', async () => {
+      vi.useFakeTimers();
+      counters.set('savedRows', { day: today(), counted: 12_000 });
+      const doc = new Y.Doc();
+      const { room, join } = createRoom();
+      const editor = await join();
+      await vi.advanceTimersByTimeAsync(5000);
+      await send(room, editor, insert(doc, 'one '));
+      const waited = send(room, editor, insert(doc, 'two '));
+      const read = inMemoryProjectService.getWorkspaceRoles.bind(inMemoryProjectService);
+      vi.spyOn(inMemoryProjectService, 'getWorkspaceRoles').mockImplementation(async (...args) => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return read(...args);
+      });
+      await vi.advanceTimersByTimeAsync(7000);
+      await waited;
+      expect(editor.closed).toBeUndefined();
+      expect(textIn(stored.get('docState'))).toBe('two one '.length);
+    });
+
+    it('stops saving at the limit, says so, and saves everything on the next day', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime('2026-12-27T23:59:00Z');
+      counters.set('savedRows', { day: today(), counted: MAX_SAVED_ROWS_PER_DAY });
+      const doc = new Y.Doc();
+      const { room, join } = createRoom();
+      const editor = await join();
+      await vi.advanceTimersByTimeAsync(5000);
+      await send(room, editor, insert(doc, 'not yet'));
+      expect(statuses(editor)).toEqual([NOT_SAVED]);
+      expect(stored.has('docState')).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await send(room, editor, insert(doc, 'saved '));
+      expect(statuses(editor)).toEqual([NOT_SAVED, SAVED]);
+      expect(textIn(stored.get('docState'))).toBe('saved not yet'.length);
+    });
+
+    it('counts records of the agent and refuses them at their own limit', async () => {
+      const { room } = createRoom();
+      const add = (bytes: number) =>
+        room.fetch(
+          new Request('https://room' + ROOM_RECORD_PATH, {
+            method: 'POST',
+            body: JSON.stringify({ bytes }),
+          })
+        );
+      expect((await add(MAX_RECORD_BYTES_PER_DAY - 1000)).status).toBe(204);
+      expect((await add(1001)).status).toBe(429);
+      expect((await add(1000)).status).toBe(204);
+    });
   });
 
   it.each([
