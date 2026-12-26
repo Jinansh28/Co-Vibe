@@ -1456,3 +1456,17 @@ Run on Windows. **Nothing hosted ran**, and no account was created or changed. D
 **Hosted development, 2026-12-26:** the owner ran `backup` and `backup:verify` with the real database. All 26 rows came back in a throwaway database on this computer.
 
 **Not tested:** a backup of staging, a restore into a hosted project, an account link and `usage` with the real services, the field names of Cloudflare that its documentation does not list, and the Task Scheduler. The complete suites did not run on this computer, because it reached 96 °C.
+
+## Locked production commands — 2026-12-26
+
+Run on Windows, one file after the other. **Production was not contacted**, and nothing was deployed.
+
+| Check                                                                                                                                                  | Result                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
+| `scripts/production.test.ts`: the lock, no value shared with staging except the account and the region, refused builds, databases, Workers and options | 30 passed                            |
+| `scripts/staging.test.ts`, no expectation changed                                                                                                      | 94 passed                            |
+| `scripts/operate.test.ts`: own settings for production, no restore from another environment                                                            | 17 passed                            |
+| `pnpm production:check`                                                                                                                                | The Worker file matches the manifest |
+
+- `operate.test.ts` expected before that backups and accounts always refuse production. They now accept it with its own settings, and changes stay locked. This is the approved plan, not a weaker test.
+- A first run matched every test of the repository by mistake and was stopped at 96 °C. Its result does not count.
