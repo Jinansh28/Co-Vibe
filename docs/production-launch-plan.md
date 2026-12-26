@@ -1,6 +1,6 @@
 # Production setup and launch plan, free of charge
 
-**Status: public beta, open since 2026-12-27** by the decision of the owner. Everybody can register. The Worker and the site run `a949efd`. Nothing was bought.
+**Status: public beta, open since 2026-12-27** by the decision of the owner. Everybody can register. The Worker and the site run `a949efd`. Nothing was bought. The state at the end of the launch phase is in [section 10](#10-final-status-of-the-launch-phase).
 
 **Evidence from production, 2026-12-27:**
 
@@ -22,7 +22,7 @@ The owner decided: no recurring costs, a separate Supabase Free project, Cloudfl
 | API and rooms  | Worker `co-vibe-api-production`, Durable Objects with SQLite                                                     | Own Worker, rooms and secrets                                                  |
 | Site           | Pages project `co-vibe-web` on `pages.dev`                                                                       | Own address, the only one that the API accepts                                 |
 | Runtime and AI | Each person's own computer with Docker, and their own key or Ollama                                              | A request reaches only the runtime of the person who sent it                   |
-| Backups        | Encrypted files on the owner's computer and in a cloud folder                                                    | Name and content say which environment they are from                           |
+| Backups        | Encrypted files on the owner's computer and in a private GitHub repository                                       | Name and content say which environment they are from                           |
 
 Nothing in the product changes for this, except that the health check becomes stricter (section 6).
 
@@ -228,3 +228,33 @@ The storage of the rooms cannot be changed later without losing them.
 - Not tested: a real outage of the hosted database, a runtime on Linux connected to a hosted Worker, unsupported Docker setups, and macOS. Start with Windows. Each person needs Node, Docker and this repository, because the runtime has no installer.
 - The GitHub connection stays off. It needs its own OAuth app and was not part of the staging tests.
 - Ownership transfer, leaving a project and invitations by e-mail come later.
+
+## 10. Final status of the launch phase
+
+State of 2026-12-27. No new features are planned in this phase.
+
+| Part       | State                                                                                                                       |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Production | Public beta. Worker and site run `a949efd`. All services are on free plans                                                  |
+| Staging    | Runs `f8caa8c`. It lacks the later changes, among them the daily limits and the fix for BUG-056                             |
+| Backups    | Weekly, encrypted, restored as a test, and kept in a private GitHub repository. The first real run, started by hand, passed |
+
+**Known bugs:**
+
+- **[BUG-052](bugs.md#bug-052--the-site-shows-a-connected-runtime-after-its-pairing-has-ended), open:** the site can show a connected runtime after its pairing has ended. Pair again.
+- **[BUG-053](bugs.md#bug-053--a-cancelled-command-is-saved-as-failed), open:** a cancelled command is saved as `failed`. Cancellation, audit rows and replay protection work.
+- **[BUG-056](bugs.md#bug-056--a-forgotten-tab-asks-its-room-all-night), fixed:** the fix is in production, but it was tested only locally.
+
+**Known limitations**, besides those in section 9:
+
+- A backup is made once a week, so up to a week of changes can be lost, or more if the computer stays off. The free Supabase plan has no backups of its own.
+- The free limits are shared by everybody, and by staging. The projects of one owner can save 15,000 rows a day together. This limit and its warning were never seen on production.
+- The AI was tested on staging, not on production.
+- Confirmation e-mails can land in spam.
+- The dependency audit of 2026-12-26 showed 0 critical, 0 high, 7 moderate and 2 low findings.
+
+**Still open for the owner:**
+
+- The first full backup that the scheduler starts by itself, due on 2026-12-27 at 06:00.
+- Another Supabase key for the staging Worker. After that, delete `staging_worker`, `staging_tests` and the Cloudflare token `co-vibe-staging-deploy`.
+- `usage` with a real token, and a look at the free limits in the first two weeks.
