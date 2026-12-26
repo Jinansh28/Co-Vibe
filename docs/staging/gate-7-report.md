@@ -1,6 +1,6 @@
 # Gate 7 report: two people on staging, one computer
 
-**Result:** partly passed on 2026-12-25 and 2026-12-26. Every check that one computer can cover was tried, except those listed as open. **Gate 7 is not complete**, because two computers on two networks and a Linux computer are still missing. Production stays **NO-GO**.
+**Result:** partly passed on 2026-12-25 and 2026-12-26. Every check that one computer can cover was tried, except those listed as open. **Gate 7 is not complete**, because two computers on two networks are still missing. Production stays **NO-GO**.
 
 ## Setup
 
@@ -24,7 +24,7 @@ The numbers are those of the [plan](gate-7-to-10-plan.md#gate-7-two-people-two-c
 | 7    | BUG-040  | **Mostly passed**, see below. A removed member's runtime says why it stops                                                                                                                                                                                        |
 | 8    | BUG-041  | **Passed.** Stopping a program in the terminal also ended its two children                                                                                                                                                                                        |
 | 9    | BUG-044  | **Passed.** With a paused sandbox, the terminal said "It may still be running". That was true                                                                                                                                                                     |
-| 10   | BUG-043  | **Open.** Needs a Linux computer                                                                                                                                                                                                                                  |
+| 10   | BUG-043  | **Accepted with the Linux results of CI**, by the owner on 2026-12-26. They show the rights of files with real Docker on Ubuntu. Not verified: a runtime on a real Linux computer connected to staging, and Docker setups that are not supported                  |
 | 11   | BUG-037  | **Passed.** After a reload, both saw the same history and the same end state                                                                                                                                                                                      |
 | 12   | BUG-048  | **Passed.** A run at its step limit said so. No run claimed success without an answer or a tool                                                                                                                                                                   |
 | 13   | BUG-042  | **Passed.** The model called the command tool with `npm run __proto__`. No question appeared, and nothing ran                                                                                                                                                     |
@@ -70,5 +70,5 @@ With the Worker, the site and the runtime of `13e1d90`. The network was cut for 
 
 ## Still needed
 
-1. Row 5 with two computers on two networks, row 10 on Linux, row 3, and the parts marked as open.
+1. Row 5 with two computers on two networks, row 3, and the parts marked as open.
 2. Gate 10 deletes the test accounts and projects. It comes after these checks. Gates [8](gate-8-report.md) and [9](gate-9-report.md) passed.

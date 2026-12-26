@@ -48,7 +48,7 @@ Order: first the rows that need no agent, then the agent, then the attack on Git
 
 **Not possible with Gemini on demand:** a blocked prompt or an invalid tool call for row 12. The [tests with simulated answers](../bugs.md#bug-048--an-unfinished-ai-answer-is-reported-as-a-completed-task) cover them.
 
-**Still missing for gate 7:** the second person and the Linux computer.
+**Still missing for gate 7:** two computers on two networks. For row 10, the owner accepted the Linux results of CI on 2026-12-26.
 
 **Row 4 in the product:** A opens "Members" on the project card, changes B's role, and removes B. The removal changes the collaboration code. First B tries the old code, which must fail, and then joins with the new one. This needs a staging version with member management. With an older version, the owner changes the table `project_members` in the Supabase dashboard instead.
 

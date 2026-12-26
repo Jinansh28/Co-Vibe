@@ -347,7 +347,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-040** | A runtime stops reconnecting after one failed attempt                                                                                       | S1       | Runtime                                    | **VERIFIED ON STAGING**             | 2026-12-23 | Found in the test reliability work                                    |
 | **BUG-041** | A stopped or timed-out command leaves its child processes running in the sandbox                                                            | S2       | Runtime / Processes                        | **VERIFIED ON STAGING**             | 2026-12-24 | Found in the live tests of TASK-062                                   |
 | **BUG-042** | The approval card can hide the script that a command really starts                                                                          | S1       | Runtime / API Worker / Agent approval      | **VERIFIED ON STAGING**             | 2026-12-24 | Found in the review of the Zod upgrade                                |
-| **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **FIXED LOCALLY — STAGING PENDING** | 2026-12-24 | Found by the first Docker tests in CI                                 |
+| **BUG-043** | On Linux, a workspace terminal cannot change the files of the project                                                                       | S2       | Runtime / Docker                           | **VERIFIED ON LINUX IN CI**         | 2026-12-24 | Found by the first Docker tests in CI                                 |
 | **BUG-044** | A stopped or timed-out command can be reported as if it ended by itself                                                                     | S2       | Runtime / Processes                        | **VERIFIED ON STAGING**             | 2026-12-24 | Found by an unstable Docker test in CI                                |
 | **BUG-045** | The hosted tests cannot reach the local runtime                                                                                             | S2       | Tests / Staging                            | **VERIFIED ON STAGING**             | 2026-12-24 | Found in gate 5. The product is not affected. Blocks gate 6           |
 | **BUG-046** | A computer with a slightly slow clock cannot pair                                                                                           | S2       | Runtime / Pairing                          | **VERIFIED ON STAGING**             | 2026-12-24 | Found by the hosted tests. Pairing works on staging since `000f2e7`   |
@@ -1480,7 +1480,7 @@ The client then stayed in `connecting` or `reconnecting` without a timer. The ea
 
 ## BUG-043 — On Linux, a workspace terminal cannot change the files of the project
 
-**Status:** Fixed, and verified with real Docker on Linux in CI. Staging pending, not deployed. Found on 2026-12-24 by the first run of the Docker tests on Linux. `main` still has the defect.
+**Status:** VERIFIED ON LINUX IN CI, with real Docker. The fix is in the runtime of `f8caa8c`. On 2026-12-26 the owner accepted this evidence for the rights of files, instead of a check on a Linux computer. Found on 2026-12-24 by the first run of the Docker tests on Linux. `main` still has the defect.
 
 **Severity:** S2 (Medium). No data or protection is lost, but terminals and commands that a person starts are of little use on Linux. Saving in the editor does not use the sandbox.
 
@@ -1504,6 +1504,8 @@ The sandbox always runs as user 10001. The project belongs to the account of the
 
 - Rootless Docker and user namespaces were tested with a simulated description of Docker, not with such engines.
 - The test computer was the Ubuntu runner of CI. Other distributions, SELinux and Docker Desktop on Linux were not tried.
+- **Not verified:** a runtime on a real Linux computer that is connected to staging. CI runs the runtime's Docker code on Linux, but not against the deployed Worker.
+- **Not verified:** the refusals on real engines with rootless Docker, user namespaces or Docker Desktop on Linux. These setups are not supported.
 - Files that the old version created still belong to user 10001. The runtime does not change them. The person can correct their owner once, with their own tools.
 - A sandbox of an earlier runtime process is never used again, but it may still run. Remove the `covibe-sandbox-…` containers when you update.
 

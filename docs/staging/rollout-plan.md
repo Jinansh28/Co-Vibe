@@ -46,7 +46,7 @@ The owner runs every command that needs a key, and types the confirmation. No ke
 - [x] The Supabase project is not paused.
 - [x] The Cloudflare token has not expired. It is valid until 2027-03-23, read in gate 1.
 - [ ] `staging:test:leftovers` shows nothing.
-- [ ] A second person with their own computer is available for gate 7. A Linux computer is needed for BUG-043.
+- [ ] A second computer on another network is available for gate 7. A Linux computer is no longer needed for BUG-043.
 
 ## What proves each item
 
