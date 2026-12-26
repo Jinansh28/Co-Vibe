@@ -1468,5 +1468,6 @@ Run on Windows, one file after the other. **Production was not contacted**, and 
 | `scripts/operate.test.ts`: own settings for production, no restore from another environment                                                            | 17 passed                            |
 | `pnpm production:check`                                                                                                                                | The Worker file matches the manifest |
 
+- **Trial without upload:** Wrangler bundled the Worker with the production file (390 KB compressed), and `production:web:build` made a site with a made-up public key and passed its scan. That site was deleted.
 - `operate.test.ts` expected before that backups and accounts always refuse production. They now accept it with its own settings, and changes stay locked. This is the approved plan, not a weaker test.
 - A first run matched every test of the repository by mistake and was stopped at 96 °C. Its result does not count.
