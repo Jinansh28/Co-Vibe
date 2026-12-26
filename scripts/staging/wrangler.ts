@@ -15,10 +15,12 @@ import {
   requireVar,
   rootDir,
 } from '../lib/guard.ts';
-import type { StagingManifest } from '../lib/manifest.ts';
+import type { Manifest } from '../lib/manifest.ts';
 
 export const apiDir = path.join(rootDir, 'apps/api');
-export const STAGING_CONFIG = path.join(apiDir, 'wrangler.staging.toml');
+export const workerConfig = ({ environment }: Pick<Manifest, 'environment'>) =>
+  path.join(apiDir, `wrangler.${environment}.toml`);
+export const STAGING_CONFIG = workerConfig({ environment: 'staging' });
 export const REQUIRED_SECRETS = [
   'SUPABASE_SERVICE_ROLE_KEY',
   'SUPABASE_JWT_SECRET',
@@ -33,12 +35,12 @@ export async function readWranglerConfig(file = STAGING_CONFIG): Promise<Record<
   const module = await import(pathToFileURL(entry).href);
   const read = module.experimental_readRawConfig ?? module.default?.experimental_readRawConfig;
   if (!read) throw missing('The installed Wrangler cannot read its configuration file');
-  if (!fs.existsSync(file)) throw missing('The staging Wrangler file is missing');
+  if (!fs.existsSync(file)) throw missing('The Wrangler file is missing');
   return read({ config: file }).rawConfig;
 }
 
 /** Exact comparison. A key this function does not know is refused, including env, routes and exports. */
-export function checkWranglerConfig(config: Record<string, any>, manifest: StagingManifest): void {
+export function checkWranglerConfig(config: Record<string, any>, manifest: Manifest): void {
   const { cloudflare, supabase, web } = manifest;
   const expected: Record<string, unknown> = {
     name: cloudflare.workerName,
@@ -92,7 +94,8 @@ export function checkWranglerConfig(config: Record<string, any>, manifest: Stagi
   for (const { class: name } of cloudflare.durableObjects) {
     if (!created.includes(name)) problems.push(`${name} is not created with SQLite storage`);
   }
-  if (problems.length) throw mismatch(`wrangler.staging.toml: ${problems.join('; ')}`);
+  if (problems.length)
+    throw mismatch(`wrangler.${manifest.environment}.toml: ${problems.join('; ')}`);
 }
 
 export interface RunResult {
@@ -102,10 +105,10 @@ export interface RunResult {
 export type WranglerRunner = (args: string[]) => RunResult;
 
 /**
- * Runs the installed Wrangler with the staging account and token only. The empty settings file
+ * Runs the installed Wrangler with the approved account and token only. The empty settings file
  * stops it reading a local .env, and a token is required so it never uses a stored sign-in.
  */
-export function wranglerRunner(manifest: StagingManifest, env: Vars = process.env): WranglerRunner {
+export function wranglerRunner(manifest: Manifest, env: Vars = process.env): WranglerRunner {
   const token = requireVar(env, 'CLOUDFLARE_API_TOKEN');
   refuseOverride(env, 'CLOUDFLARE_ACCOUNT_ID', manifest.cloudflare.accountId);
   refuseOverride(env, 'CF_PAGES_PROJECT_NAME', manifest.cloudflare.pagesProject);
@@ -137,8 +140,8 @@ export function wranglerRunner(manifest: StagingManifest, env: Vars = process.en
   };
 }
 
-/** The token must see the staging account and no other. */
-export function verifyAccount(run: WranglerRunner, manifest: StagingManifest): void {
+/** The token must see the approved account and no other. */
+export function verifyAccount(run: WranglerRunner, manifest: Manifest): void {
   const { status, output } = run(['whoami', '--json']);
   let accounts: Array<{ id?: string }> | undefined;
   try {
@@ -150,7 +153,9 @@ export function verifyAccount(run: WranglerRunner, manifest: StagingManifest): v
     throw missing('Cloudflare did not confirm which account this token belongs to');
   }
   if (accounts.length !== 1 || accounts[0].id !== manifest.cloudflare.accountId) {
-    throw mismatch('This Cloudflare token does not belong only to the staging account');
+    throw mismatch(
+      `This Cloudflare token does not belong only to the ${manifest.environment} account`
+    );
   }
 }
 

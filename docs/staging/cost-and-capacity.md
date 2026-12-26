@@ -1,6 +1,6 @@
 # Staging cost and capacity
 
-**Status:** Estimate from TASK 15 Phase B, 2026-12-23. The load test it describes is not built yet. Prices and limits were read from public pages on that date, in US dollars before tax. Load figures are calculations, not measurements. No account has been checked.
+**Status:** Estimate from TASK 15 Phase B, 2026-12-23. The load test it describes is not built yet. Prices and limits were read from public pages on that date, in US dollars before tax. Load figures are calculations. The [launch plan](../production-launch-plan.md#3-free-limits) has the numbers measured on 2026-12-26.
 
 ## Summary
 
@@ -27,7 +27,7 @@ AI provider use is extra. Set a spending limit on the staging key.
 | Pausing              | After about one week without activity | Likely between test periods                                               |
 | Backups              | None                                  | Rebuild from migrations                                                   |
 
-- **A future production project does not fit** beside development and staging on Free. It should be on a paid plan anyway for backups.
+- **A production project does not fit** beside development and staging while both are active. A paused project does not count, so the [launch plan](../production-launch-plan.md) pauses development. Free has no backups, so the plan brings its own.
 - Pro is $25 a month for each organization and includes $10 of compute credit, which covers one small project. Each further project adds about $10. Moving the current organization to Pro with both projects would cost about $35. Creating a separate paid organization for staging alone would cost about $25.
 - Free projects share processing power, so p95 may vary between runs. If results are unstable, repeat on a paid project before blaming the design.
 
@@ -105,7 +105,7 @@ Each save writes the whole document. That still counts as one row, but takes lon
 - [ ] Mumbai is offered for a new free project.
 - [ ] Which kind of signing key and API keys the new project has.
 - [ ] A new Cloudflare account can use Workers, Durable Objects and Pages without a payment card.
-- [ ] How many rows one save writes.
+- [x] Rows written by the load tests: 32,550 for 162,270 edits in 54 minutes, on 2026-12-26.
 - [ ] Whether 10 ms of CPU is enough for a request that verifies a token.
 - [ ] Whether the limit of 50 outside requests applies to each message or to a longer chain of checks in one room. A busy room could reach it in a long chain.
 - [ ] Where rooms are created when opened from India.

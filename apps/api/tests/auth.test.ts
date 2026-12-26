@@ -8,6 +8,8 @@ const SECRET = 'dev-secret-key-change-in-prod';
 const DATABASE = {
   SUPABASE_URL: 'https://fixture.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'fixture-service-key',
+  EXPECTED_SUPABASE_REF: 'fixture',
+  ALLOWED_ORIGINS: 'https://web.example.invalid',
 };
 
 describe('Worker JWT Authentication Middleware', () => {
@@ -164,8 +166,6 @@ describe('Worker JWT Authentication Middleware', () => {
       {
         ...DATABASE,
         ENVIRONMENT: 'staging',
-        EXPECTED_SUPABASE_REF: 'fixture',
-        ALLOWED_ORIGINS: 'https://web.example.invalid',
         SUPABASE_JWT_SECRET: SECRET,
       } as any
     );

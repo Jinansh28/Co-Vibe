@@ -10,37 +10,40 @@ import {
   refuseOverride,
   requireVar,
   rootDir,
+  settingName,
   sha256,
 } from '../lib/guard.ts';
-import { manifestChecksum, type StagingManifest } from '../lib/manifest.ts';
+import { manifestChecksum, type Manifest } from '../lib/manifest.ts';
 
 export const webDir = path.join(rootDir, 'apps/web');
-export const distDir = path.join(webDir, 'dist-staging');
+export const distDir = ({ environment }: Manifest) => path.join(webDir, `dist-${environment}`);
 export const RECORD = 'covibe-build.json';
 
 export interface BuildRecord {
-  environment: 'staging';
+  environment: Manifest['environment'];
   commit: string;
   manifest: string;
   files: string;
 }
 
-export function checkPublishableKey(key: string): string {
+export function checkPublishableKey(
+  key: string,
+  name = 'STAGING_SUPABASE_PUBLISHABLE_KEY'
+): string {
   if (!/^sb_publishable_[\w-]{10,}$/.test(key)) {
-    throw mismatch('STAGING_SUPABASE_PUBLISHABLE_KEY must be a public sb_publishable_ key');
+    throw mismatch(`${name} must be a public sb_publishable_ key`);
   }
   return key;
 }
 
 /** Everything the browser build receives. All of it becomes public JavaScript. */
-export function webSettings(manifest: StagingManifest, env: Record<string, string | undefined>) {
+export function webSettings(manifest: Manifest, env: Record<string, string | undefined>) {
+  const keyName = settingName(manifest.environment, 'SUPABASE_PUBLISHABLE_KEY');
   refuseOverride(env, 'VITE_SUPABASE_URL', manifest.supabase.url);
   refuseOverride(env, 'VITE_API_URL', manifest.cloudflare.workerUrl);
   return {
     VITE_SUPABASE_URL: manifest.supabase.url,
-    VITE_SUPABASE_ANON_KEY: checkPublishableKey(
-      requireVar(env, 'STAGING_SUPABASE_PUBLISHABLE_KEY')
-    ),
+    VITE_SUPABASE_ANON_KEY: checkPublishableKey(requireVar(env, keyName), keyName),
     VITE_API_URL: manifest.cloudflare.workerUrl,
     VITE_RUNTIME_URL: manifest.runtime.endpoint,
   };
@@ -59,12 +62,12 @@ export function filesChecksum(dir: string): string {
   const lines = listFiles(dir)
     .filter((name) => name !== RECORD)
     .map((name) => `${name} ${sha256(fs.readFileSync(path.join(dir, name)))}`);
-  if (!lines.length) throw missing('The staging web build is empty');
+  if (!lines.length) throw missing('The web build is empty');
   return sha256(lines.join('\n'));
 }
 
 /** Reads the finished files, because the values given to Vite do not prove what was built. */
-export function scanBuild(dir: string, manifest: StagingManifest): void {
+export function scanBuild(dir: string, manifest: Manifest): void {
   const text = listFiles(dir)
     .filter((name) => /\.(js|mjs|html|css|json|map)$/.test(name) && name !== RECORD)
     .map((name) => fs.readFileSync(path.join(dir, name), 'utf8'))
@@ -77,7 +80,14 @@ export function scanBuild(dir: string, manifest: StagingManifest): void {
     ['Worker', manifest.cloudflare.workerUrl],
     ['runtime', manifest.runtime.endpoint],
   ]) {
-    if (!text.includes(value)) throw mismatch(`The web build does not use the staging ${name} URL`);
+    if (!text.includes(value))
+      throw mismatch(`The web build does not use the ${manifest.environment} ${name} URL`);
+  }
+  if (
+    manifest.environment === 'production' &&
+    /-staging\.[\w.-]*(?:workers|pages)\.dev/.test(text)
+  ) {
+    throw mismatch('The web build contains an address of staging');
   }
   if (/\bsb_secret_[\w-]{8,}/.test(text)) throw mismatch('The web build contains a secret key');
   for (const token of text.match(/\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/g) ?? []) {
@@ -88,12 +98,12 @@ export function scanBuild(dir: string, manifest: StagingManifest): void {
 
 export function checkBuildRecord(
   record: Partial<BuildRecord> | null,
-  manifest: StagingManifest,
+  manifest: Manifest,
   commit: string,
   files?: string
 ): void {
   if (
-    record?.environment !== 'staging' ||
+    record?.environment !== manifest.environment ||
     record.commit !== commit ||
     record.manifest !== manifestChecksum(manifest) ||
     (files !== undefined && record.files !== files)
@@ -102,16 +112,18 @@ export function checkBuildRecord(
   }
 }
 
-export function readBuildRecord(dir = distDir): BuildRecord {
+export function readBuildRecord(manifest: Manifest, dir = distDir(manifest)): BuildRecord {
   try {
     return JSON.parse(fs.readFileSync(path.join(dir, RECORD), 'utf8'));
   } catch {
-    throw missing('There is no staging web build. Run pnpm staging:web:build first');
+    throw missing(
+      `There is no ${manifest.environment} web build. Run pnpm ${manifest.environment}:web:build first`
+    );
   }
 }
 
 export function buildWeb(
-  manifest: StagingManifest,
+  manifest: Manifest,
   commit: string,
   env: Record<string, string | undefined> = process.env
 ): void {
@@ -126,7 +138,9 @@ export function buildWeb(
         '--config',
         'vite.staging.config.ts',
         '--mode',
-        'staging',
+        manifest.environment,
+        '--outDir',
+        path.basename(distDir(manifest)),
       ],
       {
         cwd: webDir,
@@ -134,16 +148,17 @@ export function buildWeb(
         env: childEnv({ ...settings, COVIBE_WEB_ENV_DIR: emptyDir, NODE_ENV: 'production' }, env),
       }
     );
-    if (result.status !== 0) throw new GuardError('failed', 'The staging web build failed');
+    if (result.status !== 0) throw new GuardError('failed', 'The web build failed');
   } finally {
     fs.rmSync(emptyDir, { recursive: true, force: true });
   }
-  scanBuild(distDir, manifest);
+  const dir = distDir(manifest);
+  scanBuild(dir, manifest);
   const record: BuildRecord = {
-    environment: 'staging',
+    environment: manifest.environment,
     commit,
     manifest: manifestChecksum(manifest),
-    files: filesChecksum(distDir),
+    files: filesChecksum(dir),
   };
-  fs.writeFileSync(path.join(distDir, RECORD), `${JSON.stringify(record, null, 2)}\n`);
+  fs.writeFileSync(path.join(dir, RECORD), `${JSON.stringify(record, null, 2)}\n`);
 }
