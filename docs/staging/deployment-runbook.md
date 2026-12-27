@@ -1,6 +1,6 @@
 # Staging deployment runbook
 
-**Latest:** on 2026-12-27 staging got `172490e`. The hosted tests have not run on it yet, see the [task list](../task.md#bug-fixes--2026-12-27).
+**Latest:** on 2026-12-27 staging got `172490e`. All 11 hosted tests [passed](gate-6k-report.md) on it. Gates 7 to 10 are open, see the [task list](../task.md#bug-fixes--2026-12-27).
 
 **Before:** on 2026-12-25 staging got `d6a74e7`, and all hosted tests passed, see the [report](gate-6j-report.md). The status below is older.
 

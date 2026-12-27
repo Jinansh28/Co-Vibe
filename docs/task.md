@@ -3010,6 +3010,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Also:** unused dependencies are removed. `typescript` is a normal dependency of `packages/context`, because it is used while the runtime runs.
 - **Candidate for staging:** `172490e`. CI passed on it, see [testing.md](testing.md#bug-fixes-of-2026-12-27). It has no new database migration.
 - **On staging since 2026-12-27:** the owner published `172490e`, Worker version `a37c2972-d5dd-4fe0-9bb9-d38b5a200ccd`. Checked from outside: health and database are `ok`, all 18 site files match the build, requests without a sign-in get 401, and only the staging site is an allowed origin. The way back is `f8caa8c`. This does not verify any of the bugs.
-- **Next:** the owner starts the hosted tests of gate 6. Then gates 7 to 10 follow with two people.
+- **Gate 6 passed on 2026-12-27** with `172490e`, 11 of 11 hosted tests ([report](staging/gate-6k-report.md)). It shows no regression, and verifies none of these bugs.
+- **Next:** decide about [BUG-093](bugs.md#bug-093--a-busy-room-delivers-text-late). Gate 8 cannot pass before that. Then gates 7 to 10 follow, 7 and 9 with two people.
 - **Decision needed:** Run offers Python, C, C++, Go, Rust and shell files, but the command rules of the runtime refuse these programs (BUG-068).
 - **Production:** no update before CI and the hosted tests on staging have passed with these changes.

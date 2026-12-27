@@ -1887,6 +1887,8 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 **Evidence:** local tests only. The database and the browser were simulated, and Docker too except where the table says otherwise. Nothing here was checked on staging or production.
 
+**Staging, 2026-12-27:** staging runs these fixes (`172490e`), and all 11 hosted tests [passed](staging/gate-6k-report.md). They show no regression in what they cover, but none of them tests one of these bugs. All of them stay "staging pending".
+
 | Bug     | Fix                                                                                                                                                                                                                                                    | Test                                                                                                                                 |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | BUG-058 | Invalid requests get an error, and the runtime goes on                                                                                                                                                                                                 | `pairing.test.ts`                                                                                                                    |
@@ -1924,3 +1926,19 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 | BUG-090 | The editor uses the line endings of the shared text. A text with both kinds gets `\n`, also if two people repair it at once                                                                                                                            | `lineEndings.test.ts` with the real Monaco text model and two documents. It failed before for a new file shared by Windows and Linux |
 | BUG-091 | Node.js runs `.ts` files itself. A project that lists `tsx` uses its own copy. Nothing is downloaded, because the sandbox has no network                                                                                                               | `AppLayout.test.tsx`, `commandPolicy.test.ts`. The commands were tried by hand in a container without network                        |
 | BUG-092 | The terminal says that the runtime does not allow the command, and names what it allows                                                                                                                                                                | `executeCommand.test.ts`                                                                                                             |
+
+## BUG-093 — A busy room delivers text late
+
+**Status:** OPEN, needs a decision. Found on 2026-12-27 by reading the code before gate 8. Not measured on staging.
+
+**Severity:** S2. No text is lost, but the agreed limit of 300 ms (p95, BUG-026) is missed in busy rooms.
+
+**Cause:** since `15a5b74`, a room pauses after each batch once the owner's projects have saved 3,000 rows on that day: 1 second, and 5 seconds from 8,000 rows. This protects the daily free limit. `RoomAuthorizationQueue.run()` waits for the pause before it takes the next batch, and a batch contains everything: edits, cursors and joining. So not only saving waits, but also the delivery to other people. The [launch plan](production-launch-plan.md) describes this delay and expects it after about 5 minutes of typing without a break.
+
+**Why no gate found it:** gate 8 passed with `13e1d90`, before the pause existed. A run of gate 8 takes about 6.5 minutes, and all three runs use one owner. With the pause, they cannot pass.
+
+**Proposed fix:** pause only the saving. Edits are still checked for permission and delivered at once, and the room saves the newest text when the pause ends. The number of saved rows stays the same.
+
+**Risk of the fix:** today, text is saved before others see it. Then, up to 5 seconds of delivered text would not be saved yet. If the room stops in that time, the browsers that are still open send it again when they reconnect. Text is lost only if all of them are closed in that time too. The room should therefore save at once when the last person leaves.
+
+**Acceptance:** with the pause active, edits arrive without it, the row count stays within the limit, a room that restarts during a pause gets the text back from an open browser, a removed member still cannot write, and gate 8 passes.
