@@ -73,6 +73,15 @@ describe('Limit for trying collaboration codes', () => {
     expect((await join('guesser', joinCode)).status).toBe(201);
   });
 
+  it('does not count right codes, also not after a restart', async () => {
+    for (let i = 0; i < MAX_JOIN_ATTEMPTS_PER_ACCOUNT - 1; i++) await join('person', 'WRONG1');
+    expect((await join('person', joinCode)).status).toBe(201);
+    for (let i = 0; i < 5; i++) expect((await join('person', joinCode)).status).toBe(409);
+    for (const name of [...rooms.rooms.keys()]) rooms.restart(name);
+    expect((await join('person', 'WRONG1')).status).toBe(404);
+    expect((await join('person', joinCode)).status).toBe(429);
+  });
+
   it('refuses a network that tries with many accounts', async () => {
     const people = Math.ceil(MAX_JOIN_ATTEMPTS_PER_NETWORK / MAX_JOIN_ATTEMPTS_PER_ACCOUNT);
     for (let person = 0; person < people; person++)

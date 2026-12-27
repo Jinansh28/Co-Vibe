@@ -50,6 +50,14 @@ export class DailyBudget {
     }
     return true;
   }
+
+  /** For something that was counted today before it was known not to count. */
+  async giveBack(amount: number): Promise<void> {
+    if (!this.usedToday()) return;
+    this.used = Math.max(0, this.used - amount);
+    this.counted = this.used;
+    await this.storage.put(this.key, { day: this.day, counted: this.counted });
+  }
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

@@ -17,7 +17,7 @@ import type { Env } from '../middleware/auth.js';
 import type { StoredPairing } from '../routes/runtimePairing.js';
 import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../routes/workspaceWs.js';
 import { getProjectService } from '../services/projectService.js';
-import { JOIN_ATTEMPT_PATH } from '../services/joinAttempts.js';
+import { JOIN_ATTEMPT_PATH, type JoinAttempt } from '../services/joinAttempts.js';
 import { roomObject } from '../services/roomObject.js';
 import { MAX_RECORD_BYTES_PER_DAY, ROOM_RECORD_PATH } from '../services/recordBudget.js';
 import { ROOM_MEMBER_CHANGED_PATH } from '../services/roomAccess.js';
@@ -463,8 +463,9 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     }
 
     if (new URL(request.url).pathname === JOIN_ATTEMPT_PATH) {
-      const { limit } = await request.json<{ limit: number }>();
-      const counted = await this.joinAttempts.limitTo(limit).take(1);
+      const { limit, giveBack } = await request.json<JoinAttempt>();
+      if (giveBack) await this.joinAttempts.giveBack(1);
+      const counted = giveBack || (await this.joinAttempts.limitTo(limit).take(1));
       return new Response(null, { status: counted ? 204 : 429 });
     }
 

@@ -318,7 +318,8 @@ export async function startFakeSupabase() {
         const sign = direction === 'desc' ? -1 : 1;
         rows.sort((a, b) => sign * String(a[column]).localeCompare(String(b[column])));
       }
-      return answer(200, rows);
+      const limit = url.searchParams.get('limit');
+      return answer(200, limit === null ? rows : rows.slice(0, Number(limit)));
     }
     if (method === 'POST') {
       const now = new Date().toISOString();

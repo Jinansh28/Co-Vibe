@@ -4,7 +4,7 @@ import { roomObject } from './roomObject.js';
 
 /** Only the Worker can reach the counting object, and its public route never forwards this path. */
 export const JOIN_ATTEMPT_PATH = '/internal/join-attempt';
-/** How often one account may try a collaboration code in a day, right or wrong. */
+/** How often one account may try a wrong collaboration code in a day. */
 export const MAX_JOIN_ATTEMPTS_PER_ACCOUNT = 20;
 /** The same for one network, against many accounts. An office or a school can share one. */
 export const MAX_JOIN_ATTEMPTS_PER_NETWORK = 200;
@@ -28,47 +28,76 @@ async function counterName(kind: string, value: string): Promise<string> {
   return `join-${kind}:${Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
+export interface JoinAttempt {
+  limit: number;
+  giveBack?: boolean;
+}
+
 /**
  * Counts this attempt before the code is looked up, so requests at the same moment cannot get past
- * the limit. Returns the refusal. If the attempt cannot be counted, it is refused too.
+ * the limit. If the attempt cannot be counted, it is refused too. An attempt with a right code does
+ * not count in the end, so a class or an office can join many projects from one network.
  */
-export async function refuseJoinAttempt(c: Context<Env>, userId: string): Promise<Response | null> {
+export async function countJoinAttempt(
+  c: Context<Env>,
+  userId: string
+): Promise<{ refusal: Response } | { giveBack: () => Promise<void> }> {
   const rooms = c.env?.WORKSPACE_ROOM;
   // Hosted Workers always have this binding. Only development and tests run without it.
-  if (!rooms) return null;
+  if (!rooms) return { giveBack: async () => {} };
+  const send = async (name: string, attempt: JoinAttempt) => {
+    const answer = await roomObject(rooms, name, c.env).fetch(
+      new Request('https://room' + JOIN_ATTEMPT_PATH, {
+        method: 'POST',
+        body: JSON.stringify(attempt),
+      })
+    );
+    if (!answer.ok && answer.status !== 429) throw new Error(`HTTP ${answer.status}`);
+    return answer.ok;
+  };
+  const notCounted = (err: unknown) =>
+    console.error('An attempt to join was not counted correctly', {
+      error: err instanceof Error ? err.message : String(err),
+    });
   const address = c.req.header('CF-Connecting-IP');
-  const counters: Array<[kind: string, value: string, limit: number]> = [
-    ['account', userId, MAX_JOIN_ATTEMPTS_PER_ACCOUNT],
-  ];
-  if (address) counters.push(['network', networkOf(address), MAX_JOIN_ATTEMPTS_PER_NETWORK]);
   try {
+    const counters = [
+      { name: await counterName('account', userId), limit: MAX_JOIN_ATTEMPTS_PER_ACCOUNT },
+    ];
+    if (address)
+      counters.push({
+        name: await counterName('network', networkOf(address)),
+        limit: MAX_JOIN_ATTEMPTS_PER_NETWORK,
+      });
     // One after the other, so an account at its limit does not use up its network.
-    for (const [kind, value, limit] of counters) {
-      const answer = await roomObject(rooms, await counterName(kind, value), c.env).fetch(
-        new Request('https://room' + JOIN_ATTEMPT_PATH, {
-          method: 'POST',
-          body: JSON.stringify({ limit }),
-        })
-      );
-      if (answer.status === 429)
-        return c.json(
+    for (const { name, limit } of counters) {
+      if (await send(name, { limit })) continue;
+      return {
+        refusal: c.json(
           {
             error: 'Too Many Requests',
             code: 'JOIN_LIMIT',
             message: 'Too many collaboration codes were tried today. Try again after 00:00 UTC.',
           },
           429
-        );
-      if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+        ),
+      };
     }
-    return null;
+    return {
+      giveBack: async () => {
+        // The person has joined already, so a failure here must not become the answer.
+        await Promise.all(
+          counters.map(({ name, limit }) => send(name, { limit, giveBack: true }))
+        ).catch(notCounted);
+      },
+    };
   } catch (err) {
-    console.error('An attempt to join was not counted', {
-      error: err instanceof Error ? err.message : String(err),
-    });
-    return c.json(
-      { error: 'Service Unavailable', message: 'Joining is not possible right now. Try again.' },
-      503
-    );
+    notCounted(err);
+    return {
+      refusal: c.json(
+        { error: 'Service Unavailable', message: 'Joining is not possible right now. Try again.' },
+        503
+      ),
+    };
   }
 }

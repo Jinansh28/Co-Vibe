@@ -6,7 +6,7 @@ import {
 } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import { getProjectService, type ChangeMemberResult } from '../services/projectService.js';
-import { refuseJoinAttempt } from '../services/joinAttempts.js';
+import { countJoinAttempt } from '../services/joinAttempts.js';
 import { closeMemberSockets } from '../services/roomAccess.js';
 
 export const projectRoutes = new Hono<Env>();
@@ -136,8 +136,8 @@ projectRoutes.post('/join', async (c) => {
     );
   }
 
-  const refusal = await refuseJoinAttempt(c, authUser.sub);
-  if (refusal) return refusal;
+  const attempt = await countJoinAttempt(c, authUser.sub);
+  if ('refusal' in attempt) return attempt.refusal;
 
   const service = getProjectService(c.env);
   const result = await service.joinProjectByCode(
@@ -149,6 +149,7 @@ projectRoutes.post('/join', async (c) => {
   if (result.status === 'not_found') {
     return c.json({ error: 'Not Found', message: 'Invalid or expired collaboration code' }, 404);
   }
+  await attempt.giveBack();
   if (result.status === 'already_member') {
     return c.json({ error: 'Conflict', message: 'You are already a member of this project' }, 409);
   }

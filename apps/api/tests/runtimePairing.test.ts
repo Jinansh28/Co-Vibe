@@ -46,6 +46,7 @@ describe('Runtime pairing Worker and daemon exchange', () => {
             room = new WorkspaceRoom(
               {
                 blockConcurrencyWhile: async (fn: () => Promise<void>) => fn(),
+                getWebSockets: () => [],
                 storage: {
                   get: async (key: string) => storage.get(key),
                   put: async (key: string, value: unknown) => {
