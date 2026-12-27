@@ -1488,6 +1488,7 @@ Run on Windows, one file after the other. **Production was not contacted**, and 
 
 **Linux CI, commit `172490e` with one later change to a workflow file:** 1,823 tests passed and 1 was skipped, with 86.9% of the lines covered ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52118677114)). Format, lint, build, types and the migrations on a throwaway database passed too. This includes real Docker, but nothing hosted.
 
+- **Browser tests on Linux:** 5 passed and 1 was skipped, with simulated answers ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52120567957)). The skipped one needs a real runtime on the computer.
 - **Two earlier runs failed** in `roomClose.test.ts`: a client that left at once got code 1006. The room had started to send a second message on connect. It now sends one. The error did not appear in 300 closed connections on Windows, so only Linux CI shows it.
 
 **Before that, the first fixes only:**
