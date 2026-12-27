@@ -58,6 +58,9 @@ export const useFileTreeStore = create<FileTreeState>((set) => ({
     }),
 }));
 
+/** A large project on a slow disk needs a while. A runtime that is not there is noticed at once. */
+const FILE_LIST_TIMEOUT_MS = 10_000;
+
 export function useFiles(workspaceId?: string | null) {
   const workspaceKey = workspaceId || '__default__';
   const fileTree = useFileTreeStore((s) => s.treesByWorkspace[workspaceKey] ?? EMPTY_TREE);
@@ -70,7 +73,7 @@ export function useFiles(workspaceId?: string | null) {
     store.setError(workspaceKey, null);
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
+      const timeoutId = setTimeout(() => controller.abort(), FILE_LIST_TIMEOUT_MS);
 
       const res = await fetchRuntime(
         '/api/v1/files',

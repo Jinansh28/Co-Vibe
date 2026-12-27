@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { dropCachedHistories } from '../agent/agentHistory.js';
 
 /**
  * While the room cannot save, this browser keeps the shared document, so that closing the page
@@ -22,7 +23,13 @@ export function keepUnsavedCopy(userId: string, workspaceId: string, doc: Y.Doc)
     let binary = '';
     for (let at = 0; at < bytes.length; at += 8192)
       binary += String.fromCharCode(...bytes.subarray(at, at + 8192));
-    localStorage.setItem(keyOf(userId, workspaceId), btoa(binary));
+    const copy = btoa(binary);
+    try {
+      localStorage.setItem(keyOf(userId, workspaceId), copy);
+    } catch {
+      dropCachedHistories();
+      localStorage.setItem(keyOf(userId, workspaceId), copy);
+    }
     return true;
   } catch {
     return false;

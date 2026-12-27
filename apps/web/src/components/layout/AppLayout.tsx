@@ -358,7 +358,14 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
       store.setActiveSession(id);
       store.setDrawerTab(type);
       setIsTerminalOpen(true);
-      return executeCommand(id, cmd, args, workspaceId);
+      const exitCode = await executeCommand(id, cmd, args, workspaceId);
+      // The sandbox contains Node.js. Other languages need an image that has them.
+      if (exitCode === 126 || exitCode === 127)
+        store.appendLine(id, {
+          stream: 'system',
+          chunk: `[Note] "${cmd}" is probably not installed in the sandbox. The runtime setting SANDBOX_DOCKER_IMAGE selects an image that contains it.\n`,
+        });
+      return exitCode;
     },
     [workspaceId, readOnly, setIsTerminalOpen]
   );
@@ -462,8 +469,9 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
   const handleRunProject = useCallback(async () => {
     if (readOnly) return;
     // Auto-save the active file before running so we execute the latest code
-    if (saveActiveFile) {
-      await saveActiveFile();
+    if (saveActiveFile && (await saveActiveFile()) === false) {
+      notify?.('Your latest changes could not be saved, so the file was not run.', 'error');
+      return;
     }
 
     if (activeFilePath) {
@@ -491,9 +499,8 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
           `Run: ${fileLabel}`
         );
         if (exitCode === 0) {
-          const exeName = navigator.userAgent.includes('Windows') ? 'main.exe' : './main.exe';
           const sessionId = useTerminalStore.getState().activeSessionId;
-          runCommand(exeName, [], `Run: ${fileLabel}`, 'terminal', sessionId);
+          runCommand('./main.exe', [], `Run: ${fileLabel}`, 'terminal', sessionId);
         }
       } else if (activeFilePath.endsWith('.cpp')) {
         const exitCode = await runCommand(
@@ -502,9 +509,8 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
           `Run: ${fileLabel}`
         );
         if (exitCode === 0) {
-          const exeName = navigator.userAgent.includes('Windows') ? 'main.exe' : './main.exe';
           const sessionId = useTerminalStore.getState().activeSessionId;
-          runCommand(exeName, [], `Run: ${fileLabel}`, 'terminal', sessionId);
+          runCommand('./main.exe', [], `Run: ${fileLabel}`, 'terminal', sessionId);
         }
       } else {
         runCommand('npm', ['run', 'dev'], 'npm run dev');
@@ -512,7 +518,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     } else {
       runCommand('npm', ['run', 'dev'], 'npm run dev');
     }
-  }, [runCommand, activeFilePath, saveActiveFile, openPreview, readOnly]);
+  }, [runCommand, activeFilePath, saveActiveFile, openPreview, readOnly, notify]);
 
   const handleRunTests = useCallback(() => {
     runCommand('npm', ['test'], 'npm test', 'tests');

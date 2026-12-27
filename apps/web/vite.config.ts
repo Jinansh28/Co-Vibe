@@ -36,6 +36,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // Every page needs this helper. In the editor's file it would load the editor everywhere.
+          if (id.includes('vite/preload-helper')) return 'vendor';
           if (id.includes('node_modules')) {
             if (id.includes('monaco-editor') || id.includes('@monaco-editor')) {
               return 'monaco-vendor';

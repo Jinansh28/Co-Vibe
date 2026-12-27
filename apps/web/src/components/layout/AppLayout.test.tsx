@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import React from 'react';
+import { NotificationProvider } from '../../context/NotificationContext.js';
 import { AppLayout } from './AppLayout.js';
 import { useEditorStore } from '../../features/editor/useEditorStore.js';
 import { useDiagnosticsStore } from '../../features/editor/useDiagnosticsStore.js';
@@ -445,5 +446,58 @@ describe('AppLayout IDE Shell Grid', () => {
       })
     );
     fetchSpy.mockRestore();
+  });
+
+  describe('Run', () => {
+    const commands: Array<{ cmd: string; args: string[] }> = [];
+    let exitCodes: number[];
+    beforeEach(() => {
+      commands.length = 0;
+      exitCodes = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        if (!String(url).endsWith('/api/v1/exec')) return Response.json({ ok: true });
+        commands.push(JSON.parse(String(init?.body)));
+        const exitCode = exitCodes.shift() ?? 0;
+        return new Response(JSON.stringify({ stream: 'exit', exitCode }) + '\n');
+      });
+    });
+    afterEach(() => {
+      useEditorStore.setState({ activeFilePath: null, openFiles: [], saveActiveFile: null });
+      vi.restoreAllMocks();
+    });
+    const run = (activeFilePath: string, saveActiveFile: () => Promise<boolean>) => {
+      useEditorStore.setState({ activeFilePath, openFiles: [activeFilePath] });
+      render(
+        <NotificationProvider>
+          <AppLayout initialTerminalOpen={true} />
+        </NotificationProvider>
+      );
+      // The editor registers its own save function when it appears.
+      act(() => useEditorStore.setState({ saveActiveFile }));
+      fireEvent.click(screen.getByRole('button', { name: /Run Project/i }));
+    };
+
+    it('starts a C program where the sandbox finds it, also from Windows (BUG-068)', async () => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0)');
+      run('main.c', async () => true);
+      await waitFor(() => expect(commands).toHaveLength(2));
+      expect(commands[1].cmd).toBe('./main.exe');
+    });
+
+    it('says why a language does not run', async () => {
+      exitCodes = [127];
+      run('main.py', async () => true);
+      await waitFor(() =>
+        expect(JSON.stringify(useTerminalStore.getState().sessions)).toContain(
+          'SANDBOX_DOCKER_IMAGE'
+        )
+      );
+    });
+
+    it('does not run old code after a failed save (BUG-070)', async () => {
+      run('script.js', async () => false);
+      expect(await screen.findByText(/could not be saved, so the file was not run/)).toBeDefined();
+      expect(commands).toEqual([]);
+    });
   });
 });

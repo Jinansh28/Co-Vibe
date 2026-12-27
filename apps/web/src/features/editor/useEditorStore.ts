@@ -39,8 +39,9 @@ interface EditorState {
   openFile: (filePath: string) => void;
   closeFile: (filePath: string) => void;
   setActiveFile: (filePath: string) => void;
-  saveActiveFile: (() => Promise<void>) | null;
-  registerSaveHandler: (handler: (() => Promise<void>) | null) => void;
+  /** Resolves with false if the changes of the file are not saved. */
+  saveActiveFile: (() => Promise<boolean | void>) | null;
+  registerSaveHandler: (handler: (() => Promise<boolean | void>) | null) => void;
   getActiveContent: (() => string) | null;
   registerGetActiveContent: (getter: (() => string) | null) => void;
   updateActiveContent: ((content: string) => void) | null;

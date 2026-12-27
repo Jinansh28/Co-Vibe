@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { useTerminalStore } from './useTerminalStore.js';
+import { MAX_TERMINAL_LINES, useTerminalStore } from './useTerminalStore.js';
 
 describe('useTerminalStore', () => {
   beforeEach(() => {
@@ -119,5 +119,16 @@ describe('useTerminalStore', () => {
     expect(state.sessions[0].id).toBe('default');
     expect(state.sessions[0].isRunning).toBe(false);
     expect(state.sessions[0].lines).toEqual([]);
+  });
+
+  it('keeps the newest output of a command that never stops writing (BUG-082)', () => {
+    const { appendLine } = useTerminalStore.getState();
+    for (let i = 0; i < MAX_TERMINAL_LINES * 2; i++)
+      appendLine('default', { stream: 'stdout', chunk: String(i) });
+    const { lines } = useTerminalStore.getState().sessions[0];
+    expect(lines.length).toBeLessThanOrEqual(MAX_TERMINAL_LINES + 1);
+    expect(lines[0].chunk).toContain('not shown');
+    expect(lines.filter(({ stream }) => stream === 'system')).toHaveLength(1);
+    expect(lines.at(-1)?.chunk).toBe(String(MAX_TERMINAL_LINES * 2 - 1));
   });
 });

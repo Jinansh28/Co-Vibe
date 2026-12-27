@@ -20,7 +20,8 @@ function roleTitle(role: string) {
 }
 export function Avatar({ participant }: { participant: Participant }) {
   const initials = participant.name
-    .split(/\\s+/)
+    .split(/\s+/)
+    .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join('');
