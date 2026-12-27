@@ -38,7 +38,7 @@ function generateUUID(): string {
 /** Whoever knows this code can join as an editor, so it must not be predictable. */
 function newJoinCode(): string {
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  return Array.from({ length: 6 }, () => letters[crypto.randomInt(letters.length)]).join('');
+  return Array.from({ length: 10 }, () => letters[crypto.randomInt(letters.length)]).join('');
 }
 
 export { isValidUuid };
@@ -364,11 +364,10 @@ export class SupabaseProjectService implements IProjectService {
       updated_at: now,
     };
 
-    const { data: created, error } = await this.client
-      .from('users')
-      .insert(newUser)
-      .select('*')
-      .single();
+    const insert = () => this.client.from('users').insert(newUser).select('*').single();
+    let { data: created, error } = await insert();
+    if (error?.code === '23505' && (await this.releaseEmail(authUserId, email)))
+      ({ data: created, error } = await insert());
 
     if (error || !created) {
       if (this.tableMissing(error)) {
@@ -386,6 +385,28 @@ export class SupabaseProjectService implements IProjectService {
     }
 
     return mapUser(created);
+  }
+
+  /**
+   * Somebody who changed their address still has the old one in this table, and a new person with
+   * that address could not be saved. The old row gets the address that its own account has now. It
+   * is never given to the new person. True if the address is free afterwards.
+   */
+  private async releaseEmail(authUserId: string, email: string): Promise<boolean> {
+    const { data: holder } = await this.client
+      .from('users')
+      .select('id, auth_user_id')
+      .eq('email', email)
+      .maybeSingle();
+    if (!holder || holder.auth_user_id === authUserId) return false;
+    const account = await this.client.auth.admin.getUserById(holder.auth_user_id);
+    const current = account.data?.user?.email;
+    if (account.error || !current || current.toLowerCase() === email.toLowerCase()) return false;
+    const { error } = await this.client
+      .from('users')
+      .update({ email: current, updated_at: new Date().toISOString() })
+      .eq('id', holder.id);
+    return !error;
   }
 
   public async createProject(

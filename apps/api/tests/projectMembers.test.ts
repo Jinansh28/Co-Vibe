@@ -114,7 +114,7 @@ describe('Project member management', () => {
     const response = await remove('owner', 'editor');
     expect(response.status).toBe(200);
     const { joinCode: replaced } = (await response.json()) as { joinCode: string };
-    expect(replaced).toMatch(/^[A-Z0-9]{6}$/);
+    expect(replaced).toMatch(/^[A-Z0-9]{10}$/);
     expect(replaced).not.toBe(joinCode);
 
     expect((await call('editor', 'GET', `/${projectId}`)).status).toBe(403);

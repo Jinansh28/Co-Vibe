@@ -390,6 +390,9 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-084** | A repair sees the files from before the agent's changes                                                                                     | S2       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-085** | The sign-in page downloads the whole code editor                                                                                            | S3       | Web                                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-086** | The logs of the hosted Workers keep whole request addresses                                                                                 | S3       | Operations                                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-087** | Stopping a command while it starts can end the runtime                                                                                      | S3       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-088** | A person cannot use the site if somebody else had their e-mail address before                                                               | S2       | API Worker                                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-089** | Collaboration codes are short                                                                                                               | S3       | API Worker                                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 
 **Staging, at the end of 2026-12-26.** Staging runs `f8caa8c`. BUG-054 and BUG-055 are verified there. The next paragraph is the state before.
 
@@ -1877,7 +1880,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 **Tests:** `tests/e2e/collaboration-presence.spec.ts` types as a Viewer on line 1 in a real browser and checks that nothing covers the message. It failed before the fix and passes now. The server is simulated in it. `MonacoEditor.test.tsx` keeps the setting.
 
-## BUG-058 to BUG-086 — Findings of 2026-12-27
+## BUG-058 to BUG-089 — Findings of 2026-12-27
 
 **Evidence:** local tests only. The database and the browser were simulated, and Docker too except where the table says otherwise. Nothing here was checked on staging or production.
 
@@ -1912,3 +1915,6 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 | BUG-084 | The context follows what the agent writes, and reads symbols of code files only                               | `regressions.test.ts`, `retrieval.test.ts`                                                                                         |
 | BUG-085 | The editor is a separate part and is fetched after the sign-in                                                | `App.test.tsx`, and the files of the build                                                                                         |
 | BUG-086 | `redact_query_string` in both hosted Worker files. The check before a deployment requires it                  | `staging.test.ts`, `production.test.ts`. The logs of a hosted Worker were not looked at                                            |
+| BUG-087 | The stop waits until Docker has started the command, and then ends it                                         | `processManager.test.ts`, reproduced first with a simulated Docker. The other stops pass with real Docker                          |
+| BUG-088 | The old entry gets the address that its account has now. The two accounts are never connected                 | `supabaseProjectService.test.ts`, reproduced first with a simulated database                                                       |
+| BUG-089 | New codes have 10 characters. Existing codes keep working                                                     | `projectMembers.test.ts`                                                                                                           |
