@@ -93,9 +93,9 @@ describe('SIMULATED: a runtime that the Worker does not accept (BUG-040)', () =>
     const { token } = await pairScriptedRuntime(fixture, bob, workspaceId);
     let attempts = 0;
     class Counted extends WebSocket {
-      constructor(url: string) {
+      constructor(...args: [url: string, options?: never]) {
         attempts++;
-        super(url);
+        super(...args);
       }
     }
     const client = new WorkerClient({

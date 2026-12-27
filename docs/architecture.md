@@ -2848,7 +2848,7 @@ The supplied technical design selects this exact technology family and explicitl
 | Member is removed before the snapshot that authorizes an update | Does not receive that update                               |
 | Promotion commits before the snapshot                           | Write accepted                                             |
 
-**Processing order:** Close sockets of removed members, drop denied writes, apply allowed writes, save, broadcast to users the same snapshot confirmed, then answer document requests. If the save fails, collaborators still receive the update with the BUG-029 warning.
+**Processing order:** Close sockets of removed members, drop denied writes, apply allowed writes, broadcast to users the same snapshot confirmed, then answer document requests. Saving follows on its own schedule, see ADR-022. If the save fails, collaborators still have the update and see the BUG-029 warning.
 
 **Denied access:** Close code 4403. The client does not reconnect until it has read its role again. A viewer's automatic handshake reply is dropped without closing.
 
@@ -3194,6 +3194,24 @@ After the start, the sandbox must run as that account and see the same owner of 
 ---
 
 # 55. Scalability Architecture
+
+## ADR-022 — A room delivers at once and saves on its own schedule
+
+**Status:** Accepted on 2026-12-27 (BUG-093).
+
+**Context:** A pause between saves protects the daily limit of written rows. It sat in the queue that also delivers edits, so in the rooms of a busy owner everything arrived up to 5 seconds late.
+
+**Decision:**
+
+- After the permission check, an edit is applied and delivered at once. Then the room requests a save.
+- One save runs at a time. Requests during a save or a pause become one later save, which contains all of them. The length of the pause and the count of rows are unchanged.
+- When the last person leaves, the room saves without waiting for the pause.
+- A client that needs certainty asks for a receipt. The room answers after a save that contains everything it received before the question, and says honestly if that save failed. The site deletes its emergency copy only after a positive receipt.
+- If a save failed and the room then slept, it asks the connected browsers for their text when it wakes. Yjs merges it without doubling.
+
+**Consequences:** Up to 5 seconds of text can be visible and not yet saved. It is lost only if the room stops in that time and no browser that has the text comes back. Before, that text was not visible to others either. Permission checks are unchanged: nothing is applied or delivered before them.
+
+**Rejected:** saving each edit as its own row (several times more rows), and keeping the delay (misses the 300 ms target).
 
 ## 1 user
 
