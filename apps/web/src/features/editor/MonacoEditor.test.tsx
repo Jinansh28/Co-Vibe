@@ -27,6 +27,8 @@ describe('Monaco Editor Configuration (editorConfig)', () => {
     expect(DEFAULT_EDITOR_OPTIONS.minimap).toEqual({ enabled: true });
     expect(DEFAULT_EDITOR_OPTIONS.theme).toBe('vs-dark');
     expect(DEFAULT_EDITOR_OPTIONS.tabSize).toBe(2);
+    // BUG-057: without it, a message on line 1 is hidden below the tab bar.
+    expect(DEFAULT_EDITOR_OPTIONS.fixedOverflowWidgets).toBe(true);
   });
 
   it('detects language correctly from file paths and extensions', () => {
