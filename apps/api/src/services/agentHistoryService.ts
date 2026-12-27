@@ -286,6 +286,9 @@ async function saveProgress(
   );
 }
 
+/** The page shows the newest ones. A longer list would make each opening of it slower. */
+export const MAX_LISTED_TASKS = 50;
+
 export interface IAgentHistoryService {
   reset(): void;
   getTaskWorkspaceId(taskId: string): Promise<string | null>;
@@ -504,7 +507,8 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
       .from('agent_tasks')
       .select('*')
       .eq('workspace_id', workspaceId)
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(MAX_LISTED_TASKS);
 
     if (this.tableMissing(error)) {
       return this.fallback.listWorkspaceTasks(workspaceId);
@@ -521,7 +525,7 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
     this.assertDetailAvailable('list agent runs', runsErr);
     const { data: changeSets, error: changesErr } = await this.client
       .from('change_sets')
-      .select('id, task_id, patch, changed_files')
+      .select('id, task_id, changed_files')
       .in('task_id', taskIds);
     this.assertDetailAvailable('list change sets', changesErr);
 
@@ -548,9 +552,8 @@ export class SupabaseAgentHistoryService implements IAgentHistoryService {
         cancelling: Boolean(taskRuns[0]?.cancel_requested_at && !taskRuns[0].completed_at),
         createdAt: t.created_at,
         runCount: taskRuns.length,
-        hasDiff:
-          taskChanges.length > 0 &&
-          taskChanges.some((cs: any) => Boolean(cs.patch || cs.changed_files?.length)),
+        // The patches can be large, and this list only needs to know that there is one.
+        hasDiff: taskChanges.length > 0,
         changedFiles: allFiles.length > 0 ? Array.from(new Set(allFiles)) : undefined,
       };
     });

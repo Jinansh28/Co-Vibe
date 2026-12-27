@@ -184,6 +184,32 @@ describe('Room document persistence (BUG-029)', () => {
     expect([...stored.keys()]).toEqual(['docState']);
   });
 
+  it('does not save again when a browser repeats what the room knows (BUG-080)', async () => {
+    const { room, join } = createRoom();
+    const editor = await join();
+    const state = Y.encodeStateAsUpdate(documentOf(1000));
+    await send(room, editor, state);
+    put.mockClear();
+    await send(room, editor, state);
+    await send(room, await join(), state);
+    expect(put).not.toHaveBeenCalled();
+    expect(await afterRestart()).toHaveLength(textIn(state));
+  });
+
+  it('saves an edit that waits for an earlier one', async () => {
+    const { room, join } = createRoom();
+    const editor = await join();
+    const doc = new Y.Doc();
+    const updates: Uint8Array[] = [];
+    doc.on('update', (update: Uint8Array) => updates.push(update));
+    doc.getText('a.ts').insert(0, 'first ');
+    doc.getText('a.ts').insert(6, 'second');
+    await send(room, editor, updates[1]);
+    const restarted = createRoom();
+    await send(restarted.room, await restarted.join(), updates[0]);
+    expect(await afterRestart()).toBe('first second');
+  });
+
   describe('limit of a day', () => {
     const insert = (doc: Y.Doc, text: string) => {
       const before = Y.encodeStateVector(doc);

@@ -74,6 +74,8 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   private readonly ownerRows: DailyBudget;
   private readonly records: DailyBudget;
   private saveFailed = false;
+  /** Browsers repeat what the room already knows, and that must not use up the rows of a day. */
+  private changed = false;
   /** 1 when the owner's allowance of the day is nearly used up, 2 when it refused the last save. */
   private saveLimit: 0 | 1 | 2 = 0;
   private workspaceId?: string;
@@ -111,6 +113,7 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
 
     this.ctx.blockConcurrencyWhile(async () => {
       for (const state of await this.saved.load()) Y.applyUpdate(this.doc, state);
+      this.doc.on('update', () => (this.changed = true));
       await this.ownerRows.load();
       await this.records.load();
     });
@@ -266,8 +269,13 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     }
 
     // Without new edits, the regular check tries a failed save again.
-    if (applied.length > 0 || (this.saveFailed && batch.some(({ kind }) => kind === 'sweep'))) {
-      const statusChanged = await this.saveDocument();
+    const retry = this.saveFailed && batch.some(({ kind }) => kind === 'sweep');
+    if (applied.length > 0 || retry) {
+      // An edit that waits for an earlier one is part of the state, but does not change the text yet.
+      const { pendingStructs, pendingDs } = this.doc.store;
+      const toSave = this.changed || this.saveFailed || pendingStructs || pendingDs;
+      this.changed = false;
+      const statusChanged = toSave ? await this.saveDocument() : false;
       for (const { socket, frame } of applied) this.broadcast(socket, frame, check);
       if (statusChanged) this.broadcast(null, this.saveStatusMessage(), check);
     }

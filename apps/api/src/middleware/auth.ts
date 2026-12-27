@@ -200,10 +200,7 @@ export const authMiddleware: MiddlewareHandler<Env> = async (c, next) => {
 
   if (!token) {
     token =
-      getCookie(c, 'sb-access-token') ||
-      getCookie(c, 'access_token') ||
-      getCookie(c, 'sb:token') ||
-      c.req.query('token');
+      getCookie(c, 'sb-access-token') || getCookie(c, 'access_token') || getCookie(c, 'sb:token');
   }
 
   if (!token) {

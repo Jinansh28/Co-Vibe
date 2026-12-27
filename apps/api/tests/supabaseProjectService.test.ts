@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { SupabaseProjectService } from '../src/services/projectService.js';
+import { parseRepoUrl, SupabaseProjectService } from '../src/services/projectService.js';
 
 describe('SupabaseProjectService Unit Tests', () => {
   let mockSupabase: any;
@@ -198,6 +198,37 @@ describe('SupabaseProjectService Unit Tests', () => {
       expect(result.project.name).toBe('Collab Project');
       expect(result.member.role).toBe('editor');
     }
+  });
+
+  it.each([
+    ['23505', 409, 'already_member'],
+    ['XX000', 500, 'error'],
+  ])('joining twice at the same time, database code %s (BUG-078)', async (code, status, want) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const row = (data: unknown) => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      insert: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data, error: null }),
+      single: vi.fn().mockResolvedValue({ data: null, error: { code, message: 'x' }, status }),
+    });
+    mockSupabase.from.mockImplementation((table: string) =>
+      row(table === 'project_members' ? null : { id: `${table}-1`, name: 'P' })
+    );
+    const result = await service
+      .joinProjectByCode('JOIN99', 'auth-joiner', 'joiner@example.com')
+      .catch(() => ({ status: 'error' }));
+    expect(result.status).toBe(want);
+  });
+
+  it.each([
+    'https://github.com/a/b',
+    'https://notgithub.example/a/b',
+    'https://github.com.example.net/a/b',
+  ])('names the provider of %s by its real host', (url) => {
+    expect(parseRepoUrl(url).provider).toBe(
+      url === 'https://github.com/a/b' ? 'github' : new URL(url).hostname
+    );
   });
 
   it('checkWorkspaceMembership returns ok with role for member and forbidden for non-member', async () => {

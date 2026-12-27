@@ -229,7 +229,7 @@ export function parseRepoUrl(repoUrl: string): {
   const rawRepo = segments[1] || 'repo';
   const repoName = rawRepo.replace(/\.git$/i, '') || rawRepo;
   const host = parsed.hostname.toLowerCase();
-  const provider = host.includes('github') ? 'github' : host;
+  const provider = host === 'github.com' || host === 'www.github.com' ? 'github' : host;
   return {
     provider,
     ownerName,
@@ -1032,19 +1032,20 @@ export class SupabaseProjectService implements IProjectService {
       updated_at: now,
     };
 
-    const { data: createdMember, error: mErr } = await this.client
-      .from('project_members')
-      .insert(memberRow)
-      .select('*')
-      .single();
+    const {
+      data: createdMember,
+      error: mErr,
+      status: mStatus,
+    } = await this.client.from('project_members').insert(memberRow).select('*').single();
 
     if (this.tableMissing(mErr)) {
       return this.fallback.joinProjectByCode(joinCode, authUserId, email);
     }
 
-    if (mErr || !createdMember) {
-      throw new Error(`Failed to join project: ${mErr?.message}`);
-    }
+    // A second click, or a repeated request, already added this person.
+    if (mErr?.code === '23505') return { status: 'already_member' };
+    assertWritten('join project', { error: mErr, status: mStatus });
+    if (!createdMember) throw new WriteError('unknown');
 
     // A removal replaces the code before it deletes the member. If the code is no longer valid now,
     // this may be the removed person with a request that began before, so the join is undone.
