@@ -451,10 +451,15 @@ describe('AppLayout IDE Shell Grid', () => {
   describe('Run', () => {
     const commands: Array<{ cmd: string; args: string[] }> = [];
     let exitCodes: number[];
+    let packageJson: string | undefined;
     beforeEach(() => {
       commands.length = 0;
       exitCodes = [];
       vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        if (String(url).includes('/files/content?path=package.json'))
+          return packageJson === undefined
+            ? Response.json({ ok: false, error: 'Not found' }, { status: 404 })
+            : Response.json({ ok: true, content: packageJson });
         if (!String(url).endsWith('/api/v1/exec')) return Response.json({ ok: true });
         commands.push(JSON.parse(String(init?.body)));
         const exitCode = exitCodes.shift() ?? 0;
@@ -482,6 +487,25 @@ describe('AppLayout IDE Shell Grid', () => {
       run('main.c', async () => true);
       await waitFor(() => expect(commands).toHaveLength(2));
       expect(commands[1].cmd).toBe('./main.exe');
+    });
+
+    // The sandbox has no network, so npx cannot download anything (BUG-091).
+    it.each([
+      ['main.ts', {}, 'node', ['--experimental-strip-types', 'main.ts']],
+      ['main.ts', { devDependencies: { tsx: '4' } }, 'npx', ['--offline', 'tsx', 'main.ts']],
+      ['main.tsx', {}, 'npx', ['--offline', 'tsx', 'main.tsx']],
+    ])('runs %s in a project with %j without a download', async (path, manifest, cmd, args) => {
+      packageJson = JSON.stringify(manifest);
+      run(path, async () => true);
+      await waitFor(() => expect(commands).toHaveLength(1));
+      expect(commands[0]).toMatchObject({ cmd, args });
+    });
+
+    it.each([undefined, '{ broken'])('runs TypeScript if package.json is %s', async (text) => {
+      packageJson = text;
+      run('main.ts', async () => true);
+      await waitFor(() => expect(commands).toHaveLength(1));
+      expect(commands[0].cmd).toBe('node');
     });
 
     it('says why a language does not run', async () => {

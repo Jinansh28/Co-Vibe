@@ -75,6 +75,12 @@ interface AppLayoutProps {
   onBackToDashboard?: () => void;
 }
 
+/** Whether the text of a `package.json` lists tsx, which also runs what Node.js cannot. */
+function listsTsx(packageJson: string): boolean {
+  const { dependencies, devDependencies } = JSON.parse(packageJson);
+  return Boolean(dependencies?.tsx || devDependencies?.tsx);
+}
+
 export function AppLayout(props: AppLayoutProps) {
   const { user } = useAuth();
   // Rooms, runtime grants and local history are all keyed on this value.
@@ -481,7 +487,15 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
       }
       const fileLabel = activeFilePath.split('/').pop() || activeFilePath;
       if (activeFilePath.endsWith('.ts') || activeFilePath.endsWith('.tsx')) {
-        runCommand('npx', ['tsx', activeFilePath], `Run: ${fileLabel}`);
+        // Nothing can be downloaded in the sandbox. Node.js runs TypeScript itself, but not JSX.
+        const useTsx =
+          activeFilePath.endsWith('.tsx') ||
+          (await getFileContent('package.json')
+            .then(listsTsx)
+            .catch(() => false));
+        if (useTsx) runCommand('npx', ['--offline', 'tsx', activeFilePath], `Run: ${fileLabel}`);
+        else
+          runCommand('node', ['--experimental-strip-types', activeFilePath], `Run: ${fileLabel}`);
       } else if (activeFilePath.endsWith('.js') || activeFilePath.endsWith('.jsx')) {
         runCommand('node', [activeFilePath], `Run: ${fileLabel}`);
       } else if (activeFilePath.endsWith('.py')) {
@@ -518,7 +532,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
     } else {
       runCommand('npm', ['run', 'dev'], 'npm run dev');
     }
-  }, [runCommand, activeFilePath, saveActiveFile, openPreview, readOnly, notify]);
+  }, [runCommand, activeFilePath, saveActiveFile, openPreview, readOnly, notify, getFileContent]);
 
   const handleRunTests = useCallback(() => {
     runCommand('npm', ['test'], 'npm test', 'tests');
