@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -120,5 +121,44 @@ describe('the sandbox of a terminal', { timeout: 60_000 }, () => {
     expect((await run('echo two >> src/a.txt && echo new > new.txt')).exitCode).toBe(0);
     expect(git('status', '--porcelain')).toContain('AM src/a.txt');
     expect((await run('echo x >> .git/config')).exitCode).not.toBe(0);
+  });
+
+  it('leaves no sandbox behind, also after the runtime was ended (BUG-069)', async ({ skip }) => {
+    if (!available) skipWithoutDocker(skip);
+    const { project, id: other } = await setup();
+    const workspaceId = `leftover-${Date.now()}`;
+    const exists = (id: string) =>
+      docker.inspectContainer(id).then(
+        () => true,
+        () => false
+      );
+    // Its runtime is ended without a chance to tidy up.
+    const ended = new DockerManager();
+    const leftover = await ended.ensureWorkspaceContainer(workspaceId, project);
+    containers.push(leftover);
+    // The agent names its sandboxes differently. Another run may still use them.
+    const agent = await docker.createContainer({
+      workspaceId,
+      containerName: `covibe-sandbox-${workspaceId}-${randomUUID()}`,
+    });
+    containers.push(agent);
+
+    const next = new DockerManager();
+    const [first, second] = await Promise.all([
+      next.ensureWorkspaceContainer(workspaceId, project),
+      next.ensureWorkspaceContainer(workspaceId, project),
+    ]);
+    containers.push(first);
+    expect(second).toBe(first);
+    expect(first).not.toBe(leftover);
+    expect(await Promise.all([leftover, agent, other, first].map(exists))).toEqual([
+      false,
+      true,
+      true,
+      true,
+    ]);
+
+    await next.removeStartedContainers();
+    expect(await Promise.all([agent, other, first].map(exists))).toEqual([true, true, false]);
   });
 });

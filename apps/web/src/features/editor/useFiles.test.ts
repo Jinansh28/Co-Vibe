@@ -54,6 +54,30 @@ describe('useFiles Hook', () => {
     expect(useFileTreeStore.getState().errorByWorkspace['ws-test']).toContain(expected);
   });
 
+  it('gives a large project ten seconds, then says that the runtime did not answer (BUG-077)', async () => {
+    vi.useFakeTimers();
+    try {
+      global.fetch = vi.fn(
+        (_url, init) =>
+          new Promise<Response>((_, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+          })
+      );
+      const { result } = renderHook(() => useFiles('ws-test'));
+      let done!: Promise<void>;
+      act(() => void (done = result.current.fetchTree()));
+      await act(() => vi.advanceTimersByTimeAsync(9_900));
+      expect(result.current.isLoading).toBe(true);
+      expect(result.current.error).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(200));
+      await act(() => done);
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.error).toContain('did not answer');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('optimistically removes deleted file and syncs with runtime', async () => {
     const mockFiles = [
       { id: 'README.md', name: 'README.md', type: 'file' as const },
