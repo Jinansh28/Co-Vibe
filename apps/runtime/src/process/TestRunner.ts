@@ -10,9 +10,17 @@ export interface FailedSpec {
 export interface TestResult {
   passed: boolean;
   failedSpecs: FailedSpec[];
+  /** The reason why there is no result, so nobody tries to repair the code for it. */
+  notRun?: string;
 }
 
-/** The test command for the text of a `package.json`. Vitest is the default. */
+const NOT_INSTALLED =
+  "The project's test tool is not installed. Install the packages on your computer first, because the sandbox has no network.";
+
+/**
+ * The test command for the text of a `package.json`. Vitest is the default. The sandbox has no
+ * network, and without `--offline` npx would try for over a minute to download a missing tool.
+ */
 export function testCommandFor(packageJson: string | null): string[] {
   let deps: Record<string, unknown> = {};
   try {
@@ -21,9 +29,9 @@ export function testCommandFor(packageJson: string | null): string[] {
   } catch {
     // The default applies.
   }
-  if (!deps['vitest'] && deps['jest']) return ['npx', 'jest', '--json'];
-  if (!deps['vitest'] && deps['mocha']) return ['npx', 'mocha', '--reporter=json'];
-  return ['npx', 'vitest', 'run', '--reporter=json'];
+  if (!deps['vitest'] && deps['jest']) return ['npx', '--offline', 'jest', '--json'];
+  if (!deps['vitest'] && deps['mocha']) return ['npx', '--offline', 'mocha', '--reporter=json'];
+  return ['npx', '--offline', 'vitest', 'run', '--reporter=json'];
 }
 
 export class TestRunner {
@@ -84,7 +92,18 @@ export class TestRunner {
       }
     }
 
-    if (!parsedJson && exitCode !== 0) {
+    for (const failure of Array.isArray(parsedJson?.failures) ? parsedJson.failures : []) {
+      failedSpecs.push({
+        name: failure.fullTitle || failure.title || 'Unknown test',
+        message: failure.err?.stack || failure.err?.message || 'Test failed',
+        file: failure.file ?? undefined,
+      });
+    }
+
+    // Also if there is a report without a failed test, such as for an error outside of the tests.
+    if (failedSpecs.length === 0 && exitCode !== 0) {
+      if (/\bENOTCACHED\b/.test(stderr))
+        return { passed: false, failedSpecs, notRun: NOT_INSTALLED };
       failedSpecs.push({
         name: 'Execution Failed',
         message: combinedOutput.substring(0, 1000).trim(),

@@ -54,6 +54,25 @@ describe('useFiles Hook', () => {
     expect(useFileTreeStore.getState().errorByWorkspace['ws-test']).toContain(expected);
   });
 
+  it('keeps the newest list if an older answer arrives later (BUG-095)', async () => {
+    const answers: Array<(response: Response) => void> = [];
+    global.fetch = vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve)));
+    const list = (...names: string[]) =>
+      Response.json({ ok: true, files: names.map((id) => ({ id, name: id, type: 'file' })) });
+    const { result } = renderHook(() => useFiles('ws-test'));
+    await act(async () => {
+      const older = result.current.fetchTree();
+      const newer = result.current.fetchTree();
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1](list('kept.ts'));
+      await newer;
+      answers[0](list('deleted.ts', 'kept.ts'));
+      await older;
+    });
+    expect(result.current.fileTree.map(({ id }) => id)).toEqual(['kept.ts']);
+    expect(result.current.isLoading).toBe(false);
+  });
+
   it('gives a large project ten seconds, then says that the runtime did not answer (BUG-077)', async () => {
     vi.useFakeTimers();
     try {

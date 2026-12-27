@@ -68,6 +68,48 @@ describe('TestRunner', () => {
     });
   });
 
+  const parse = (stdout: string, stderr: string, exitCode: number) =>
+    new TestRunner({} as ProcessManager).parseOutput(stdout, stderr, exitCode);
+
+  it('names the failed tests of Mocha (BUG-097)', () => {
+    const report = {
+      stats: { tests: 2, failures: 1 },
+      tests: [{ title: 'adds' }, { title: 'subtracts' }],
+      failures: [
+        {
+          title: 'subtracts',
+          fullTitle: 'math subtracts',
+          file: '/workspace/test/math.js',
+          err: { message: '1 == 2', stack: 'AssertionError: 1 == 2' },
+        },
+      ],
+      passes: [{ title: 'adds' }],
+    };
+    expect(parse(JSON.stringify(report), '', 1)).toEqual({
+      passed: false,
+      failedSpecs: [
+        {
+          name: 'math subtracts',
+          message: 'AssertionError: 1 == 2',
+          file: '/workspace/test/math.js',
+        },
+      ],
+    });
+  });
+
+  it('gives a reason if the run fails although every test passed (BUG-097)', () => {
+    const report = JSON.stringify({ success: false, testResults: [] });
+    const result = parse(report, 'Error: Unhandled rejection', 1);
+    expect(result.passed).toBe(false);
+    expect(result.failedSpecs[0].message).toContain('Unhandled rejection');
+  });
+
+  it('does not report a missing test tool as a failed test (BUG-096)', () => {
+    const result = parse('', 'npm error code ENOTCACHED\nnpm error request to … failed', 1);
+    expect(result).toMatchObject({ passed: false, failedSpecs: [] });
+    expect(result.notRun).toContain('not installed');
+  });
+
   it('should fallback if no JSON is found', () => {
     const processManager = new ProcessManager({} as any);
     const runner = new TestRunner(processManager);
@@ -110,7 +152,7 @@ describe('TestRunner', () => {
     expect(execCommand).toHaveBeenNthCalledWith(
       2,
       'cid-1',
-      ['npx', 'vitest', 'run', '--reporter=json'],
+      ['npx', '--offline', 'vitest', 'run', '--reporter=json'],
       {
         cwd: '/workspace',
       }
@@ -129,9 +171,14 @@ describe('TestRunner', () => {
       });
     const jestRes = await runner.runTests('cid-2', '/app');
     expect(jestRes.passed).toBe(false);
-    expect(execCommand).toHaveBeenNthCalledWith(4, 'cid-2', ['npx', 'jest', '--json'], {
-      cwd: '/app',
-    });
+    expect(execCommand).toHaveBeenNthCalledWith(
+      4,
+      'cid-2',
+      ['npx', '--offline', 'jest', '--json'],
+      {
+        cwd: '/app',
+      }
+    );
 
     execCommand
       .mockResolvedValueOnce({
@@ -156,9 +203,14 @@ describe('TestRunner', () => {
       message: 'string failure message',
       file: undefined,
     });
-    expect(execCommand).toHaveBeenNthCalledWith(6, 'cid-3', ['npx', 'mocha', '--reporter=json'], {
-      cwd: '/workspace',
-    });
+    expect(execCommand).toHaveBeenNthCalledWith(
+      6,
+      'cid-3',
+      ['npx', '--offline', 'mocha', '--reporter=json'],
+      {
+        cwd: '/workspace',
+      }
+    );
 
     execCommand
       .mockResolvedValueOnce({ exitCode: 0, stdout: '{malformed', stderr: '' })
@@ -168,7 +220,7 @@ describe('TestRunner', () => {
     expect(execCommand).toHaveBeenNthCalledWith(
       8,
       'cid-4',
-      ['npx', 'vitest', 'run', '--reporter=json'],
+      ['npx', '--offline', 'vitest', 'run', '--reporter=json'],
       {
         cwd: '/workspace',
       }
