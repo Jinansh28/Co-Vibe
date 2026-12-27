@@ -238,6 +238,17 @@ test('two browser clients synchronize real Yjs presence, selections, tabs and vi
     await grace.locator('.monaco-editor .view-lines').first().click();
     await grace.keyboard.press('Control+Home');
     await grace.keyboard.insertText('FORBIDDEN');
+    // On line 1 the tab bar must not cover or cut off the refusal (BUG-057).
+    const refusal = grace.locator('.monaco-editor-overlaymessage .message');
+    await expect(refusal).toHaveText('Cannot edit in read-only editor');
+    await screenshot(grace, 'desktop-refused-edit');
+    const uncovered = await refusal.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return [box.top + 2, box.bottom - 2].map((y) =>
+        element.contains(document.elementFromPoint(box.left + box.width / 2, y))
+      );
+    });
+    expect(uncovered).toEqual([true, true]);
     await expect(grace.locator('.monaco-editor .view-lines').first()).not.toContainText(
       'FORBIDDEN'
     );

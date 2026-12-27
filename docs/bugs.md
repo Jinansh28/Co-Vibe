@@ -1829,3 +1829,17 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 **Tests:** `useCollaboration.test.ts`, with BUG-056 in the name. Against a local server that refuses everything, the real library made 1 attempt in 9 seconds with an expired token, and 7 with a valid one.
 
 **Limit:** a hidden tab that lost its connection does not show new text until somebody looks at it again.
+
+## BUG-057 — The message that a file cannot be edited is hidden on the first line
+
+**Status:** FIXED LOCALLY, 2026-12-27. Not published yet.
+
+**Severity:** S3. Access is refused as it should be. Only the explanation cannot be read.
+
+**Seen on production by the owner:** a member whose editor role was removed typed in the first line of a file. The message "Cannot edit in read-only editor" appeared behind the bar with the tabs and the path.
+
+**Cause:** the editor (Monaco) shows the message above the cursor if the window has room there. It does not know that our layout cuts off everything outside of the text area.
+
+**Fix:** `fixedOverflowWidgets` in `editorConfig.ts`. Messages and hints of the editor are then drawn over the bars, not below them. For a moment, the message covers a part of the file path.
+
+**Tests:** `tests/e2e/collaboration-presence.spec.ts` types as a Viewer on line 1 in a real browser and checks that nothing covers the message. It failed before the fix and passes now. The server is simulated in it. `MonacoEditor.test.tsx` keeps the setting.
