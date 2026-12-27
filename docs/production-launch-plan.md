@@ -1,6 +1,6 @@
 # Production setup and launch plan, free of charge
 
-**Status: public beta, open since 2026-12-27** by the decision of the owner. Everybody can register. The Worker and the site run `a949efd`. Nothing was bought. The state at the end of the launch phase is in [section 10](#10-final-status-of-the-launch-phase).
+**Status: public beta, open since 2026-12-27** by the decision of the owner. Everybody can register. The Worker runs `a949efd`, and the site runs `5667581`. Nothing was bought. The state at the end of the launch phase is in [section 10](#10-final-status-of-the-launch-phase).
 
 **Evidence from production, 2026-12-27:**
 
@@ -235,7 +235,7 @@ State of 2026-12-27. No new features are planned in this phase.
 
 | Part       | State                                                                                                                                                         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Production | Public beta. Worker and site run `a949efd`. All services are on free plans                                                                                    |
+| Production | Public beta. The Worker runs `a949efd`, the site `5667581`. All services are on free plans                                                                    |
 | Staging    | Runs `f8caa8c`. It lacks the later changes, among them the daily limits and the fix for BUG-056                                                               |
 | Backups    | Weekly, encrypted, restored as a test, and kept in a private GitHub repository. The first automatic run passed on 2026-12-27 at 06:00: 18 rows and 1 document |
 
@@ -245,7 +245,7 @@ State of 2026-12-27. No new features are planned in this phase.
 - **[BUG-053](bugs.md#bug-053--a-cancelled-command-is-saved-as-failed), open:** a cancelled command is saved as `failed`. Cancellation, audit rows and replay protection work.
 - **[BUG-056](bugs.md#bug-056--a-forgotten-tab-asks-its-room-all-night), fixed:** the fix is in production, but it was tested only locally.
 
-- **[BUG-057](bugs.md#bug-057--the-message-that-a-file-cannot-be-edited-is-hidden-on-the-first-line), fixed but not published:** on line 1, the message that a file cannot be edited is hidden behind the bars.
+- **[BUG-057](bugs.md#bug-057--the-message-that-a-file-cannot-be-edited-is-hidden-on-the-first-line), fixed and published:** on line 1, the message that a file cannot be edited was hidden behind the bars.
 
 **Known limitations**, besides those in section 9:
 
@@ -257,6 +257,5 @@ State of 2026-12-27. No new features are planned in this phase.
 
 **Still open for the owner:**
 
-- Publish the fix for BUG-057.
 - Another Supabase key for the staging Worker. After that, delete `staging_worker`, `staging_tests` and the Cloudflare token `co-vibe-staging-deploy`.
 - `usage` with a real token, and a look at the free limits in the first two weeks.

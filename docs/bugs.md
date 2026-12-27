@@ -1832,7 +1832,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 ## BUG-057 — The message that a file cannot be edited is hidden on the first line
 
-**Status:** FIXED LOCALLY, 2026-12-27. Not published yet.
+**Status:** FIXED and published on 2026-12-27 with `5667581`. The published files equal the build. The message itself was seen only in the local browser test, not yet on production.
 
 **Severity:** S3. Access is refused as it should be. Only the explanation cannot be read.
 
