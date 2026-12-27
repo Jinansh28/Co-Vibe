@@ -157,7 +157,7 @@ If only a room was lost, step 3 is enough. Nobody may open the workspace before,
 | `pnpm production:…`: check, plan and carry out migrations, Worker and site, start the runtime | Built, tested locally. They use the code and guards of staging. No commands for tests, load or cleanup                                                                                                                                                  |
 | **Lock**                                                                                      | **Removed on 2026-12-26** with the owner's approval: `changesApproved` is `true`. Each command still compares the real target, shows it and asks for the typed name. Each step still needs its own approval. Set it to `false` to lock production again |
 | Registration: 12 characters, bot check, clear messages for limits and used links              | Built, tested locally, also in a browser with the public test keys of Turnstile. Brevo delivers, but one of two test e-mails was in spam                                                                                                                |
-| Task in the Task Scheduler                                                                    | Registered on 2026-12-27. The same script, started by the owner, made the first real backup: 18 rows and 1 document, restored, compared and uploaded. The first full run by the scheduler itself is still to come                                       |
+| Task in the Task Scheduler                                                                    | Registered on 2026-12-27. The same script, started by the owner, made the first real backup: 18 rows and 1 document, restored, compared and uploaded. The first full run by the scheduler itself passed on the same day at 06:00                        |
 
 The storage of the rooms cannot be changed later without losing them.
 
@@ -233,17 +233,19 @@ The storage of the rooms cannot be changed later without losing them.
 
 State of 2026-12-27. No new features are planned in this phase.
 
-| Part       | State                                                                                                                       |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Production | Public beta. Worker and site run `a949efd`. All services are on free plans                                                  |
-| Staging    | Runs `f8caa8c`. It lacks the later changes, among them the daily limits and the fix for BUG-056                             |
-| Backups    | Weekly, encrypted, restored as a test, and kept in a private GitHub repository. The first real run, started by hand, passed |
+| Part       | State                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Production | Public beta. Worker and site run `a949efd`. All services are on free plans                                                                                    |
+| Staging    | Runs `f8caa8c`. It lacks the later changes, among them the daily limits and the fix for BUG-056                                                               |
+| Backups    | Weekly, encrypted, restored as a test, and kept in a private GitHub repository. The first automatic run passed on 2026-12-27 at 06:00: 18 rows and 1 document |
 
 **Known bugs:**
 
 - **[BUG-052](bugs.md#bug-052--the-site-shows-a-connected-runtime-after-its-pairing-has-ended), open:** the site can show a connected runtime after its pairing has ended. Pair again.
 - **[BUG-053](bugs.md#bug-053--a-cancelled-command-is-saved-as-failed), open:** a cancelled command is saved as `failed`. Cancellation, audit rows and replay protection work.
 - **[BUG-056](bugs.md#bug-056--a-forgotten-tab-asks-its-room-all-night), fixed:** the fix is in production, but it was tested only locally.
+
+- **[BUG-057](bugs.md#bug-057--the-message-that-a-file-cannot-be-edited-is-hidden-on-the-first-line), fixed but not published:** on line 1, the message that a file cannot be edited is hidden behind the bars.
 
 **Known limitations**, besides those in section 9:
 
@@ -255,6 +257,6 @@ State of 2026-12-27. No new features are planned in this phase.
 
 **Still open for the owner:**
 
-- The first full backup that the scheduler starts by itself, due on 2026-12-27 at 06:00.
+- Publish the fix for BUG-057.
 - Another Supabase key for the staging Worker. After that, delete `staging_worker`, `staging_tests` and the Cloudflare token `co-vibe-staging-deploy`.
 - `usage` with a real token, and a look at the free limits in the first two weeks.
