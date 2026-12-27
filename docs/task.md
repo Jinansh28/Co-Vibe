@@ -3006,6 +3006,6 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 ### Bug fixes — 2026-12-27
 
-- **Status:** 34 bugs are fixed locally, staging pending: BUG-052, BUG-053 and BUG-058 to BUG-089. See [bugs.md](bugs.md#bug-058-to-bug-089--findings-of-2026-12-27).
+- **Status:** 35 bugs are fixed locally, staging pending: BUG-052, BUG-053 and BUG-058 to BUG-090. See [bugs.md](bugs.md#bug-058-to-bug-090--findings-of-2026-12-27).
 - **Also:** unused dependencies are removed. `typescript` is a normal dependency of `packages/context`, because it is used while the runtime runs.
 - **Production:** no update before CI and the hosted tests on staging have passed with these changes.
