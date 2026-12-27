@@ -62,6 +62,9 @@ export {
 export { StreamBuffer, type StreamBufferOptions } from './process/streamBuffer.js';
 export { TestRunner, type TestResult, type FailedSpec } from './process/TestRunner.js';
 
+/** Removes the sandboxes of a server's terminals. */
+const stopSandboxes = new WeakMap<Server, () => Promise<void>>();
+
 export function createRuntimeServer(tokenManager?: TokenManager): Server {
   const manager = tokenManager || new TokenManager();
   const dockerManager = new DockerManager();
@@ -89,7 +92,11 @@ export function createRuntimeServer(tokenManager?: TokenManager): Server {
     registerRuntimeRpcHandlers(client, { dockerManager, processManager });
     client.onStateChange((state) => {
       const reason = state === 'closed' && client.getStopReason();
-      if (reason) console.error(describeStop(grant.workspaceId, reason));
+      if (reason) {
+        console.error(describeStop(grant.workspaceId, reason));
+        // The site asks only this runtime. Without this it would still show a connection.
+        manager.revokePairing(checkAccess);
+      }
       if (state === 'closed' && workerClients.get(grant.workspaceId) === client) {
         workerClients.delete(grant.workspaceId);
       }
@@ -101,6 +108,7 @@ export function createRuntimeServer(tokenManager?: TokenManager): Server {
   server.once('close', () => {
     for (const client of workerClients.values()) client.disconnect();
   });
+  stopSandboxes.set(server, () => dockerManager.removeStartedContainers());
   return server;
 }
 
@@ -113,4 +121,17 @@ if (process.env.NODE_ENV !== 'test') {
     console.log(`[Runtime Daemon] Runtime ID: ${tokenManager.getIdentity().runtimeId}`);
     console.log('[Runtime Daemon] Start pairing from your browser workspace.');
   });
+
+  // Docker would keep the sandboxes running. A second signal ends the runtime at once.
+  const stop = () => {
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.removeListener(signal, stop);
+    const limit = new Promise((resolve) => setTimeout(resolve, 5_000));
+    void Promise.race([
+      stopSandboxes
+        .get(server)?.()
+        .catch(() => {}),
+      limit,
+    ]).finally(() => process.exit(0));
+  };
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, stop);
 }

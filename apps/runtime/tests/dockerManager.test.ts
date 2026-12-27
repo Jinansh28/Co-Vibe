@@ -142,6 +142,50 @@ describe('DockerManager Unit & Integration Tests', () => {
       expect(inspectMock).toHaveBeenCalledTimes(1);
     });
 
+    describe('sandboxes for terminals (BUG-069)', () => {
+      const id = '018d82aa-a302-7040-93ab-85393eff5e5c';
+      const setup = (left: Array<{ Id: string; Names: string[] }> = []) => {
+        const manager = new DockerManager(undefined, { platform: 'win32', root: false });
+        const instance = manager.getDockerInstance() as any;
+        const removed: string[] = [];
+        let made = 0;
+        vi.spyOn(instance, 'listContainers').mockImplementation(async () => left);
+        vi.spyOn(instance, 'createContainer').mockImplementation(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          return { id: `c${++made}` };
+        });
+        vi.spyOn(instance, 'getContainer').mockImplementation((container: any) => ({
+          start: async () => {},
+          inspect: async () => ({ State: { Running: true } }),
+          remove: async () => void removed.push(container),
+        }));
+        return { manager, removed, made: () => made };
+      };
+
+      it('two first commands share one, and it goes with the runtime', async () => {
+        const { manager, removed, made } = setup();
+        const both = await Promise.all([1, 2].map(() => manager.ensureWorkspaceContainer(id)));
+        expect(both).toEqual(['c1', 'c1']);
+        expect(made()).toBe(1);
+        await manager.removeStartedContainers();
+        expect(removed).toEqual(['c1']);
+      });
+
+      it('removes only what an earlier runtime left for the same project', async () => {
+        const { manager, removed } = setup([
+          { Id: 'old', Names: [`/covibe-sandbox-${id}-1766800000000`] },
+          { Id: 'other', Names: [`/my-covibe-sandbox-${id}-1766800000000`] },
+          {
+            Id: 'agent',
+            Names: [`/covibe-sandbox-${id}-key-018d82aa-a302-7040-93ab-85393eff5e5c`],
+          },
+        ]);
+        await manager.ensureWorkspaceContainer(id);
+        await manager.ensureWorkspaceContainer(id);
+        expect(removed).toEqual(['old']);
+      });
+    });
+
     describe('Git metadata of the project', () => {
       let root: string;
       let removed: string[];

@@ -99,6 +99,8 @@ async function gitMetadataOf(hostPath: string): Promise<string | null> {
 export class DockerManager {
   private docker: Docker;
   private workspaceContainers: Map<string, string> = new Map();
+  /** Sandboxes that are being started, so that two commands at once share one. */
+  private starting = new Map<string, Promise<string>>();
   /** Containers that started before their project had a `.git`, so they can write to it. */
   private withoutGitProtection = new Set<string>();
 
@@ -225,7 +227,34 @@ export class DockerManager {
    * The sandbox for terminals and tests that a person starts. It is the only one that can change
    * the project, so the agent must never get it. See `createSnapshotSandbox`.
    */
-  public async ensureWorkspaceContainer(workspaceId: string, hostPath?: string): Promise<string> {
+  public ensureWorkspaceContainer(workspaceId: string, hostPath?: string): Promise<string> {
+    const pending = this.starting.get(workspaceId);
+    if (pending) return pending;
+    const started = this.startWorkspaceContainer(workspaceId, hostPath).finally(() =>
+      this.starting.delete(workspaceId)
+    );
+    this.starting.set(workspaceId, started);
+    return started;
+  }
+
+  /** For the end of the runtime. Nothing else would remove these sandboxes. */
+  public async removeStartedContainers(): Promise<void> {
+    await Promise.allSettled(this.starting.values());
+    await Promise.allSettled(
+      [...this.workspaceContainers.values()].map((id) => this.removeContainer(id))
+    );
+  }
+
+  /** Sandboxes for terminals of this project that a runtime left behind when it was ended. */
+  private async removeLeftovers(workspaceId: string): Promise<void> {
+    const prefix = `covibe-sandbox-${workspaceId}-`;
+    const found = await this.docker.listContainers({ all: true, filters: { name: [prefix] } });
+    for (const { Id, Names } of found)
+      if (Names.some((name) => name.startsWith(`/${prefix}`) && /-\d+$/.test(name)))
+        await this.removeContainer(Id);
+  }
+
+  private async startWorkspaceContainer(workspaceId: string, hostPath?: string): Promise<string> {
     if (hostPath) await this.protectGitMetadata(workspaceId, hostPath);
     const existingId = this.workspaceContainers.get(workspaceId);
     if (existingId) {
@@ -238,6 +267,9 @@ export class DockerManager {
       } catch {
         this.workspaceContainers.delete(workspaceId);
       }
+    } else {
+      // Only tidying up, so a failure must not stop the command.
+      await this.removeLeftovers(workspaceId).catch(() => {});
     }
 
     const user = hostPath ? await projectUser(this.account, () => this.docker.info()) : null;
@@ -327,12 +359,12 @@ export class DockerManager {
       const stdoutStream = new PassThrough();
       const stderrStream = new PassThrough();
 
-      stdoutStream.on('data', (chunk: Buffer) => {
-        stdout += chunk.toString('utf-8');
+      stdoutStream.setEncoding('utf8').on('data', (chunk: string) => {
+        stdout += chunk;
       });
 
-      stderrStream.on('data', (chunk: Buffer) => {
-        stderr += chunk.toString('utf-8');
+      stderrStream.setEncoding('utf8').on('data', (chunk: string) => {
+        stderr += chunk;
       });
 
       this.docker.modem.demuxStream(stream, stdoutStream, stderrStream);

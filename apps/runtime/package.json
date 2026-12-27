@@ -16,7 +16,6 @@
     "@co-vibe/git": "workspace:*",
     "@co-vibe/protocol": "workspace:*",
     "@co-vibe/security": "workspace:*",
-    "@co-vibe/shared": "workspace:*",
     "dockerode": "^4.0.2"
   },
   "devDependencies": {

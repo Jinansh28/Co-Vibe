@@ -10,6 +10,10 @@ export class LexicalIndex {
     this.fileContents.set(filePath, content);
   }
 
+  has(filePath: string, content: string): boolean {
+    return this.fileContents.get(filePath) === content;
+  }
+
   removeFile(filePath: string) {
     this.fileHashes.delete(filePath);
     this.fileContents.delete(filePath);

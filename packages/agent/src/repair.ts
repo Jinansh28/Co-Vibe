@@ -1,3 +1,4 @@
+import { noteWrittenFile } from './writtenFiles.js';
 import { AgentStateMachine } from './state-machine.js';
 import { TestResult, formatTestFailures, withoutTests } from './validation.js';
 import { ContextRetriever } from '@co-vibe/context';
@@ -113,6 +114,7 @@ export async function runRepairLoop(
             args,
             options.signal
           );
+          noteWrittenFile(options.workspaceFiles, call.function.name, args, toolResult);
 
           messages.push({
             role: 'tool',

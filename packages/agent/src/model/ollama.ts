@@ -6,6 +6,15 @@ interface OllamaToolCall {
   function: { name: string; arguments: string | Record<string, unknown> };
 }
 
+/** The model may have written arguments that cannot be read. It was told so, and may continue. */
+function readArguments(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
+}
+
 export class OllamaProvider implements AIProvider {
   public supportsToolCalling = true;
   private baseUrl: string;
@@ -38,7 +47,7 @@ export class OllamaProvider implements AIProvider {
         formattedMsg.tool_calls = msg.tool_calls.map((call) => ({
           function: {
             name: call.function.name,
-            arguments: JSON.parse(call.function.arguments),
+            arguments: readArguments(call.function.arguments),
           },
         }));
       }
