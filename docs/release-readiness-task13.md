@@ -180,3 +180,11 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 ## Update after gate 7, 2026-12-26
 
 **The recommendation remains NO-GO.** [Gate 7](staging/gate-7-report.md) passed. The last check used two computers in two networks. BUG-026, BUG-038, TASK-061 and TASK-062 are verified on staging with `f8caa8c`. Gates 0 to 9 have passed. [Gate 10](staging/gate-10-report.md) passed later that day, and its report is the final one. Production has no environment yet, and that is why it stays NO-GO. Not verified: a real outage of the hosted database, a Linux runtime connected to staging, and macOS.
+
+## Update before the next staging version, 2026-12-27
+
+**The recommendation is NO-GO for updating production** with the fixes BUG-052, BUG-053 and BUG-058 to BUG-097. Production is unchanged.
+
+- Staging runs `172490e`. Gate 6 passed there with 11 of 11 tests ([report](staging/gate-6k-report.md)). Of the 37 fixes in it, 2 are verified directly on staging, see the [table](staging/fix-verification-2026-12-27.md).
+- BUG-093 to BUG-097 are fixed and pass in Linux CI. They are not on staging yet.
+- Still due with the next version: gate 6 with 12 tests, gate 7 and gate 9 with two people, gate 8 with the speed after BUG-093, and gate 10.

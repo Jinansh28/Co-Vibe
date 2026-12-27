@@ -51,6 +51,8 @@ it('SIMULATED: a room that saves every 5 seconds still delivers at once (BUG-093
     }
   );
   expect(result).toMatchObject({ missing: 0, closed: [] });
+  const { count, p50, p95, max } = result.firstDelivery;
+  fixture.report('PAUSED_ROOM_DELIVERY', `${count} edits, p50 ${p50}, p95 ${p95}, max ${max} ms`);
   // With the pause in the way, the median was above 2 seconds.
   expect(result.firstDelivery.p95).toBeLessThan(1000);
 });
