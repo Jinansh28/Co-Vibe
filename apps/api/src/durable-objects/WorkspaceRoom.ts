@@ -367,9 +367,9 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, 0); // messageSync
     syncProtocol.writeSyncStep1(encoder, this.doc);
+    // In the same message, because a second one can disturb a client that leaves at once.
+    encoding.writeUint8Array(encoder, encodeRoomFill([]));
     server.send(encoding.toUint8Array(encoder));
-    // Before any document data, so a client that is synchronized knows whether to use it.
-    server.send(encodeRoomFill([]));
     if (this.saveFailed || this.saveLimit) server.send(this.saveStatusMessage());
 
     return new Response(null, { status: 101, webSocket: client });

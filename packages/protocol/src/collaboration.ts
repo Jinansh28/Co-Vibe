@@ -15,7 +15,8 @@ export const ROOM_ACCESS_DENIED_CLOSE = 4403;
 /**
  * Puts the text of a file into the shared document once, however many browsers open it (BUG-066).
  * The payload is JSON:
- * - Room to client, `[]`, when a client connects: this room can do it.
+ * - Room to client, `[]`, at the end of its first message: this room can do it. Clients that do
+ *   not know this read only the beginning of that message.
  * - Client to room, `[path, text]`: fill this file if it has no text yet.
  * - Room to client, `[path]`: the request was handled, and the text of the file is already sent.
  *

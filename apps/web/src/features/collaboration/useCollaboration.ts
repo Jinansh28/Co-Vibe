@@ -35,6 +35,7 @@ import {
 /** The room reports a failed save much sooner than this, also when it saves less often. */
 const COPY_ARRIVED_MS = 30_000;
 const COPY_INTERVAL_MS = 1000;
+const MESSAGE_SYNC = 0;
 
 /**
  * `filled`: the room has a text for the file, and this browser has received it. `unsupported`: an
@@ -261,10 +262,13 @@ export function useCollaboration(
     const fills = new Map<string, { result: Promise<FillResult>; end: (r: FillResult) => void }>();
     provider.messageHandlers[ROOM_FILL_MESSAGE] = (_reply, message) => {
       const fill = decodeRoomFill(message.arr);
-      if (!fill) return;
-      const [path] = fill;
-      if (path === undefined) canFill = true;
-      else fills.get(path)?.end('filled');
+      if (fill?.[0] !== undefined) fills.get(fill[0])?.end('filled');
+    };
+    const readSync = provider.messageHandlers[MESSAGE_SYNC];
+    provider.messageHandlers[MESSAGE_SYNC] = (reply, message, ...rest) => {
+      readSync(reply, message, ...rest);
+      // The first message of the room ends with this if the room can fill a file.
+      if (decodeRoomFill(message.arr.subarray(message.pos))?.length === 0) canFill = true;
     };
     function endFills() {
       canFill = false;

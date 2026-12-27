@@ -176,7 +176,7 @@ describe('Room document persistence (BUG-029)', () => {
       socket as unknown as WebSocket,
       encoding.toUint8Array(request).slice().buffer
     );
-    const reply = decoding.createDecoder(new Uint8Array(socket.sent[2]));
+    const reply = decoding.createDecoder(new Uint8Array(socket.sent[1]));
     expect(decoding.readVarUint(reply)).toBe(0);
     const reloaded = new Y.Doc();
     syncProtocol.readSyncMessage(reply, encoding.createEncoder(), reloaded, null);
@@ -240,9 +240,25 @@ describe('Room document persistence (BUG-029)', () => {
       await Promise.all(people.map((socket) => fill(room, socket, 'const a = 1;\n')));
       for (const socket of people) {
         expect(shown(socket)).toBe('const a = 1;\n');
-        expect(answers(socket)).toEqual([[], ['a.ts']]);
+        expect(answers(socket)).toEqual([['a.ts']]);
       }
       expect(await afterRestart()).toBe('const a = 1;\n');
+    });
+
+    it('announces it in the first message, which older pages can still read', async () => {
+      const { join } = createRoom();
+      const socket = await join();
+      expect(socket.sent).toHaveLength(1);
+      const decoder = decoding.createDecoder(new Uint8Array(socket.sent[0]));
+      expect(decoding.readVarUint(decoder)).toBe(0);
+      const kind = syncProtocol.readSyncMessage(
+        decoder,
+        encoding.createEncoder(),
+        new Y.Doc(),
+        null
+      );
+      expect(kind).toBe(syncProtocol.messageYjsSyncStep1);
+      expect(decodeRoomFill(decoding.readTailAsUint8Array(decoder))).toEqual([]);
     });
 
     it('answers after the text, and never replaces a text', async () => {
@@ -259,7 +275,7 @@ describe('Room document persistence (BUG-029)', () => {
       const viewer = await join('viewer');
       await fill(room, viewer, 'not allowed');
       expect(viewer.closed?.code).toBe(ROOM_ACCESS_DENIED_CLOSE);
-      expect(answers(viewer)).toEqual([[]]);
+      expect(answers(viewer)).toEqual([]);
       expect(await afterRestart()).toBe('');
     });
   });
@@ -513,7 +529,7 @@ describe('Room document persistence (BUG-029)', () => {
     await send(room, editor, Y.encodeStateAsUpdate(doc));
 
     // The size does not stop delivery. Only the stored copy is missing.
-    const delivered = decoding.createDecoder(new Uint8Array(viewer.sent[2]));
+    const delivered = decoding.createDecoder(new Uint8Array(viewer.sent[1]));
     expect(decoding.readVarUint(delivered)).toBe(0);
     const received = new Y.Doc();
     syncProtocol.readSyncMessage(delivered, encoding.createEncoder(), received, null);

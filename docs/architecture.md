@@ -3162,7 +3162,7 @@ After the start, the sandbox must run as that account and see the same owner of 
 
 **Decision.** The browser sends the text to the room, and the room inserts it if the file has no text yet. The room handles one batch at a time, so the second request finds the first text. Message 65 (`ROOM_FILL_MESSAGE` in `packages/protocol`) has three forms:
 
-1. The room says on connect that it can do this.
+1. The room says at the end of its first message that it can do this. A second message at that moment made the connection of a client that left at once end with an error on Linux.
 2. The browser sends the path and the text.
 3. The room answers after it sent the inserted text to everybody. The browser connects its editor only then.
 

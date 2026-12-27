@@ -40,7 +40,7 @@ const { providerInstances, MockWebsocketProvider, mockAuthState } = vi.hoisted((
     destroy = () => this.disconnect();
     handlers: Record<string, Array<(arg: any) => void>> = {};
     disconnect = vi.fn();
-    messageHandlers: unknown[] = [];
+    messageHandlers: unknown[] = [() => {}];
     serverUrl: string;
     roomName: string;
 
@@ -346,7 +346,8 @@ describe('useCollaboration WebSocket URL routing', () => {
         );
       const connect = async () => {
         await act(async () => room.handlers.status[0]({ status: 'connected' }));
-        if (canFill) await receive([]);
+        const greeting = canFill ? encodeRoomFill([]) : new Uint8Array();
+        await act(async () => room.messageHandlers[0](null, { arr: greeting, pos: 0 }));
         await act(async () => room.handlers.sync[0](true));
       };
       await connect();

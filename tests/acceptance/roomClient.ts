@@ -151,9 +151,7 @@ export async function openRoom(
     const type = decoding.readVarUint(decoder);
     if (type === MESSAGE_SAVE_STATUS) saves.push(decoding.readVarUint(decoder) === 1);
     if (type === MESSAGE_FILL) {
-      const [path] = JSON.parse(Buffer.from(frame.subarray(1)).toString('utf8'));
-      if (path === undefined) canFill = true;
-      else filled++;
+      filled++;
     }
     if (type !== MESSAGE_SYNC) return;
     receivedBytes += frame.byteLength;
@@ -162,6 +160,7 @@ export async function openRoom(
     encoding.writeVarUint(reply, MESSAGE_SYNC);
     const content = decoding.clone(decoder);
     const kind = sync.readSyncMessage(decoder, reply, doc, socket);
+    if (decoding.hasContent(decoder)) canFill = decoding.readVarUint(decoder) === MESSAGE_FILL;
     if (encoding.length(reply) > 1 && socket.readyState === WebSocket.OPEN)
       socket.send(encoding.toUint8Array(reply));
     decoding.readVarUint(content);
