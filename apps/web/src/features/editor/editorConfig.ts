@@ -20,6 +20,8 @@ export const DEFAULT_EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions
   automaticLayout: true,
   tabSize: 2,
   scrollBeyondLastLine: false,
+  // Messages and hints on the first lines would otherwise be cut off below the tab bar.
+  fixedOverflowWidgets: true,
   wordWrap: 'off',
   theme: 'vs-dark',
   padding: {
