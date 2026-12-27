@@ -11,6 +11,8 @@ preview_urls = false
 
 [observability]
 enabled = true
+# The logs must never hold the part of an address that can contain a sign-in token.
+redact_query_string = true
 
 [secrets]
 required = ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_JWT_SECRET", "RUNTIME_JWT_SECRET"]
