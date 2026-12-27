@@ -5,9 +5,12 @@ import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
 import { fromBase64UrlEncoded } from 'lib0/buffer.js';
 import {
+  decodeRoomFill,
+  encodeRoomFill,
   PairingRedeemSchema,
   pairingProofPayload,
   ROOM_ACCESS_DENIED_CLOSE,
+  ROOM_FILL_MESSAGE,
   ROOM_SAVE_STATUS_MESSAGE,
 } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
@@ -55,6 +58,7 @@ type RoomOperation =
       edit: boolean;
     }
   | { kind: 'read'; userId: string; socket: WebSocket; stateVector: Uint8Array }
+  | { kind: 'fill'; userId: string; socket: WebSocket; path: string; text: string }
   | { kind: 'presence'; userId: string; socket: WebSocket; frame: ArrayBuffer }
   | { kind: 'sweep'; userId?: undefined };
 
@@ -250,17 +254,23 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
         this.closeSocket(socket, ROOM_ACCESS_DENIED_CLOSE, 'Workspace access removed');
     }
 
-    const applied: Array<{ socket: WebSocket; frame: ArrayBuffer }> = [];
+    const applied: Array<{ socket: WebSocket | null; frame: ArrayBuffer | Uint8Array }> = [];
     for (const item of batch) {
-      if (item.kind !== 'write' || this.closed.has(item.socket)) continue;
+      if ((item.kind !== 'write' && item.kind !== 'fill') || this.closed.has(item.socket)) continue;
       if (!canWrite(check.roles.get(item.userId))) {
         // Yjs clients answer the handshake with their state, viewers included. That reply is
         // dropped. An actual edit means the client still believes it may write.
-        if (item.edit)
+        if (item.kind === 'fill' || item.edit)
           this.closeSocket(item.socket, ROOM_ACCESS_DENIED_CLOSE, 'Workspace is read-only');
         continue;
       }
       try {
+        if (item.kind === 'fill') {
+          const frame = this.fill(item.path, item.text);
+          // Also for its sender, who did not insert the text.
+          if (frame) applied.push({ socket: null, frame });
+          continue;
+        }
         Y.applyUpdate(this.doc, item.update);
         applied.push(item);
       } catch (err) {
@@ -289,14 +299,51 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
         if (this.closed.has(item.socket) || !check.roles.has(item.userId)) continue;
         if (item.kind === 'presence') this.sharePresence(item.frame, check);
         else this.sendDocument(item.socket, item.stateVector);
+      } else if (item.kind === 'fill') {
+        if (this.closed.has(item.socket) || !canWrite(check.roles.get(item.userId))) continue;
+        // After the text itself, so that the sender knows that it has the text.
+        this.send(item.socket, encodeRoomFill([item.path]));
       }
+    }
+  }
+
+  /**
+   * Two browsers can open a new file at the same moment. Yjs would keep the text of both, so the
+   * room inserts it, and only the first time. Returns the message for everybody.
+   */
+  private fill(path: string, text: string): Uint8Array | null {
+    const target = this.doc.getText(path);
+    if (target.length > 0 || !text) return null;
+    let update: Uint8Array | undefined;
+    const note = (change: Uint8Array) => (update = change);
+    this.doc.on('update', note);
+    try {
+      target.insert(0, text);
+    } finally {
+      this.doc.off('update', note);
+    }
+    if (!update) return null;
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, 0); // messageSync
+    syncProtocol.writeUpdate(encoder, update);
+    return encoding.toUint8Array(encoder);
+  }
+
+  private send(socket: WebSocket, message: Uint8Array): void {
+    try {
+      socket.send(message);
+    } catch (err) {
+      console.error('WorkspaceRoom send error', err);
     }
   }
 
   /** Fails closed: nothing is applied or sent, and clients that were waiting retry. */
   private refuse(batch: RoomOperation[]): void {
     for (const item of batch) {
-      if ((item.kind === 'write' || item.kind === 'read') && !this.closed.has(item.socket))
+      if (
+        (item.kind === 'write' || item.kind === 'read' || item.kind === 'fill') &&
+        !this.closed.has(item.socket)
+      )
         this.closeSocket(item.socket, RETRY_CLOSE, 'Workspace authorization unavailable');
     }
   }
@@ -321,6 +368,8 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     encoding.writeVarUint(encoder, 0); // messageSync
     syncProtocol.writeSyncStep1(encoder, this.doc);
     server.send(encoding.toUint8Array(encoder));
+    // Before any document data, so a client that is synchronized knows whether to use it.
+    server.send(encodeRoomFill([]));
     if (this.saveFailed || this.saveLimit) server.send(this.saveStatusMessage());
 
     return new Response(null, { status: 101, webSocket: client });
@@ -463,6 +512,12 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
       const messageType = decoding.readVarUint(decoder);
       // Awareness is available to read-only collaborators.
       if (messageType === 1) return { kind: 'presence', userId, socket, frame };
+      if (messageType === ROOM_FILL_MESSAGE) {
+        const [path, text] = decodeRoomFill(new Uint8Array(frame)) ?? [];
+        return path === undefined || text === undefined
+          ? null
+          : { kind: 'fill', userId, socket, path, text };
+      }
       if (messageType !== 0) return null;
       const syncType = decoding.readVarUint(decoder);
       if (syncType === syncProtocol.messageYjsSyncStep1)

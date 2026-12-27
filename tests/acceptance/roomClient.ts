@@ -16,6 +16,7 @@ const decoding = api('lib0/decoding');
 const FILE = 'src/shared.ts';
 const MESSAGE_SYNC = 0;
 const MESSAGE_SAVE_STATUS = 64;
+const MESSAGE_FILL = 65;
 /** The user lost access. Clients must not retry. */
 export const ACCESS_DENIED = 4403;
 /** The service could not answer. Clients keep their work and retry. */
@@ -66,6 +67,8 @@ export interface RoomClient {
   /** Size of the document as the room would store it. */
   storedBytes(): number;
   insert(text: string): void;
+  /** Asks the room to fill the file if it is new, like the web editor, and waits for the answer. */
+  fill(text: string): Promise<void>;
   /** Deletes from the end until this many characters are left. */
   shortenTo(length: number): void;
   /** Waits until the room has handled, and tried to save, everything sent before this call. */
@@ -102,6 +105,8 @@ export async function openRoom(
   let failed = false;
   let joined: Answer | undefined;
   const awaited: Answer[] = [];
+  let canFill = false;
+  let filled = 0;
 
   const send = (write: (encoder: any) => void) => {
     if (socket.readyState !== WebSocket.OPEN) return;
@@ -145,6 +150,11 @@ export async function openRoom(
     const decoder = decoding.createDecoder(frame);
     const type = decoding.readVarUint(decoder);
     if (type === MESSAGE_SAVE_STATUS) saves.push(decoding.readVarUint(decoder) === 1);
+    if (type === MESSAGE_FILL) {
+      const [path] = JSON.parse(Buffer.from(frame.subarray(1)).toString('utf8'));
+      if (path === undefined) canFill = true;
+      else filled++;
+    }
     if (type !== MESSAGE_SYNC) return;
     receivedBytes += frame.byteLength;
     frames.push(Buffer.from(frame));
@@ -186,6 +196,14 @@ export async function openRoom(
     insert: (text) => {
       const target = doc.getText(FILE);
       target.insert(target.length, text);
+    },
+    async fill(text) {
+      if (!canFill) throw new Error('The room did not say that it can fill files');
+      const before = filled;
+      socket.send(
+        Buffer.concat([Buffer.from([MESSAGE_FILL]), Buffer.from(JSON.stringify([FILE, text]))])
+      );
+      await until('the room to fill the file', () => closed || filled > before);
     },
     shortenTo: (length) => {
       const target = doc.getText(FILE);

@@ -3,7 +3,12 @@ import * as Y from 'yjs';
 import * as syncProtocol from 'y-protocols/sync.js';
 import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
-import { ROOM_SAVE_STATUS_MESSAGE } from '@co-vibe/protocol';
+import {
+  decodeRoomFill,
+  encodeRoomFill,
+  ROOM_ACCESS_DENIED_CLOSE,
+  ROOM_SAVE_STATUS_MESSAGE,
+} from '@co-vibe/protocol';
 import { DOCUMENT_PART_BYTES, MAX_DOCUMENT_BYTES } from '../../src/durable-objects/roomDocument.js';
 import {
   MAX_OWNER_ROWS_PER_DAY,
@@ -171,7 +176,7 @@ describe('Room document persistence (BUG-029)', () => {
       socket as unknown as WebSocket,
       encoding.toUint8Array(request).slice().buffer
     );
-    const reply = decoding.createDecoder(new Uint8Array(socket.sent[1]));
+    const reply = decoding.createDecoder(new Uint8Array(socket.sent[2]));
     expect(decoding.readVarUint(reply)).toBe(0);
     const reloaded = new Y.Doc();
     syncProtocol.readSyncMessage(reply, encoding.createEncoder(), reloaded, null);
@@ -208,6 +213,55 @@ describe('Room document persistence (BUG-029)', () => {
     const restarted = createRoom();
     await send(restarted.room, await restarted.join(), updates[0]);
     expect(await afterRestart()).toBe('first second');
+  });
+
+  describe('filling a new file (BUG-066)', () => {
+    const fill = (room: WorkspaceRoom, socket: Socket, text: string) =>
+      room.webSocketMessage(
+        socket as unknown as WebSocket,
+        encodeRoomFill(['a.ts', text]).slice().buffer
+      );
+    const answers = (socket: Socket) =>
+      socket.sent.map((frame) => decodeRoomFill(new Uint8Array(frame))).filter(Boolean);
+    /** What a browser with these messages shows. */
+    const shown = (socket: Socket) => {
+      const doc = new Y.Doc();
+      for (const frame of socket.sent) {
+        const decoder = decoding.createDecoder(new Uint8Array(frame));
+        if (decoding.readVarUint(decoder) !== 0) continue;
+        syncProtocol.readSyncMessage(decoder, encoding.createEncoder(), doc, null);
+      }
+      return doc.getText('a.ts').toString();
+    };
+
+    it('inserts the text once if several people open the file together', async () => {
+      const { room, join } = createRoom();
+      const people = [await join(), await join(), await join()];
+      await Promise.all(people.map((socket) => fill(room, socket, 'const a = 1;\n')));
+      for (const socket of people) {
+        expect(shown(socket)).toBe('const a = 1;\n');
+        expect(answers(socket)).toEqual([[], ['a.ts']]);
+      }
+      expect(await afterRestart()).toBe('const a = 1;\n');
+    });
+
+    it('answers after the text, and never replaces a text', async () => {
+      const { room, join } = createRoom();
+      const first = await join();
+      await fill(room, first, 'first');
+      expect(decodeRoomFill(new Uint8Array(first.sent.at(-1)!))).toEqual(['a.ts']);
+      await fill(room, await join(), 'second');
+      expect(await afterRestart()).toBe('first');
+    });
+
+    it('refuses a viewer', async () => {
+      const { room, join } = createRoom();
+      const viewer = await join('viewer');
+      await fill(room, viewer, 'not allowed');
+      expect(viewer.closed?.code).toBe(ROOM_ACCESS_DENIED_CLOSE);
+      expect(answers(viewer)).toEqual([[]]);
+      expect(await afterRestart()).toBe('');
+    });
   });
 
   describe('limit of a day', () => {
@@ -459,7 +513,7 @@ describe('Room document persistence (BUG-029)', () => {
     await send(room, editor, Y.encodeStateAsUpdate(doc));
 
     // The size does not stop delivery. Only the stored copy is missing.
-    const delivered = decoding.createDecoder(new Uint8Array(viewer.sent[1]));
+    const delivered = decoding.createDecoder(new Uint8Array(viewer.sent[2]));
     expect(decoding.readVarUint(delivered)).toBe(0);
     const received = new Y.Doc();
     syncProtocol.readSyncMessage(delivered, encoding.createEncoder(), received, null);

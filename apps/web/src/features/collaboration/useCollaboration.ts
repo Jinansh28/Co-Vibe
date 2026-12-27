@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { YjsMonacoAdapter, presenceName } from '@co-vibe/collaboration';
-import { ROOM_ACCESS_DENIED_CLOSE, ROOM_SAVE_STATUS_MESSAGE } from '@co-vibe/protocol';
+import {
+  decodeRoomFill,
+  encodeRoomFill,
+  ROOM_ACCESS_DENIED_CLOSE,
+  ROOM_FILL_MAX_PATH,
+  ROOM_FILL_MESSAGE,
+  ROOM_SAVE_STATUS_MESSAGE,
+} from '@co-vibe/protocol';
 import type { editor } from 'monaco-editor';
 import { useAuth } from '../auth/useAuth.js';
 import { fetchRuntime } from '../../lib/runtimeConfig.js';
@@ -29,6 +36,12 @@ import {
 const COPY_ARRIVED_MS = 30_000;
 const COPY_INTERVAL_MS = 1000;
 
+/**
+ * `filled`: the room has a text for the file, and this browser has received it. `unsupported`: an
+ * older room, where the browser inserts the text. `disconnected`: ask again after the next sync.
+ */
+type FillResult = 'filled' | 'unsupported' | 'disconnected';
+
 export function useCollaboration(
   workspaceId: string,
   filePath: string | null,
@@ -50,6 +63,12 @@ export function useCollaboration(
   const [snapshot, setSnapshot] = useState<CollaborationSnapshot>(emptyCollaboration);
   const [syncedDoc, setSyncedDoc] = useState<Y.Doc | null>(null);
   const initialized = useRef(new Set<string>());
+  const fillRoom = useRef<(path: string, text: string) => Promise<FillResult>>(
+    async () => 'disconnected'
+  );
+  /** True while the open file waits for a connection to be shared. */
+  const waitsForRoom = useRef(false);
+  const [roomReturned, setRoomReturned] = useState(0);
   const { session } = useAuth();
   const token = session?.access_token;
   const hasToken = Boolean(token);
@@ -238,6 +257,35 @@ export function useCollaboration(
       keepCopy();
       if (saveFailed && copyOwner && !hasCopy) event.preventDefault();
     }
+    let canFill = false;
+    const fills = new Map<string, { result: Promise<FillResult>; end: (r: FillResult) => void }>();
+    provider.messageHandlers[ROOM_FILL_MESSAGE] = (_reply, message) => {
+      const fill = decodeRoomFill(message.arr);
+      if (!fill) return;
+      const [path] = fill;
+      if (path === undefined) canFill = true;
+      else fills.get(path)?.end('filled');
+    };
+    function endFills() {
+      canFill = false;
+      for (const { end } of [...fills.values()]) end('disconnected');
+    }
+    fillRoom.current = async (path, text) => {
+      if (disposed || !transport || !synchronized || !provider.ws) return 'disconnected';
+      if (!canFill || path.length > ROOM_FILL_MAX_PATH) return 'unsupported';
+      const waiting = fills.get(path);
+      if (waiting) return waiting.result;
+      let end!: (result: FillResult) => void;
+      const result = new Promise<FillResult>((resolve) => {
+        end = (value) => {
+          fills.delete(path);
+          resolve(value);
+        };
+      });
+      fills.set(path, { result, end });
+      provider.ws.send(encodeRoomFill([path, text]));
+      return result;
+    };
     awareness.on('change', presenceChanged);
     doc.on('update', publish);
     doc.on('update', copySoon);
@@ -253,7 +301,10 @@ export function useCollaboration(
         saveLimit = undefined;
         awareness.setLocalStateField('connectionEpoch', ++connectionEpoch);
       }
-      if (!transport) synchronized = false;
+      if (!transport) {
+        synchronized = false;
+        endFills();
+      }
       awaitArrival();
       if (offline) {
         change('offline');
@@ -273,6 +324,7 @@ export function useCollaboration(
         hasSynced = true;
         clearTimeout(timeout);
         setSyncedDoc(doc);
+        if (waitsForRoom.current) setRoomReturned((count) => count + 1);
         if (transport && !offline) change('connected');
       } else if (!offline && state !== 'failed') change(hasSynced ? 'reconnecting' : 'connecting');
     });
@@ -322,6 +374,7 @@ export function useCollaboration(
     return () => {
       keepCopy();
       disposed = true;
+      endFills();
       clearTimeout(timeout);
       clearTimeout(copyTimer);
       clearTimeout(arrivedTimer);
@@ -372,6 +425,7 @@ export function useCollaboration(
         : undefined;
     const controller = new AbortController();
     let cancelled = false;
+    waitsForRoom.current = false;
     const store = useEditorStore.getState;
     const current = () =>
       !cancelled &&
@@ -445,12 +499,36 @@ export function useCollaboration(
       if (!current()) return;
       if (yText && awareness) {
         if (!initialized.current.has(path)) {
-          if (!yText.length) {
-            const content = old?.state === 'ready' ? target.getValue() : baseline;
-            if (content) yText.insert(0, content);
-          } else if (old?.dirty && target.getValue() !== yText.toString()) {
+          const content = old?.state === 'ready' ? target.getValue() : baseline;
+          let insert = !yText.length && Boolean(content);
+          if (insert) {
+            const result = await fillRoom.current(path, content!);
+            if (!current()) return;
+            if (result === 'disconnected' && !yText.length) {
+              // The file can be edited and saved. It is shared as soon as the room is back.
+              if (old?.state !== 'ready') target.setValue(content!);
+              waitsForRoom.current = true;
+              store().setFileStatus(path, {
+                state: 'ready',
+                savedContent: baseline,
+                dirty: target.getValue() !== baseline,
+                error: undefined,
+                syncError: undefined,
+              });
+              return;
+            }
+            insert = result === 'unsupported' && !yText.length;
+          }
+          if (insert) {
+            yText.insert(0, content!);
+          } else if (
+            old?.state === 'ready' &&
+            (old.dirty || target.getValue() !== content) &&
+            target.getValue() !== yText.toString()
+          ) {
             // Publish offline edits only if the shared document still matches the saved baseline.
-            if (yText.toString() === baseline) {
+            // The room may just have received an earlier state of the same edits.
+            if (yText.toString() === baseline || yText.toString() === content) {
               doc!.transact(() => {
                 yText.delete(0, yText.length);
                 yText.insert(0, target.getValue());
@@ -496,6 +574,7 @@ export function useCollaboration(
     retry,
     readOnly,
     roomAllowed,
+    roomReturned,
   ]);
 
   return {

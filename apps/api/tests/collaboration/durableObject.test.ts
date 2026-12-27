@@ -341,7 +341,7 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
     const editorState = storageMap.get('docState');
     expect(editorState).toBeInstanceOf(Uint8Array);
     const viewerDoc = new Y.Doc();
-    applySyncPayloadToDoc(viewerDoc, viewer.sent[1]);
+    applySyncPayloadToDoc(viewerDoc, viewer.sent[2]);
     expect(viewerDoc.getText('shared.ts').toString()).toBe('authorized editor');
 
     const proposedDoc = new Y.Doc();
@@ -350,29 +350,29 @@ describe('WorkspaceRoom Durable Object (CF-02 Hibernation & Persistence)', () =>
     encoding.writeVarUint(syncStep2, 0);
     syncProtocol.writeSyncStep2(syncStep2, proposedDoc);
     const proposedUpdate = encodeYjsUpdate(proposedDoc, Y.encodeStateAsUpdate(proposedDoc));
-    expect(editor.sent).toHaveLength(1);
+    expect(editor.sent).toHaveLength(2);
     await send(viewer, encoding.toUint8Array(syncStep2).slice().buffer);
     await send(createMockWebSocket(), proposedUpdate);
-    expect(editor.sent).toHaveLength(1);
-    await send(viewer, new Uint8Array([1, 0]).buffer);
     expect(editor.sent).toHaveLength(2);
+    await send(viewer, new Uint8Array([1, 0]).buffer);
+    expect(editor.sent).toHaveLength(3);
     // An edit from a viewer is dropped and ends the connection (ADR-015).
     expect(viewer.readyState).toBe(1);
     await send(viewer, proposedUpdate);
     expect(viewer.readyState).toBe(3);
-    expect(editor.sent).toHaveLength(2);
+    expect(editor.sent).toHaveLength(3);
     expect(storageMap.get('docState')).toBe(editorState);
 
     wokenRoom.webSocketClose(viewer as unknown as WebSocket, 1000, 'reconnect', true);
     await connect(wokenRoom, 'viewer');
     await send(socket, encoding.toUint8Array(syncStep2).slice().buffer);
-    expect(editor.sent).toHaveLength(2);
+    expect(editor.sent).toHaveLength(3);
     const step1 = encoding.createEncoder();
     encoding.writeVarUint(step1, 0);
     syncProtocol.writeSyncStep1(step1, new Y.Doc());
     await send(socket, encoding.toUint8Array(step1).slice().buffer);
     const reconnectedDoc = new Y.Doc();
-    applySyncPayloadToDoc(reconnectedDoc, socket.sent[1]);
+    applySyncPayloadToDoc(reconnectedDoc, socket.sent[2]);
     expect(reconnectedDoc.getText('shared.ts').toString()).toBe('authorized editor');
     expect(storageMap.get('docState')).toBe(editorState);
   });
