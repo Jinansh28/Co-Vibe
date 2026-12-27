@@ -482,11 +482,19 @@ describe('AppLayout IDE Shell Grid', () => {
       fireEvent.click(screen.getByRole('button', { name: /Run Project/i }));
     };
 
-    it('starts a C program where the sandbox finds it, also from Windows (BUG-068)', async () => {
-      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0)');
-      run('main.c', async () => true);
-      await waitFor(() => expect(commands).toHaveLength(2));
-      expect(commands[1].cmd).toBe('./main.exe');
+    it.each([
+      ['main.py', 'Python'],
+      ['main.c', 'C'],
+      ['src/MAIN.CPP', 'C++'],
+      ['main.go', 'Go'],
+      ['main.rs', 'Rust'],
+      ['build.sh', 'Shell'],
+    ])('starts nothing for %s and says why (BUG-068)', async (path, language) => {
+      const save = vi.fn(async () => true);
+      run(path, save);
+      expect(await screen.findByText(`${language} files cannot run here.`, { exact: false }));
+      expect(save).not.toHaveBeenCalled();
+      expect(commands).toEqual([]);
     });
 
     // The sandbox has no network, so npx cannot download anything (BUG-091).
@@ -494,6 +502,7 @@ describe('AppLayout IDE Shell Grid', () => {
       ['main.ts', {}, 'node', ['--experimental-strip-types', 'main.ts']],
       ['main.ts', { devDependencies: { tsx: '4' } }, 'npx', ['--offline', 'tsx', 'main.ts']],
       ['main.tsx', {}, 'npx', ['--offline', 'tsx', 'main.tsx']],
+      ['main.jsx', {}, 'npx', ['--offline', 'tsx', 'main.jsx']],
     ])('runs %s in a project with %j without a download', async (path, manifest, cmd, args) => {
       packageJson = JSON.stringify(manifest);
       run(path, async () => true);
@@ -508,9 +517,9 @@ describe('AppLayout IDE Shell Grid', () => {
       expect(commands[0].cmd).toBe('node');
     });
 
-    it('says why a language does not run', async () => {
+    it('says why a program is missing in the sandbox', async () => {
       exitCodes = [127];
-      run('main.py', async () => true);
+      run('main.js', async () => true);
       await waitFor(() =>
         expect(JSON.stringify(useTerminalStore.getState().sessions)).toContain(
           'SANDBOX_DOCKER_IMAGE'

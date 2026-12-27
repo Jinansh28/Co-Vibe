@@ -24,7 +24,10 @@ async function busyRoom(name: string) {
   const project = await fixture.project(alice, name);
   const workspaceId = await fixture.workspace(alice, project.id);
   await fixture.join(bob, project.joinCode);
-  await worker.object(`owner:${alice.id}`, '/busy-owner');
+  // Rows are counted for the owner in the database, which is not the ID of the sign-in.
+  const [{ owner_id: owner }] = await fixture.rows('projects', { id: project.id });
+  const answer = await worker.object(`owner:${owner}`, '/busy-owner');
+  expect(await answer.json()).toEqual({ granted: 8000, used: 8000 });
   return { alice, bob, workspaceId };
 }
 
@@ -77,12 +80,17 @@ it('SIMULATED: the last person who leaves during the pause loses nothing', async
   const editor = await openRoom(fixture, alice, workspaceId);
   editor.insert('first ');
   await editor.settled();
+  // The pause is really active: the next confirmed save takes about 5 seconds.
+  const from = performance.now();
+  editor.insert('second ');
+  await editor.settled();
+  expect(performance.now() - from).toBeGreaterThan(3000);
   editor.insert('last');
   editor.close();
   // Much shorter than the pause.
   await new Promise((resolve) => setTimeout(resolve, 1000));
   await worker.restart();
   const later = await openRoom(fixture, alice, workspaceId);
-  expect(later.text()).toBe('first last');
+  expect(later.text()).toBe('first second last');
   later.close();
 });
