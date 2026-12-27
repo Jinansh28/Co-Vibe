@@ -1483,3 +1483,9 @@ Run on Windows, one file after the other. **Production was not contacted**, and 
 - **Hosted, production Supabase, 2026-12-26:** two invitations through Brevo were delivered to outside addresses, one of them into spam. One link was opened and confirmed its account.
 - **Not tested:** the registration and reset e-mails, a real site key, and whether Supabase refuses a request without a token.
 - A first run matched every test of the repository by mistake and was stopped at 96 °C. Its result does not count.
+
+### Bug fixes of 2026-12-27
+
+All local, on Windows: 1,775 tests passed and 1 was skipped. Five browser tests with a simulated server passed and 1 was skipped. Types, lint, format and the build of the site passed.
+
+- **Heat:** a full run with 4 workers reached 94 °C. Run one project after the other with `--minWorkers=1 --maxWorkers=2`. That stayed at about 75 °C.

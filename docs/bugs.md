@@ -356,11 +356,39 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-049** | Two people can end up in different workspaces of one project                                                                                | S1       | API Worker / Dashboard                     | **VERIFIED ON STAGING**             | 2026-12-25 | Found while following an open remark in BUG-023                       |
 | **BUG-050** | An editor does not see files that only other people have                                                                                    | S2       | Web / Explorer                             | **VERIFIED ON STAGING**             | 2026-12-25 | Found while preparing gate 7 with two people                          |
 | **BUG-051** | The site does not say why files, access or agent commands are missing                                                                       | S2       | Web / Explorer, Runtime / Agent            | **VERIFIED ON STAGING**             | 2026-12-26 | Found while preparing gate 7 with two people                          |
-| **BUG-052** | The site shows a connected runtime after its pairing has ended                                                                              | S3       | Web / Runtime                              | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
-| **BUG-053** | A cancelled command is saved as failed                                                                                                      | S3       | Runtime / Agent approval                   | **OPEN**                            | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-052** | The site shows a connected runtime after its pairing has ended                                                                              | S3       | Web / Runtime                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-053** | A cancelled command is saved as failed                                                                                                      | S3       | Runtime / Agent approval                   | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found in gate 7                                                       |
 | **BUG-054** | A person who is alone in a room is disconnected and connected again about every 33 seconds                                                  | S2       | API Worker / Collaboration                 | **VERIFIED ON STAGING**             | 2026-12-26 | Found in gate 7                                                       |
 | **BUG-055** | The runtime of a removed member stops without saying why                                                                                    | S3       | Runtime                                    | **VERIFIED ON STAGING**             | 2026-12-26 | Found in gate 7                                                       |
 | **BUG-056** | A forgotten tab asks its room all night                                                                                                     | S2       | Web / Collaboration                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found in the usage of staging                                         |
+| **BUG-058** | The local runtime does not handle every invalid request                                                                                     | S1       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-059** | Saving a large file can damage characters of other languages                                                                                | S1       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-060** | "New file" with an existing name empties that file                                                                                          | S1       | Runtime / Explorer                         | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-061** | The local runtime does not check every file request                                                                                         | S2       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-062** | Command output is kept in memory without a limit                                                                                            | S2       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-063** | Terminal output is not cleaned completely                                                                                                   | S1       | Runtime / Security                         | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-064** | A failed repair reports an internal error instead of the test result                                                                        | S2       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-065** | Accepting a part of a change fails for files with CRLF line ends                                                                            | S2       | Git / Review                               | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-066** | Two people who open a new file together can double its text                                                                                 | S2       | Collaboration                              | **OPEN**                            | 2026-12-27 | Internal review                                                       |
+| **BUG-067** | The agent history can use up the storage for unsaved text                                                                                   | S2       | Web                                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-068** | Run fails for C and C++ on Windows                                                                                                          | S2       | Web / Terminal                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-069** | Sandboxes can be created twice and are left behind                                                                                          | S2       | Runtime / Docker                           | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-070** | Run goes on with old code after a failed save                                                                                               | S2       | Web / Terminal                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-071** | The list of agent tasks has no limit and reads every patch                                                                                  | S2       | API Worker                                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-072** | Disconnecting GitHub reports success after a database error                                                                                 | S3       | API Worker                                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-073** | A command can outlive a page that closed while it started                                                                                   | S3       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-074** | Avatars show one initial instead of two                                                                                                     | S4       | Web                                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-075** | The sign-in spinner does not turn                                                                                                           | S4       | Web                                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-076** | A failed sign-out shows nothing                                                                                                             | S3       | Web                                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-077** | Large projects may not list their files                                                                                                     | S3       | Web / Explorer                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-078** | Joining twice at the same time may answer 500                                                                                               | S3       | API Worker                                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-079** | Tool arguments that cannot be read stop an Ollama run                                                                                       | S3       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-080** | A room saves again when a browser repeats what it already knows                                                                             | S3       | API Worker / Collaboration                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-081** | The API accepts more ways to sign in than it needs                                                                                          | S3       | API Worker / Security                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-082** | The terminal of the page grows without a limit                                                                                              | S3       | Web / Terminal                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-083** | The agent cannot create a file in a new folder                                                                                              | S2       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-084** | A repair sees the files from before the agent's changes                                                                                     | S2       | Agent                                      | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-085** | The sign-in page downloads the whole code editor                                                                                            | S3       | Web                                        | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 
 **Staging, at the end of 2026-12-26.** Staging runs `f8caa8c`. BUG-054 and BUG-055 are verified there. The next paragraph is the state before.
 
@@ -1742,7 +1770,9 @@ The three room tests fail with the former service, because two workspaces are sa
 
 ## BUG-052 — The site shows a connected runtime after its pairing has ended
 
-**Status:** OPEN, 2026-12-26. No release blocker.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-27.
+
+**Fix:** when the Worker ends a connection for good, the runtime also ends the access of the browsers that were paired with it (`revokePairing` in `tokenManager.ts`). The site then asks for a new pairing. Another pairing on the same computer is not touched. Test: `pairing.test.ts`.
 
 **Severity:** S3. Access ends as it should. Only the display is wrong.
 
@@ -1754,7 +1784,9 @@ The three room tests fail with the former service, because two workspaces are sa
 
 ## BUG-053 — A cancelled command is saved as failed
 
-**Status:** OPEN, 2026-12-26. No release blocker.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-27.
+
+**Fix:** a command that ends with an error after the cancellation is saved as `stopped`. A command that had already succeeded keeps its result. Test: `operationGate.test.ts`.
 
 **Severity:** S3. The sandbox was removed after 2.6 seconds, the task is saved as `cancelled`, and no project file changed.
 
@@ -1843,3 +1875,38 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 **Fix:** `fixedOverflowWidgets` in `editorConfig.ts`. Messages and hints of the editor are then drawn over the bars, not below them. For a moment, the message covers a part of the file path.
 
 **Tests:** `tests/e2e/collaboration-presence.spec.ts` types as a Viewer on line 1 in a real browser and checks that nothing covers the message. It failed before the fix and passes now. The server is simulated in it. `MonacoEditor.test.tsx` keeps the setting.
+
+## BUG-058 to BUG-085 — Findings of 2026-12-27
+
+**Evidence:** local tests only. Docker, the database and the browser were simulated. Nothing here was checked on staging or production.
+
+| Bug     | Fix                                                                                      | Test                                                |
+| ------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| BUG-058 | Invalid requests get an error, and the runtime goes on                                   | `pairing.test.ts`                                   |
+| BUG-059 | The pieces of a request are joined before they become text. A request may have 32 MB     | `pairing.test.ts`                                   |
+| BUG-060 | Creating never replaces something. An existing name gets 409                             | `pairing.test.ts`                                   |
+| BUG-061 | File requests are checked more strictly                                                  | `pairing.test.ts`                                   |
+| BUG-062 | The runtime keeps the first and the last million characters                              | `streamBuffer.test.ts`                              |
+| BUG-063 | Output is cleaned as a whole and no longer in pieces                                     | `streamBuffer.test.ts`, with every place of the cut |
+| BUG-064 | A failed repair keeps its own reason                                                     | `regressions.test.ts`                               |
+| BUG-065 | Changes keep the line ends of the file                                                   | `regressions.test.ts`, with real Git                |
+| BUG-066 | **Open.** In progress                                                                    | None                                                |
+| BUG-067 | The history in the browser is limited, and gives way to unsaved text                     | `unsavedCopy.test.ts`                               |
+| BUG-068 | Always `./main.exe`. If a language is missing, the terminal names `SANDBOX_DOCKER_IMAGE` | `AppLayout.test.tsx`                                |
+| BUG-069 | One start for each workspace. Old sandboxes are removed at the start and the end         | `dockerManager.test.ts`, Docker simulated           |
+| BUG-070 | Nothing runs after a failed save, and a message says why                                 | `AppLayout.test.tsx`                                |
+| BUG-071 | The newest 50 tasks, without their patches                                               | `databaseErrors.test.ts`                            |
+| BUG-072 | A database error is reported as one                                                      | `databaseErrors.test.ts`                            |
+| BUG-073 | The command is not started, or stopped at once                                           | `pairing.test.ts`                                   |
+| BUG-074 | The name is split at spaces                                                              | None of its own                                     |
+| BUG-075 | The existing animation is used                                                           | None, not looked at in a browser                    |
+| BUG-076 | A message shows the reason                                                               | None of its own                                     |
+| BUG-077 | The page waits 10 seconds instead of 2                                                   | None. The problem was never reproduced              |
+| BUG-078 | The second request gets "already a member"                                               | `supabaseProjectService.test.ts`                    |
+| BUG-079 | The arguments are sent as an empty object                                                | `regressions.test.ts`                               |
+| BUG-080 | A room saves only if its text changed or the last save failed                            | `roomPersistence.test.ts`                           |
+| BUG-081 | Requests must use the header or the cookie                                               | `auth.test.ts`                                      |
+| BUG-082 | The page keeps about 5,000 pieces of output for each terminal                            | `useTerminalStore.test.ts`                          |
+| BUG-083 | Missing folders are created, inside the project only                                     | `regressions.test.ts`                               |
+| BUG-084 | The context follows what the agent writes, and reads symbols of code files only          | `regressions.test.ts`, `retrieval.test.ts`          |
+| BUG-085 | The editor is a separate part and is fetched after the sign-in                           | `App.test.tsx`, and the files of the build          |

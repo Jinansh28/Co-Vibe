@@ -3003,3 +3003,9 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Linux CI for `b2d1eaf`:** 1,637 passed, 0 failed, 1 skipped (1,638 in 146 files). The three test files ran there with 11, 8 and 5 tests.
 - **Not included:** transferring ownership, leaving a project, and invitations by email.
 - **Acceptance:** rows 4 and 18 of [gate 7](staging/gate-7-to-10-plan.md#gate-7-two-people-two-computers) with two people on staging.
+
+### Bug fixes — 2026-12-27
+
+- **Status:** 29 bugs are fixed locally, staging pending: BUG-052, BUG-053, BUG-058 to BUG-065 and BUG-067 to BUG-085. BUG-066 is in progress. See [bugs.md](bugs.md#bug-058-to-bug-085--findings-of-2026-12-27).
+- **Also:** unused dependencies are removed. `typescript` is a normal dependency of `packages/context`, because it is used while the runtime runs.
+- **Production:** no update before CI and the hosted tests on staging have passed with these changes.
