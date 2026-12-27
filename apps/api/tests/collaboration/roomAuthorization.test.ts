@@ -184,7 +184,7 @@ describe('Active collaboration authorization (BUG-026)', () => {
       expect(editor.socket.closed?.code).toBe(ROOM_ACCESS_DENIED_CLOSE);
     });
 
-    it('saves before anyone receives the update', async () => {
+    it('delivers an update without waiting for the save, and only after the check (BUG-093)', async () => {
       const [owner, editor] = [await join('owner'), await join('editor')];
       const { storage } = roomOf();
       const set = storage.set.bind(storage);
@@ -194,8 +194,13 @@ describe('Active collaboration authorization (BUG-026)', () => {
         return set(key, value);
       };
       await editor.write('ORDERED');
-      expect(receivedAtSave).toBe('');
-      expect(owner.received()).toContain('ORDERED');
+      expect(receivedAtSave).toContain('ORDERED');
+      expect(saved()).toContain('ORDERED');
+
+      db.roles.editor = 'viewer';
+      await editor.write('REFUSED');
+      expect(owner.received()).not.toContain('REFUSED');
+      expect(saved()).not.toContain('REFUSED');
     });
 
     it('keeps an edit whose author closed the tab while it was being checked', async () => {

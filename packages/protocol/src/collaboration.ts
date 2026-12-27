@@ -4,6 +4,12 @@ import { z } from 'zod';
  * Room-to-client message reporting whether the shared document is stored on the server.
  * The payload is one varuint: 1 when saved, 0 when the latest save failed. A second one follows
  * only near the daily limit of the project owner: 1 when it is close, 2 when it refused the save.
+ *
+ * The room delivers edits before it saves them, so silence is no proof that they are saved. A
+ * client can send this type without a payload. After the next save that contains everything the
+ * client sent before, the room answers it with three varuints: both from above, the second one as
+ * 0 without a limit, and 1. Older rooms do not answer.
+ *
  * y-protocols uses types 0 to 3. Clients that do not know this type ignore it, and the room never
  * relays it.
  */

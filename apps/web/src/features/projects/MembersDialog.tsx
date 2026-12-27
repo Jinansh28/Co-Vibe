@@ -12,12 +12,15 @@ interface MembersDialogProps {
   project: { id: string; name: string; joinCode?: string };
   accessToken: string;
   onClose: () => void;
-  /** A removal replaced the collaboration code. */
+  /** The collaboration code was replaced, by a removal or by itself. */
   onCodeReplaced: (joinCode: string) => void;
-  /** The server did not confirm a removal, so the code on the dashboard may be out of date. */
+  /** The server did not confirm a change of the code, so the code on the dashboard may be out of date. */
   onUncertain: () => void;
 }
 
+/** Codes had 6 characters before 2026-12-27, which is easier to guess. */
+const CODE_LENGTH = 10;
+const REPLACING = 'code';
 const UNREACHABLE = 'Could not reach the project service. Check your connection and try again.';
 
 /** The server decides who may do this. The controls only follow the role that it reported. */
@@ -39,7 +42,7 @@ export function MembersDialog({
   const call = useCallback(
     async (path: string, init?: RequestInit) => {
       const response = await fetch(
-        apiUrl(`/api/v1/projects/${encodeURIComponent(project.id)}/members${path}`),
+        apiUrl(`/api/v1/projects/${encodeURIComponent(project.id)}${path}`),
         {
           cache: 'no-store',
           ...init,
@@ -59,7 +62,7 @@ export function MembersDialog({
   );
 
   const load = useCallback(async () => {
-    const parsed = ProjectMemberSummarySchema.array().safeParse((await call('')).members);
+    const parsed = ProjectMemberSummarySchema.array().safeParse((await call('/members')).members);
     if (!parsed.success) throw new Error('The server sent an invalid member list.');
     if (mounted.current) setMembers(parsed.data);
   }, [call]);
@@ -85,7 +88,7 @@ export function MembersDialog({
     setMessage(undefined);
     let failure: string | undefined;
     try {
-      const result = await call('/' + encodeURIComponent(member.id), init);
+      const result = await call('/members/' + encodeURIComponent(member.id), init);
       if (typeof result?.joinCode === 'string') onCodeReplaced(result.joinCode);
     } catch (cause) {
       failure = (cause as Error).message;
@@ -99,6 +102,27 @@ export function MembersDialog({
     if (!mounted.current) return;
     setPending(undefined);
     close.current?.focus();
+  }
+
+  async function replaceCode() {
+    setPending(REPLACING);
+    setMessage(undefined);
+    let failure: string | undefined;
+    try {
+      const result = await call('/join-code', { method: 'POST' });
+      if (typeof result?.joinCode !== 'string') throw new Error('The server sent no new code.');
+      onCodeReplaced(result.joinCode);
+    } catch (cause) {
+      failure = (cause as Error).message;
+      onUncertain();
+    }
+    if (!mounted.current) return;
+    setMessage(
+      failure
+        ? { text: failure, error: true }
+        : { text: 'The code was replaced. The old one no longer works.', error: false }
+    );
+    setPending(undefined);
   }
 
   const changeRole = (member: ProjectMemberSummary, value: string) => {
@@ -209,6 +233,16 @@ export function MembersDialog({
         <p className="pd-member-note">
           Invite people with the collaboration code <strong>{project.joinCode}</strong>. They join
           as editors.
+          {project.joinCode.length < CODE_LENGTH &&
+            ' This older code is short. Replace it to make it harder to guess.'}{' '}
+          <button
+            className="pd-btn"
+            type="button"
+            disabled={Boolean(pending)}
+            onClick={() => void replaceCode()}
+          >
+            {pending === REPLACING ? 'Replacing…' : 'Replace code'}
+          </button>
         </p>
       )}
     </Dialog>

@@ -138,9 +138,14 @@ describe('room status', () => {
       expect(sent()).toContain('before ');
       expect(sent()).toContain('after ');
       act(() => latest().receive(...answer(new Y.Doc())));
-      act(() => void vi.advanceTimersByTime(29_000));
+      const asked: number[][] = [];
+      latest().send = (data) => void asked.push([...(data as Uint8Array)]);
+      act(() => void vi.advanceTimersByTime(30_000));
+      expect(asked).toContainEqual([ROOM_SAVE_STATUS_MESSAGE]);
+      // Silence, or a status that does not answer the question, proves nothing.
+      act(() => latest().receive(ROOM_SAVE_STATUS_MESSAGE, 1));
       expect(localStorage.length).toBe(1);
-      act(() => void vi.advanceTimersByTime(1000));
+      act(() => latest().receive(ROOM_SAVE_STATUS_MESSAGE, 1, 0, 1));
       expect(localStorage.length).toBe(0);
       second.unmount();
     });

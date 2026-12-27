@@ -107,6 +107,7 @@ export async function openRoom(
   const awaited: Answer[] = [];
   let canFill = false;
   let filled = 0;
+  let receipts = 0;
 
   const send = (write: (encoder: any) => void) => {
     if (socket.readyState !== WebSocket.OPEN) return;
@@ -149,7 +150,11 @@ export async function openRoom(
     const frame = new Uint8Array(event.data);
     const decoder = decoding.createDecoder(frame);
     const type = decoding.readVarUint(decoder);
-    if (type === MESSAGE_SAVE_STATUS) saves.push(decoding.readVarUint(decoder) === 1);
+    if (type === MESSAGE_SAVE_STATUS) {
+      const [saved, , answer] = frame.subarray(1);
+      if (answer) receipts++;
+      else saves.push(saved === 1);
+    }
     if (type === MESSAGE_FILL) {
       filled++;
     }
@@ -209,9 +214,12 @@ export async function openRoom(
       target.delete(length, target.length - length);
     },
     async settled() {
-      // The room handles one batch at a time and answers only after it saved that batch.
       const answer = ask(Y.decodeStateVector(Y.encodeStateVector(doc)));
       await until('the room to answer', () => closed || answer.received, 60_000);
+      // The room delivers before it saves, so it is asked for the save separately.
+      const before = receipts;
+      if (socket.readyState === WebSocket.OPEN) socket.send(Uint8Array.of(MESSAGE_SAVE_STATUS));
+      await until('the room to save', () => closed || receipts > before, 60_000);
     },
     received: (text) => frames.some((frame) => frame.includes(text)),
     reconnect: () => openRoom(fixture, actor, workspaceId, doc),

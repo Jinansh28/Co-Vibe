@@ -92,6 +92,9 @@ export type ChangeMemberResult =
   | { status: 'not_found' }
   | { status: 'owner_protected' };
 
+export type ReplaceJoinCodeResult =
+  { status: 'ok'; joinCode: string } | { status: 'invalid_id' } | { status: 'forbidden' };
+
 export type WorkspaceMembershipResult =
   | { status: 'ok'; projectId: string; workspaceId: string; role: ProjectMemberRole }
   | { status: 'invalid_id' }
@@ -147,6 +150,8 @@ export interface IProjectService {
     authUserId: string,
     email: string
   ): Promise<JoinProjectResult>;
+  /** Only for the owner. The code before stops working for everybody. */
+  replaceJoinCode(projectId: string, authUserId: string): Promise<ReplaceJoinCodeResult>;
   /** Everybody with access. Any member may read it, and only the owner sees email addresses. */
   listMembers(projectId: string, authUserId: string): Promise<ListMembersResult>;
   /** Only the owner may change a role, and never the role of an owner. */
@@ -187,14 +192,16 @@ function summarizeMembers(members: MemberRecord[], authUserId: string): ListMemb
   };
 }
 
+const isOwner = (members: MemberRecord[], authUserId: string): boolean =>
+  members.find((member) => member.authUserId === authUserId)?.role === 'owner';
+
 /** The member that the owner may change, or the reason why not. */
 function changeableMember(
   members: MemberRecord[],
   authUserId: string,
   memberId: string
 ): MemberRecord | 'forbidden' | 'not_found' | 'owner_protected' {
-  if (members.find((member) => member.authUserId === authUserId)?.role !== 'owner')
-    return 'forbidden';
+  if (!isOwner(members, authUserId)) return 'forbidden';
   const member = members.find(({ id }) => id === memberId.toLowerCase());
   if (!member) return 'not_found';
   return member.role === 'owner' ? 'owner_protected' : member;
@@ -1143,6 +1150,30 @@ export class SupabaseProjectService implements IProjectService {
     return { status: 'ok', ...(await this.affected(projectId, member)) };
   }
 
+  /** Returns null if the project is gone. */
+  private async saveNewJoinCode(projectId: string): Promise<string | null> {
+    const joinCode = newJoinCode();
+    const replaced = await this.client
+      .from('projects')
+      .update({ join_code: joinCode, updated_at: new Date().toISOString() })
+      .eq('id', projectId)
+      .select('id');
+    assertWritten('replace join code', replaced);
+    return replaced.data?.length ? joinCode : null;
+  }
+
+  public async replaceJoinCode(
+    projectId: string,
+    authUserId: string
+  ): Promise<ReplaceJoinCodeResult> {
+    if (!isValidUuid(projectId)) return { status: 'invalid_id' };
+    const members = await this.readMembers(projectId);
+    if (!members) return this.fallback.replaceJoinCode(projectId, authUserId);
+    if (!isOwner(members, authUserId)) return { status: 'forbidden' };
+    const joinCode = await this.saveNewJoinCode(projectId);
+    return joinCode ? { status: 'ok', joinCode } : { status: 'forbidden' };
+  }
+
   public async removeMember(
     projectId: string,
     authUserId: string,
@@ -1156,14 +1187,8 @@ export class SupabaseProjectService implements IProjectService {
 
     // The code comes first. If the removal then fails, nobody lost or gained access. The other way
     // round, the removed person could join again with the code that they know.
-    const joinCode = newJoinCode();
-    const replaced = await this.client
-      .from('projects')
-      .update({ join_code: joinCode, updated_at: new Date().toISOString() })
-      .eq('id', projectId)
-      .select('id');
-    assertWritten('replace join code', replaced);
-    if (!replaced.data?.length) return { status: 'not_found' };
+    const joinCode = await this.saveNewJoinCode(projectId);
+    if (!joinCode) return { status: 'not_found' };
 
     const removed = await this.client
       .from('project_members')
@@ -1584,6 +1609,17 @@ export class InMemoryProjectService implements IProjectService {
     stored.role = role;
     stored.updatedAt = new Date().toISOString();
     return { status: 'ok', ...this.affected(projectId, member) };
+  }
+
+  public async replaceJoinCode(
+    projectId: string,
+    authUserId: string
+  ): Promise<ReplaceJoinCodeResult> {
+    if (!isValidUuid(projectId)) return { status: 'invalid_id' };
+    if (!isOwner(this.membersOf(projectId), authUserId)) return { status: 'forbidden' };
+    const joinCode = newJoinCode();
+    this.projects.get(projectId)!.joinCode = joinCode;
+    return { status: 'ok', joinCode };
   }
 
   public async removeMember(

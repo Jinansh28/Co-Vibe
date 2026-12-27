@@ -32,7 +32,7 @@ import {
   nextReset,
 } from './unsavedCopy.js';
 
-/** The room reports a failed save much sooner than this, also when it saves less often. */
+/** Then the page asks the room whether everything is saved, before it deletes its copy. */
 const COPY_ARRIVED_MS = 30_000;
 const COPY_INTERVAL_MS = 1000;
 const MESSAGE_SYNC = 0;
@@ -225,17 +225,17 @@ export function useCollaboration(
     function copySoon() {
       if (atRisk()) copyTimer ??= setTimeout(keepCopy, COPY_INTERVAL_MS);
     }
-    /** After a full synchronization, no news about a failed save means that the room has it all. */
+    /** Only the answer of the room proves that the text of the copy is saved. */
     function awaitArrival() {
       clearTimeout(arrivedTimer);
       if (!hasCopy || atRisk() || !transport || !synchronized) return;
-      arrivedTimer = setTimeout(() => {
-        hasCopy = false;
-        dropUnsavedCopy(copyOwner!, workspaceId);
-      }, COPY_ARRIVED_MS);
+      arrivedTimer = setTimeout(
+        () => provider.ws?.send(Uint8Array.of(ROOM_SAVE_STATUS_MESSAGE)),
+        COPY_ARRIVED_MS
+      );
     }
     provider.messageHandlers[ROOM_SAVE_STATUS_MESSAGE] = (_reply, message) => {
-      const [saved, limit] = message.arr.subarray(message.pos);
+      const [saved, limit, answer] = message.arr.subarray(message.pos);
       const wasAtRisk = atRisk();
       saveFailed = saved === 0;
       saveLimit = limit === 2 ? 'reached' : limit === 1 ? 'near' : undefined;
@@ -248,6 +248,10 @@ export function useCollaboration(
         // Not everybody in the same second.
         const wait = nextReset().getTime() - Date.now() + Math.random() * 60_000;
         resetTimer = setTimeout(() => reconnectRoom.current(), wait);
+      }
+      if (answer && saved === 1 && hasCopy && !atRisk()) {
+        hasCopy = false;
+        dropUnsavedCopy(copyOwner!, workspaceId);
       }
       publish();
       // The room may have left the memory since, so compare the whole document once more.

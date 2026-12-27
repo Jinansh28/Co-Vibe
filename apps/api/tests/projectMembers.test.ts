@@ -129,6 +129,30 @@ describe('Project member management', () => {
     expect((await call('editor', 'GET', `/${projectId}`)).status).toBe(200);
   });
 
+  it('lets only the owner replace the collaboration code, and removes nobody', async () => {
+    const replace = (person: Person) => call(person, 'POST', `/${projectId}/join-code`);
+    for (const person of ['editor', 'viewer', 'outsider'] as const) {
+      const refused = await replace(person);
+      expect(refused.status).toBe(403);
+      expect(await refused.text()).not.toContain(joinCode);
+    }
+    expect((await call('outsider', 'POST', '/join', { joinCode })).status).toBe(201);
+    const answer = await replace('owner');
+    expect(answer.headers.get('Cache-Control')).toBe('private, no-store');
+    const { joinCode: replaced } = (await answer.json()) as { joinCode: string };
+    expect(replaced).toMatch(/^[A-Z0-9]{10}$/);
+    expect(replaced).not.toBe(joinCode);
+    expect(await members()).toHaveLength(4);
+    tokens.outsider = await sign(
+      { sub: 'usr_late', email: 'late@co-vibe.dev', exp: Math.floor(Date.now() / 1000) + 3600 },
+      SECRET,
+      'HS256'
+    );
+    expect((await call('outsider', 'POST', '/join', { joinCode })).status).toBe(404);
+    expect((await call('outsider', 'POST', '/join', { joinCode: replaced })).status).toBe(201);
+    expect((await call('owner', 'POST', '/not-an-id/join-code')).status).toBe(400);
+  });
+
   it('does not reach a member of another project', async () => {
     const other = (await (await call('outsider', 'POST', '', { name: 'Other' })).json()) as any;
     for (const [method, body] of [['PATCH', { role: 'viewer' }], ['DELETE']] as const) {
@@ -161,6 +185,7 @@ describe('Project member management', () => {
     await setRole('owner', 'editor', 'viewer');
     await remove('owner', 'viewer');
     await remove('editor', 'viewer');
+    await call('owner', 'POST', `/${projectId}/join-code`);
     expect(log.mock.calls.map(([event]) => event)).toEqual([
       expect.objectContaining({
         userId: 'usr_owner',
@@ -170,6 +195,9 @@ describe('Project member management', () => {
         projectId,
       }),
       expect.objectContaining({ eventType: 'project.member_removed', targetId: ids.viewer }),
+      expect.objectContaining({ eventType: 'project.join_code_replaced', targetId: projectId }),
     ]);
+    const code = (await projectService.getProject(projectId, 'usr_owner')) as any;
+    expect(JSON.stringify(log.mock.calls)).not.toContain(code.project.joinCode);
   });
 });
