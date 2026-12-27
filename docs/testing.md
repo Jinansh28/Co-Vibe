@@ -723,15 +723,15 @@ tests/fixtures/
 
 ## 14. TEST ENVIRONMENTS MATRIX
 
-| Test Type               | Local Environment                     | CI Environment (GitHub Actions)  | Staging / Demo Environment              |
-| ----------------------- | ------------------------------------- | -------------------------------- | --------------------------------------- |
-| **Unit Tests**          | `pnpm test` (Vitest)                  | Runs on every PR push            | N/A                                     |
-| **Integration Tests**   | Vitest + Local Postgres / Docker      | Vitest + Testcontainers Postgres | N/A                                     |
-| **Collaboration Tests** | Vitest + Miniflare DO simulation      | Runs in CI headless mode         | Automated smoke test against staging DO |
-| **Security Tests**      | Vitest security test suite            | Runs on every PR push            | Nightly vulnerability scanner           |
-| **Agent Loop Tests**    | Vitest + FakeAIProvider               | Runs on every PR push            | Evaluation suite with live Ollama model |
-| **E2E Tests**           | `pnpm test:e2e` (Headless Playwright) | Type check only                  | `pnpm staging:test`, started by hand    |
-| **Migrations**          | `pnpm db:rehearse` (needs Docker)     | Runs on every PR push            | `pnpm staging:db:plan`                  |
+| Test Type               | Local Environment                     | CI Environment (GitHub Actions)                   | Staging / Demo Environment              |
+| ----------------------- | ------------------------------------- | ------------------------------------------------- | --------------------------------------- |
+| **Unit Tests**          | `pnpm test` (Vitest)                  | Runs on every PR push                             | N/A                                     |
+| **Integration Tests**   | Vitest + Local Postgres / Docker      | Vitest + Testcontainers Postgres                  | N/A                                     |
+| **Collaboration Tests** | Vitest + Miniflare DO simulation      | Runs in CI headless mode                          | Automated smoke test against staging DO |
+| **Security Tests**      | Vitest security test suite            | Runs on every PR push                             | Nightly vulnerability scanner           |
+| **Agent Loop Tests**    | Vitest + FakeAIProvider               | Runs on every PR push                             | Evaluation suite with live Ollama model |
+| **E2E Tests**           | `pnpm test:e2e` (Headless Playwright) | Type check, and five files with simulated answers | `pnpm staging:test`, started by hand    |
+| **Migrations**          | `pnpm db:rehearse` (needs Docker)     | Runs on every PR push                             | `pnpm staging:db:plan`                  |
 
 ---
 
@@ -1485,6 +1485,12 @@ Run on Windows, one file after the other. **Production was not contacted**, and 
 - A first run matched every test of the repository by mistake and was stopped at 96 °C. Its result does not count.
 
 ### Bug fixes of 2026-12-27
+
+**Linux CI, commit `172490e` with one later change to a workflow file:** 1,823 tests passed and 1 was skipped, with 86.9% of the lines covered ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52118677114)). Format, lint, build, types and the migrations on a throwaway database passed too. This includes real Docker, but nothing hosted.
+
+- **Two earlier runs failed** in `roomClose.test.ts`: a client that left at once got code 1006. The room had started to send a second message on connect. It now sends one. The error did not appear in 300 closed connections on Windows, so only Linux CI shows it.
+
+**Before that, the first fixes only:**
 
 All local, on Windows: 1,775 tests passed and 1 was skipped. Five browser tests with a simulated server passed and 1 was skipped. Types, lint, format and the build of the site passed.
 

@@ -195,5 +195,6 @@ The repository is public, so assume anyone can read logs and download reports.
 - It receives no secrets or variables, and its token can only read the repository. A test keeps it that way.
 - It runs for `main`, for pull requests to `main`, and for pushes to `integration/**`.
 - It now also typechecks the scripts and rehearses the migrations on a throwaway database.
+- A second job opens the site of the commit in Chromium, with simulated answers. It contacts nothing hosted.
 - It downloads the public sandbox image of the runtime. The Docker sandbox tests then fail if they cannot run, instead of being skipped.
 - The coverage failure is fixed. CI passed on `main` on 2026-12-23.
