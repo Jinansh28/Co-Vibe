@@ -129,7 +129,7 @@ export async function runtimeFixesScenario(two: TwoRuntimes): Promise<string[]> 
     `const values = ['AI' + 'za' + 'Q'.repeat(35), 'gh' + 'p_' + 'w'.repeat(36), 'PASS' + 'WORD=hiddenvalue'];
 (async () => {
   for (const value of values) for (const at of [2, 5, 12]) {
-    process.stdout.write('start ' + value.slice(0, at));
+    process.stdout.write(value.slice(0, at));
     await new Promise((resolve) => setTimeout(resolve, 20));
     process.stdout.write(value.slice(at) + '\\n');
     await new Promise((resolve) => setTimeout(resolve, 20));
