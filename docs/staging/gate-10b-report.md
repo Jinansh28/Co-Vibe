@@ -1,6 +1,6 @@
 # Gate 10 and final report for `2ca7be2`
 
-**Result, 2026-12-29:** gates 6 to 9 passed with this version or with the same Worker code. Gate 10 is **not finished**: one step of the owner is open, see section 5. **Recommendation: NO-GO for production until the conditions in section 6 are met.** Production runs `a949efd` and was not changed.
+**Result, 2026-12-29:** gate 10 passed. Gates 6 to 9 passed with this version or with the same Worker code. **Recommendation: NO-GO for production until the conditions in section 6 are met.** Production runs `a949efd` and was not changed.
 
 ## 1. Gates
 
@@ -10,7 +10,7 @@
 | 7, two people          | Passed. The owner and a second person did all eight checks, and the owner reported the results ([checklist](gate-7-and-9-checklist.md)) |
 | 8, load                | Passed with `fbfd77e`, which has the same Worker code. With 20 people, the first attempt did not pass ([report](gate-8b-report.md))     |
 | 9, rollback and return | Passed with two simulated people on one computer. No connection was cut ([report](gate-9b-report.md))                                   |
-| 10, cleanup            | Open, see section 5                                                                                                                     |
+| 10, cleanup            | Passed, see section 5                                                                                                                   |
 
 ## 2. The fixes of 2026-12-27
 
@@ -30,20 +30,19 @@
 
 ## 5. Clean-up
 
-| Step                                                       | State                                                                      |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Data of the automatic tests                                | Done. The comparison with the staging project found nothing left over      |
-| Accounts made by hand, with their projects                 | Done. The owner deleted them and reported an empty list                    |
-| Runtime and sandboxes of these gates                       | Done. The runtime is closed, and no sandbox of staging is left             |
-| Look at the logs of the staging Worker (BUG-086)           | Done on 2026-12-29. No entry of the last 24 hours contains a sign-in token |
-| Revoke the test key and the staging key of the AI provider | **Open, owner**                                                            |
+| Step                                             | State                                                                                  |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Data of the automatic tests                      | Done. The comparison with the staging project found nothing left over                  |
+| Accounts made by hand, with their projects       | Done. The owner deleted them and reported an empty list                                |
+| Runtime and sandboxes of these gates             | Done. The runtime is closed, and no sandbox of staging is left                         |
+| Look at the logs of the staging Worker (BUG-086) | Done on 2026-12-29. No entry of the last 24 hours contains a sign-in token             |
+| Keys for the tests                               | Kept. The owner decided on 2026-12-29 to keep them for later tests, as the plan allows |
 
 ## 6. Conditions for production
 
 1. Met: the logs of the staging Worker show no sign-in token.
-2. The test key is revoked.
-3. A new backup of production exists and was restored and compared.
-4. The owner approves the update. A merge to `main` and a deployment are two separate approvals.
+2. A new backup of production exists and was restored and compared.
+3. The owner approves the update. A merge to `main` and a deployment are two separate approvals.
 
 **Risks that stay, and that the owner has to accept:**
 
