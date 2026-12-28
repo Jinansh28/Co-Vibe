@@ -106,4 +106,19 @@ describe('SIMULATED: an update from production and the way back lose no text', (
     }
     for (const client of clients) client.close();
   });
+
+  it('keeps projects and their longer collaboration codes usable', async () => {
+    await worker.restart(0, rootDir);
+    const project = await fixture.project(alice, 'new code');
+    expect(project.joinCode).toHaveLength(10);
+    await worker.restart(0, old);
+    await fixture.join(bob, project.joinCode);
+    const read = (id: string) => fixture.request(bob, `/api/v1/projects/${id}`);
+    expect((await read(project.id)).status).toBe(200);
+    const before = await fixture.project(alice, 'old code');
+    expect(before.joinCode).toHaveLength(6);
+    await worker.restart(0, rootDir);
+    await fixture.join(bob, before.joinCode);
+    expect((await read(before.id)).status).toBe(200);
+  });
 });
