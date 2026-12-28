@@ -187,4 +187,5 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 
 - Staging runs `ba8f260` since 2026-12-28. Gate 6 passed with it, 12 of 12 tests ([report](staging/gate-6l-report.md)). Of the 37 fixes of 2026-12-27, 7 are verified directly on staging, see the [table](staging/fix-verification-2026-12-27.md).
 - BUG-093 to BUG-097 are fixed and pass in Linux CI. They are on staging, but not verified there.
+- The load test with 5 people passed with it on 2026-12-28, the one with 20 people is open ([report](staging/gate-8b-report.md)).
 - Still due with this version: gate 7 and gate 9 with two people, gate 8 with the speed after BUG-093, and gate 10.

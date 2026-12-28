@@ -1934,7 +1934,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 ## BUG-093 — A busy room delivers text late
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-27. The owner approved the design. Found by reading the code before gate 8, and never measured on staging.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-27. The owner approved the design. Found by reading the code before gate 8. On 2026-12-28 the fix passed the load test with 5 people on staging ([report](staging/gate-8b-report.md)), the one with 20 people is open.
 
 **Severity:** S2. No text is lost, but the agreed limit of 300 ms (p95, BUG-026) is missed in busy rooms.
 
