@@ -1,6 +1,6 @@
 # Checklist for gates 7 and 9
 
-**Status:** part A was done on 2026-12-28 with `fbfd77e`: A1 to A8 and A10 passed, A9 is blocked ([details](fix-verification-2026-12-27.md#checks-by-hand-on-2026-12-28)). On 2026-12-29, the owner and a second person did part B with `2ca7be2`: B1 to B5, B7 and B8 passed, as reported by the owner. In B6, the removed person lost access. The result for the old and the new code is still missing. Found there: [BUG-100](../bugs.md#bug-100--a-removed-person-reads-that-the-file-is-not-shared). **Part C has not been run.** Staging has the version for them, `2ca7be2`, and gate 6 [passed](gate-6m-report.md) with it. Gate 7 [passed](gate-7-report.md) with `f8caa8c` and gate 9 [passed](gate-9-report.md) with `13e1d90`. This list repeats what the changes since then can affect, and tries fixes that were never tried on staging. The full rows are in the [plan](gate-7-to-10-plan.md). Leaving out the others is a proposal, and the owner decides.
+**Status:** part A was done on 2026-12-28 with `fbfd77e`: A1 to A8 and A10 passed, A9 is blocked ([details](fix-verification-2026-12-27.md#checks-by-hand-on-2026-12-28)). On 2026-12-29, the owner and a second person did part B with `2ca7be2`: B1 to B8 passed, as reported by the owner. For B6, the removed person lost access and an invalid code was refused. The program of part C then saw that person as an editor again. Found there: [BUG-100](../bugs.md#bug-100--a-removed-person-reads-that-the-file-is-not-shared). **Part C passed on the same day**, with a program that played both people ([report](gate-9b-report.md)). Staging has the version for them, `2ca7be2`, and gate 6 [passed](gate-6m-report.md) with it. Gate 7 [passed](gate-7-report.md) with `f8caa8c` and gate 9 [passed](gate-9-report.md) with `13e1d90`. This list repeats what the changes since then can affect, and tries fixes that were never tried on staging. The full rows are in the [plan](gate-7-to-10-plan.md). Leaving out the others is a proposal, and the owner decides.
 
 - Use a new project without private files, and test accounts on **staging** only.
 - Write down PASS, FAIL or BLOCKED for each row. A failed row stays failed: do not repeat it before the cause is known.
@@ -98,7 +98,7 @@ Do this only if part B passed. The owner needs the Cloudflare token `co-vibe-sta
 
 - **Why `172490e`:** the version directly before the candidate has the same Worker, so going back to it would show nothing. There is no database or storage migration in between.
 - **Expected during the drill:** with `172490e`, text can arrive late in a busy project (BUG-093), and the page may say longer that text is not saved yet.
-- **Prepared:** both Workers were bundled without uploading on 2026-12-29. The two steps themselves have never been run.
+- **Prepared:** both Workers were bundled without uploading on 2026-12-29.
 
 ## Not verified on staging after this list
 

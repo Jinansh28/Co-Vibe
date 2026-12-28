@@ -189,4 +189,5 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 - BUG-093 to BUG-097 are fixed and pass in Linux CI. They are on staging. Only the speed of BUG-093 is verified there.
 - Gate 8 passed on 2026-12-28 with 5 and 20 people. With 20 people, the first attempt did not pass and the second did, without a change of the app ([report](staging/gate-8b-report.md)). **Risk:** the delays of the first attempt have no proven cause and can return.
 - Two bugs were found by hand on staging: BUG-098 (S4) and BUG-099 (S2, also in production). Both are fixed in `2ca7be2` and verified on staging by the owner.
-- Still due with this version: gates 7 and 9 with two people ([checklist](staging/gate-7-and-9-checklist.md)), and gate 10.
+- Gate 7 passed with two people ([checklist](staging/gate-7-and-9-checklist.md)), and gate 9 with two simulated people on one computer ([report](staging/gate-9b-report.md)), both on 2026-12-29.
+- Still due with this version: gate 10.
