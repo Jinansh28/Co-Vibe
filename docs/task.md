@@ -3013,5 +3013,6 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Gate 6 passed on 2026-12-27** with `172490e`, 11 of 11 hosted tests ([report](staging/gate-6k-report.md)). It shows no regression, and verifies none of these bugs.
 - **Done after gate 6:** BUG-093 (approved by the owner), BUG-094 to BUG-097, a daily limit for wrong collaboration codes, a button for the owner to replace a code, and a clear answer for languages that cannot run (BUG-068). Files: `saveSchedule.ts`, `WorkspaceRoom.ts`, `joinAttempts.ts`, `workerClient.ts`, `TestRunner.ts`, `useFiles.ts`, `AppLayout.tsx`, `MembersDialog.tsx`. No migration is needed.
 - **State of each fix:** see the [verification table](staging/fix-verification-2026-12-27.md).
-- **Next:** publish the new candidate on staging and repeat gate 6, which now has 12 tests. Then gates 7 to 10 follow, 7 and 9 with two people.
+- **On staging since 2026-12-28:** the owner published `ba8f260`, Worker version `a39a15a4-3231-4f2c-a791-36c5dc9451e8`. Checked from outside: health and database are `ok`, all 18 site files match the build, requests without a sign-in get 401, and another website is not an allowed origin. The way back is `172490e`. This does not verify any of the bugs.
+- **Next:** repeat gate 6 with `ba8f260`, which now has 12 tests. Then gates 7 to 10 follow, 7 and 9 with two people.
 - **Production:** no update before all of these gates have passed.
