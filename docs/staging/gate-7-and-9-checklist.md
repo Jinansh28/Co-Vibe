@@ -1,6 +1,6 @@
 # Checklist for gates 7 and 9
 
-**Status:** prepared on 2026-12-28 for `fbfd77e`. **Nothing here has been run.** Gate 7 [passed](gate-7-report.md) with `f8caa8c` and gate 9 [passed](gate-9-report.md) with `13e1d90`. This list repeats what the changes since then can affect, and tries fixes that were never tried on staging. The full rows are in the [plan](gate-7-to-10-plan.md). Leaving out the others is a proposal, and the owner decides.
+**Status:** part A was done on 2026-12-28 with `fbfd77e`: A1 to A8 and A10 passed, A9 is blocked ([details](fix-verification-2026-12-27.md#checks-by-hand-on-2026-12-28)). **Parts B and C have not been run.** They need the version with BUG-099 fixed. Gate 7 [passed](gate-7-report.md) with `f8caa8c` and gate 9 [passed](gate-9-report.md) with `13e1d90`. This list repeats what the changes since then can affect, and tries fixes that were never tried on staging. The full rows are in the [plan](gate-7-to-10-plan.md). Leaving out the others is a proposal, and the owner decides.
 
 - Use a new project without private files, and test accounts on **staging** only.
 - Write down PASS, FAIL or BLOCKED for each row. A failed row stays failed: do not repeat it before the cause is known.

@@ -3006,7 +3006,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 ### Bug fixes — 2026-12-27
 
-- **Status:** 37 bugs are fixed. 7 are verified on staging, the others are staging pending: BUG-052, BUG-053 and BUG-058 to BUG-092. See [bugs.md](bugs.md#bug-058-to-bug-092--findings-of-2026-12-27).
+- **Status:** 37 bugs are fixed. 16 are verified on staging, the others are staging pending. The fixes are: BUG-052, BUG-053 and BUG-058 to BUG-092. See [bugs.md](bugs.md#bug-058-to-bug-092--findings-of-2026-12-27).
 - **Also:** unused dependencies are removed. `typescript` is a normal dependency of `packages/context`, because it is used while the runtime runs.
 - **Candidate for staging:** `172490e`. CI passed on it, see [testing.md](testing.md#bug-fixes-of-2026-12-27). It has no new database migration.
 - **On staging since 2026-12-27:** the owner published `172490e`, Worker version `a37c2972-d5dd-4fe0-9bb9-d38b5a200ccd`. Checked from outside: health and database are `ok`, all 18 site files match the build, requests without a sign-in get 401, and only the staging site is an allowed origin. The way back is `f8caa8c`. This does not verify any of the bugs.
@@ -3019,6 +3019,6 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **`twenty` did not pass on 2026-12-28:** two of three runs, the other had p95 up to 381.7 ms ([report](staging/gate-8b-report.md#twenty-people)). The cause is not known. The load test now measures cursors and the network separately, the room is unchanged.
 - **Staging runs `fbfd77e` since 2026-12-28**, Worker version `17117b14-5f40-4278-bc67-f8b28d87e651`. The app is the same as in `ba8f260`. Checked from outside: health and database are `ok`, all 18 site files match the build, requests without a sign-in get 401, and another website is not an allowed origin. The way back is `172490e`.
 - **Gate 8 passed on 2026-12-28:** `twenty`, three of three runs with `fbfd77e`, at the second attempt ([report](staging/gate-8b-report.md#second-attempt-fbfd77e-passed)). Nothing was fixed in between, so the delays of the first attempt can return.
-- **Found during the checks by hand, 2026-12-28:** [BUG-098](bugs.md#bug-098--the-notice-about-too-much-output-is-repeated) and [BUG-099](bugs.md#bug-099--the-runtime-is-shown-as-disconnected-on-a-slow-connection), both fixed locally. They need a new staging version and gate 6 again.
-- **Next:** the [checklist](staging/gate-7-and-9-checklist.md): first the checks for one person, then gates 7 and 9 with two people, then gate 10.
+- **Found during the checks by hand, 2026-12-28:** [BUG-098](bugs.md#bug-098--the-notice-about-too-much-output-is-repeated) and [BUG-099](bugs.md#bug-099--the-runtime-is-shown-as-disconnected-on-a-slow-connection), both fixed in `2ca7be2`, which passed Linux CI ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52348407278)). They need a new staging version and gate 6 again.
+- **Next:** the [checklist](staging/gate-7-and-9-checklist.md): publish `2ca7be2`, gate 6, a look at BUG-099, then gates 7 and 9 with two people, then gate 10. The checks for one person passed on 2026-12-28.
 - **Production:** no update before all of these gates have passed.
