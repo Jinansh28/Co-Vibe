@@ -136,11 +136,15 @@ test('unsaved text survives a full browser storage and a reload (BUG-067)', asyn
 test('a failed sign-out says so, and the next one works (BUG-076)', async ({ page }) => {
   const server = await open(page);
   server.canSignOut = false;
-  const signOut = page.getByRole('button', { name: 'Sign Out' });
-  await signOut.click();
+  const signOut = async () => {
+    const button = page.getByRole('button', { name: 'Sign Out' });
+    if (!(await button.isVisible())) await page.getByLabel(/^Account for /).click();
+    await button.click();
+  };
+  await signOut();
   await expect(page.getByText('Could not sign out')).toBeVisible();
   await expect(page.getByTestId('projects-page')).toBeVisible();
   server.canSignOut = true;
-  await signOut.click();
+  await signOut();
   await expect(page.locator('#password')).toBeVisible();
 });

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { extractPatchHunkIds } from '../../../packages/git/src/diffParser.ts';
 import { testEmail } from '../../../scripts/staging/testResources.ts';
 import { pause, until, type Fixture } from '../fixture.ts';
 import { git } from '../runtimes.ts';
@@ -156,7 +157,8 @@ export async function runtimeFixesScenario(two: TwoRuntimes): Promise<string[]> 
   });
   const change = events.find(({ state }) => state === 'AWAITING_APPROVAL')?.diffData;
   assert.ok(change, `a proposed change instead of ${JSON.stringify(events.at(-1))}`);
-  const hunks = String(change.patch).match(/^@@ .*? @@/gm) ?? [];
+  // The website names the changes in the same way.
+  const hunks = extractPatchHunkIds(String(change.patch));
   assert.equal(hunks.length, 2, 'two separate changes');
   const accepted = await alice.runtime.call(
     alice.grant,
