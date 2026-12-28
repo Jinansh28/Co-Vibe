@@ -1486,6 +1486,8 @@ Run on Windows, one file after the other. **Production was not contacted**, and 
 
 ### Bug fixes of 2026-12-27
 
+**Hosted load test, 2026-12-28:** `five` passed with `ba8f260`. `twenty` did not pass with `ba8f260` and passed with `fbfd77e`, which has the same app ([report](staging/gate-8b-report.md)).
+
 **Hosted staging, `ba8f260`:** 12 of 12 tests passed on 2026-12-28 ([report](staging/gate-6l-report.md)). `hosted-recent-fixes` checked five of the fixes directly.
 
 **Hosted staging, `172490e`:** 11 of 11 tests passed on 2026-12-27 ([report](staging/gate-6k-report.md)). They do not test the new fixes themselves. The load test of gate 8 was not repeated, see [BUG-093](bugs.md#bug-093--a-busy-room-delivers-text-late). The next run has 12 tests: `hosted-recent-fixes` checks five of the fixes directly.

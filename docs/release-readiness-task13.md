@@ -185,7 +185,7 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 
 **The recommendation is NO-GO for updating production** with the fixes BUG-052, BUG-053 and BUG-058 to BUG-097. Production is unchanged.
 
-- Staging runs `ba8f260` since 2026-12-28. Gate 6 passed with it, 12 of 12 tests ([report](staging/gate-6l-report.md)). Of the 37 fixes of 2026-12-27, 7 are verified directly on staging, see the [table](staging/fix-verification-2026-12-27.md).
-- BUG-093 to BUG-097 are fixed and pass in Linux CI. They are on staging, but not verified there.
-- The load test with 5 people passed with it on 2026-12-28. The one with 20 people did **not** pass: one of three runs was above 300 ms, and the cause is not known ([report](staging/gate-8b-report.md)).
-- Still due with this version: gate 7 and gate 9 with two people, gate 8 with the speed after BUG-093, and gate 10.
+- Staging runs `fbfd77e` since 2026-12-28. The app is the same as in `ba8f260`. Gate 6 passed with `ba8f260`, 12 of 12 tests ([report](staging/gate-6l-report.md)). Of the 37 fixes of 2026-12-27, 7 are verified directly on staging, see the [table](staging/fix-verification-2026-12-27.md).
+- BUG-093 to BUG-097 are fixed and pass in Linux CI. They are on staging. Only the speed of BUG-093 is verified there.
+- Gate 8 passed on 2026-12-28 with 5 and 20 people. With 20 people, the first attempt did not pass and the second did, without a change of the app ([report](staging/gate-8b-report.md)). **Risk:** the delays of the first attempt have no proven cause and can return.
+- Still due with this version: gates 7 and 9 with two people ([checklist](staging/gate-7-and-9-checklist.md)), and gate 10.
