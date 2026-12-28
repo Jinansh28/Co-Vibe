@@ -3016,5 +3016,6 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **On staging since 2026-12-28:** the owner published `ba8f260`, Worker version `a39a15a4-3231-4f2c-a791-36c5dc9451e8`. Checked from outside: health and database are `ok`, all 18 site files match the build, requests without a sign-in get 401, and another website is not an allowed origin. The way back is `172490e`. This does not verify any of the bugs.
 - **Gate 6 passed on 2026-12-28** with `ba8f260`, 12 of 12 hosted tests ([report](staging/gate-6l-report.md)). BUG-066, BUG-071, BUG-078, BUG-081, BUG-089 and the daily limit for wrong codes of one account are verified directly on staging.
 - **Gate 8, first half passed on 2026-12-28** with `ba8f260`: `five`, three of three runs ([report](staging/gate-8b-report.md)).
-- **Next:** `twenty` of gate 8, then gates 7 and 9 with two people, then gate 10.
+- **`twenty` did not pass on 2026-12-28:** two of three runs, the other had p95 up to 381.7 ms ([report](staging/gate-8b-report.md#twenty-people)). The cause is not known. The load test now measures cursors and the network separately, the room is unchanged.
+- **Next:** `twenty` again with that test, then gates 7 and 9 with two people, then gate 10.
 - **Production:** no update before all of these gates have passed.

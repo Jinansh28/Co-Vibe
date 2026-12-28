@@ -14,6 +14,7 @@ export const TARGET_MS = 300;
 const ROUNDING_MS = 1;
 /** Above this, the generator itself was late, so its figures say nothing about the room. */
 const MAX_SCHEDULE_DELAY_MS = 20;
+const PART_MS = 5000;
 const FILE = 'src/shared.ts';
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
@@ -39,6 +40,13 @@ export interface Quantiles {
   /** How many took `TARGET_MS` or longer. */
   late: number;
 }
+export interface SlowPart {
+  /** Seconds since the measurement began. */
+  second: number;
+  edits: number;
+  cursors: number;
+  route: number;
+}
 export type Verdict = 'pass' | 'not_conclusive' | 'failed' | 'invalid';
 export interface LoadResult {
   verdict: Verdict;
@@ -62,6 +70,15 @@ export interface LoadResult {
   everyDelivery: Quantiles;
   slowestWindowP95: number;
   scheduleDelay: Quantiles;
+  /**
+   * Cursor positions under load. They cross the network and the room, but need no new permission
+   * check. If they stay fast while edits are slow, the check is slow. This never changes the verdict.
+   */
+  cursors: Quantiles;
+  /** Requests that Cloudflare answers itself, under load. They show the network without the room. */
+  route: Quantiles;
+  /** Every `PART_MS` in which p95 of the edits reached `TARGET_MS`, with the others at that time. */
+  slowParts: SlowPart[];
   /** Edits that at least one person never received, in any phase. */
   missing: number;
   closed: number[];
@@ -132,7 +149,8 @@ function readEdit(frame: Uint8Array): { client: number; clock: number } | null {
 function readPresence(frame: Uint8Array): number {
   const decoder = decoding.createDecoder(frame);
   if (decoding.readVarUint(decoder) !== MESSAGE_AWARENESS) return 0;
-  return decoding.readVarUint8Array(decoder)[0] ?? 0;
+  const position = decoding.readVarUint8Array(decoder);
+  return position.length < 4 ? 0 : new DataView(position.slice(0, 4).buffer).getUint32(0);
 }
 
 class Person {
@@ -174,7 +192,9 @@ class Person {
   presence(number = 0): void {
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
-    encoding.writeVarUint8Array(encoder, new Uint8Array(60).fill(number));
+    const position = new Uint8Array(60);
+    new DataView(position.buffer).setUint32(0, number);
+    encoding.writeVarUint8Array(encoder, position);
     if (this.socket.readyState === WebSocket.OPEN) this.socket.send(encoding.toUint8Array(encoder));
   }
 }
@@ -196,6 +216,26 @@ async function onSchedule(
   }
 }
 
+interface Timed {
+  sentAt: number;
+  took: number;
+}
+
+/** The parts with slow edits, and how fast cursor positions and the network were in them. */
+export function slowParts(edits: Timed[], cursors: Timed[], route: Timed[], from: number) {
+  const parts = [edits, cursors, route].map((values) => {
+    const byPart: number[][] = [];
+    for (const { sentAt, took } of values)
+      (byPart[Math.floor((sentAt - from) / PART_MS)] ??= []).push(took);
+    return byPart;
+  });
+  const p95 = (kind: number, part: number) => quantiles(parts[kind][part] ?? []).p95;
+  return parts[0].flatMap((_values, part): SlowPart[] => {
+    const slow = { edits: p95(0, part), cursors: p95(1, part), route: p95(2, part) };
+    return slow.edits >= TARGET_MS ? [{ second: (part * PART_MS) / 1000, ...slow }] : [];
+  });
+}
+
 /**
  * Opens one connection for each person, types on a fixed schedule and measures how long every edit
  * takes to reach the others. All people are in this process, so there is only one clock.
@@ -203,7 +243,9 @@ async function onSchedule(
 export async function runLoad(
   plan: LoadPlan,
   connect: (index: number) => string | URL,
-  onProgress: (text: string) => void = () => {}
+  onProgress: (text: string) => void = () => {},
+  /** One request over the same network that does not reach the room. */
+  ping?: () => Promise<unknown>
 ): Promise<LoadResult> {
   const people: Person[] = [];
   const byClient = new Map<number, Person>();
@@ -212,6 +254,10 @@ export async function runLoad(
   let measuredFrom = Infinity;
   const presenceSent: number[] = [];
   const network: number[] = [];
+  let quietPositions = Infinity;
+  const positionBy: number[] = [];
+  const cursors: Timed[] = [];
+  const route: Timed[] = [];
   const closed = () => people.flatMap(({ closedWith }) => closedWith ?? []);
   try {
     for (let index = 0; index < plan.people; index++) {
@@ -223,7 +269,12 @@ export async function runLoad(
         if (!(data instanceof ArrayBuffer)) return;
         const position = readPresence(new Uint8Array(data));
         // The room also returns a position to the person who sent it. That copy does not count.
-        if (position && index > 0) network.push(now - presenceSent[position]);
+        if (position && position < quietPositions) {
+          if (index > 0) network.push(now - presenceSent[position]);
+        } else if (position && positionBy[position] !== index) {
+          const sentAt = presenceSent[position];
+          if (sentAt >= measuredFrom) cursors.push({ sentAt, took: now - sentAt });
+        }
         const edit = readEdit(new Uint8Array(data));
         const sender = edit && byClient.get(edit.client);
         // Each edit is one character, so its number is its clock.
@@ -254,6 +305,7 @@ export async function runLoad(
     ]);
     await sleep(quietFrom + plan.quietMs - performance.now());
     const quietEdits = people[0].sentAt.length;
+    quietPositions = Math.max(1, presenceSent.length);
 
     const from = performance.now();
     measuredFrom = from + plan.warmupMs;
@@ -262,8 +314,16 @@ export async function runLoad(
     onProgress(`everyone edits for ${Math.round((until - from) / 1000)} s`);
     // A lost connection already decides the result, so the rest would only cost requests.
     const stopped = () => closed().length > 0;
+    const pinged = onSchedule(from, ping ? until : from, 500, () => {
+      const sentAt = performance.now();
+      const done = () => {
+        if (sentAt >= measuredFrom) route.push({ sentAt, took: performance.now() - sentAt });
+      };
+      // A failed request also took its time, and must not end the test.
+      if (!stopped()) void ping!().then(done, done);
+    });
     await Promise.all(
-      people.flatMap((person) => {
+      people.flatMap((person, index) => {
         const offset = Math.random() * interval;
         return [
           onSchedule(
@@ -274,11 +334,16 @@ export async function runLoad(
             delays
           ),
           onSchedule(from + Math.random() * 1000, until, 1000, () => {
-            if (!stopped()) person.presence();
+            if (stopped()) return;
+            const number = Math.max(quietPositions, presenceSent.length);
+            positionBy[number] = index;
+            presenceSent[number] = performance.now();
+            person.presence(number);
           }),
         ];
       })
     );
+    await pinged;
 
     const complete = (person: Person) =>
       person.arrivals.every((arrivals) => arrivals >= plan.people - 1);
@@ -286,7 +351,7 @@ export async function runLoad(
     while (!people.every(complete) && !stopped() && performance.now() < deadline) await sleep(50);
 
     const quiet: number[] = [];
-    const first: number[] = [];
+    const first: Timed[] = [];
     const windows: number[][] = [];
     let missing = 0;
     people.forEach((person, index) =>
@@ -296,12 +361,12 @@ export async function runLoad(
         if (Number.isNaN(took)) return;
         if (index === 0 && number < quietEdits) quiet.push(took);
         else if (sentAt >= measuredFrom) {
-          first.push(took);
+          first.push({ sentAt, took });
           (windows[Math.floor((sentAt - measuredFrom) / plan.windowMs)] ??= []).push(took);
         }
       })
     );
-    const firstDelivery = quantiles(first);
+    const firstDelivery = quantiles(first.map(({ took }) => took));
     // Rounded down, so that rounding never makes the wait look shorter.
     const networkMs = network.length ? Math.floor(Math.min(...network)) : 0;
     const measured = {
@@ -315,6 +380,9 @@ export async function runLoad(
       everyDelivery: quantiles(every),
       slowestWindowP95: Math.max(...windows.filter(Boolean).map((part) => quantiles(part).p95)),
       scheduleDelay: quantiles(delays),
+      cursors: quantiles(cursors.map(({ took }) => took)),
+      route: quantiles(route.map(({ took }) => took)),
+      slowParts: slowParts(first, cursors, route, measuredFrom),
       missing,
       closed: closed(),
     };
