@@ -3024,5 +3024,6 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Gate 6 passed with `2ca7be2` on 2026-12-29**, 12 of 12 hosted tests ([report](staging/gate-6m-report.md)).
 - **Gate 7, part B on 2026-12-29:** all eight checks passed with two people. BUG-100 (S4) was found.
 - **Gate 9 passed on 2026-12-29** with two simulated people on one computer: 120 lines, none lost ([report](staging/gate-9b-report.md)). The Worker version is now `527bdac9-6f64-42a5-a826-3efeb1a07fe3`, still `2ca7be2`.
-- **Next:** [gate 10](staging/gate-7-to-10-plan.md#gate-10-clean-up-and-report): clean up and the final report.
+- **Gate 10 has started:** the test data is gone, and the [final report](staging/gate-10b-report.md) is written. NO-GO for production until its conditions are met.
+- **Next:** the owner looks at the logs of the staging Worker (BUG-086) and revokes the test key.
 - **Production:** no update before all of these gates have passed.
