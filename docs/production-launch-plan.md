@@ -211,7 +211,7 @@ The storage of the rooms cannot be changed later without losing them.
 - [x] E-mails reached Gmail and Outlook, one of them in spam, the bot check is on, and the owner decided about the rooms of strangers (section 5).
 - [ ] The short check passed, with the restored backup.
 - [ ] The newest backup is visible on GitHub from another device.
-- [ ] The passphrase is in a password manager, and the test keys of staging are revoked. **Open:** two Supabase keys of staging, `staging_worker` and `staging_tests`. The staging Worker first needs another key. The owner keeps the Cloudflare token `production-launch` for later deployments (decision of 2026-12-27).
+- [ ] The passphrase is in a password manager, and the test keys of staging are revoked. **Open:** two Supabase keys of staging, `staging_worker` and `staging_tests`. The staging Worker first needs another key. On 2026-12-29 the owner decided to keep `staging_tests` for later tests. It opens only the staging project. The owner keeps the Cloudflare token `production-launch` for later deployments (decision of 2026-12-27).
 - [ ] The people know the limits, the backup account, and what Gemini Free means for their code.
 - [ ] Somebody runs `usage` each day of the first two weeks.
 

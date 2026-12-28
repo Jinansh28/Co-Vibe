@@ -41,7 +41,7 @@
 ## 6. Conditions for production
 
 1. Met: the logs of the staging Worker show no sign-in token.
-2. A new backup of production exists and was restored and compared.
+2. Met: a new backup of production was made on 2026-12-29, restored, compared and copied outside the laptop, as the owner reported. Make another one if the update waits longer than a day or two.
 3. The owner approves the update. A merge to `main` and a deployment are two separate approvals.
 
 **Risks that stay, and that the owner has to accept:**
