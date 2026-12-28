@@ -3026,4 +3026,8 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Gate 9 passed on 2026-12-29** with two simulated people on one computer: 120 lines, none lost ([report](staging/gate-9b-report.md)). The Worker version is now `527bdac9-6f64-42a5-a826-3efeb1a07fe3`, still `2ca7be2`.
 - **Gate 10 passed on 2026-12-29:** the test data is gone, the owner keeps the test keys, and the [final report](staging/gate-10b-report.md) is written. NO-GO for production until its conditions are met.
 - **Next:** a new, checked backup of production, then the owner decides about the update. The logs of the staging Worker were checked, and BUG-086 is verified there.
+- **Backup and merge, 2026-12-29:** the owner made a checked backup of production. The branch was merged to `main` as `9086a37`, and CI passed there.
+- **Night of 2026-12-29:** new tests of the whole scenario for 16 of the 18 fixes without a check on staging. They showed that BUG-084 was not fixed in the product. It is fixed now, and so is BUG-101. BUG-102 (S4) was found and stays open.
+- **New candidate for staging:** `35c8317`. Linux CI passed ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52400289208)). It differs from `9086a37` in three files of the product, all of them for the local runtime. It is not on staging and not in `main`.
+- **Next, by the owner:** the last checks on staging with this candidate, see the [final report](staging/gate-10b-report.md#7-after-this-report-2026-12-29). After that, a merge to `main` and the [update of production](production-update-checklist.md), each with its own approval.
 - **Production:** no update before all of these gates have passed.

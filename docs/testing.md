@@ -1506,3 +1506,11 @@ Run on Windows, one file after the other. **Production was not contacted**, and 
 All local, on Windows: 1,775 tests passed and 1 was skipped. Five browser tests with a simulated server passed and 1 was skipped. Types, lint, format and the build of the site passed.
 
 - **Heat:** a full run with 4 workers reached 94 °C. Run one project after the other with `--minWorkers=1 --maxWorkers=2`. That stayed at about 75 °C.
+
+### Scenarios of the 18 open fixes, 2026-12-29
+
+**Linux CI, `35c8317`:** all jobs passed ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52400289208)), with real Docker and 8 browser tests. One browser test was skipped, because it needs a real runtime on the computer. Nothing of this is hosted.
+
+- **New:** `runtimeFixes.test.ts` (shipped runtime, Docker, Git and a scripted model), `faults.test.ts` (failing database), `rollback.test.ts` (the exact version of production and the new one on the same rooms) and `failure-handling.spec.ts` (browser with a simulated service). `hosted-runtime-fixes.spec.ts` is ready for staging and did not run yet.
+- **Earlier runs of that night failed.** One failure was a real bug (BUG-084). The others were wrong expectations in the new tests, and one in an older test that compared a counter too strictly.
+- **One expectation was turned round:** after a failed sign-out, the page shows the sign-in form. The test first expected the project list. The browser does end the session, only the text is wrong (BUG-102).

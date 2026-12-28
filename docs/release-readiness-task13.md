@@ -191,3 +191,10 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 - Two bugs were found by hand on staging: BUG-098 (S4) and BUG-099 (S2, also in production). Both are fixed in `2ca7be2` and verified on staging by the owner.
 - Gate 7 passed with two people ([checklist](staging/gate-7-and-9-checklist.md)), and gate 9 with two simulated people on one computer ([report](staging/gate-9b-report.md)), both on 2026-12-29.
 - Gate 10 passed on 2026-12-29. The owner keeps the test keys for later tests. The [final report](staging/gate-10b-report.md) has the conditions for production.
+
+## Update before the production update, 2026-12-29
+
+**The recommendation remains NO-GO.** Production runs `a949efd` and staging `2ca7be2`, both healthy. Nothing was published.
+
+- Two bugs were fixed since: BUG-084, second part (S2), and BUG-101 (S3). Two texts are wrong and stay open: BUG-100 and BUG-102 (S4).
+- Still due on staging with the new version: the hosted tests, the way back to `a949efd` and forward again, and the load test with 20 people. See the [final report](staging/gate-10b-report.md#7-after-this-report-2026-12-29) and the [update checklist](production-update-checklist.md).
