@@ -6,6 +6,17 @@
 - Write down PASS, FAIL or BLOCKED for each row. A failed row stays failed: do not repeat it before the cause is known.
 - Never copy a code, address, token or account into the repository.
 
+## Accounts
+
+Registration on staging is closed on purpose, and accounts of production do not work there. Gate 10 deleted the earlier test accounts. The owner creates new ones, one for part A and a second one for parts B and C:
+
+1. In the Supabase dashboard, open the project `co-vibe-staging` and compare its reference with `config/staging.manifest.json`.
+2. **Authentication**, **Users**, **Add user**, **Create new user**.
+3. Address `covibe-staging-manual-1@example.invalid`, for the second person with `2`. A new password from a password manager, used nowhere else. **Auto Confirm User** on.
+4. Sign in on the staging site with it. Leave the setting for sign-ups as it is.
+
+These accounts are in no journal. Gate 10 deletes them by hand.
+
 ## Part A: one person, about 20 minutes
 
 **Preparation:** start the staging runtime, open the staging site, create a project and connect the runtime. Create the file `check.js` with this text:
@@ -37,18 +48,18 @@ if (step === 'make') {
 }
 ```
 
-| #   | Bug     | Steps                                                                                                                 | Passes when                                                                             |
-| --- | ------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| A1  | BUG-060 | Create a new file, again with the name `check.js`                                                                     | It is refused, and the text of the first file is still there                            |
-| A2  | BUG-059 | Type `node check.js make` in the terminal. Open `hindi.txt`, add a word at the end, save. Type `node check.js verify` | `broken characters: 0` and `right lines: 9000 of 9000`                                  |
-| A3  | BUG-082 | Type `node check.js long`                                                                                             | The page stays usable, and says `[Earlier output is not shown.]` above the newest lines |
-| A4  | BUG-062 | After A3, type `node check.js verify`                                                                                 | The runtime is still connected and answers                                              |
-| A5  | BUG-087 | Type `node check.js wait` and press Stop at once. Do it three times. Then type `node check.js verify`                 | Each one ends, the runtime window shows no crash, and the last command answers          |
-| A6  | BUG-068 | Create `main.py` with `print(1)` and press Run                                                                        | The page says that Python files cannot run here. Nothing starts                         |
-| A7  | BUG-091 | Create `hello.ts` with `const n: number = 42; console.log(n)` and press Run                                           | `42` appears within a few seconds                                                       |
-| A8  | BUG-092 | Type `python --version`                                                                                               | The terminal says that the runtime does not allow it, and names what it allows          |
-| A9  | BUG-074 | Look at the avatar of an account whose name has two words                                                             | It shows two letters. BLOCKED if the account has only one name                          |
-| A10 | BUG-083 | Ask the agent: "Create the file notes/today.md with one line of text." Accept the change. Needs the Gemini key        | The folder and the file exist                                                           |
+| #   | Bug     | Steps                                                                                                                 | Passes when                                                                              |
+| --- | ------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| A1  | BUG-060 | Create a new file, again with the name `check.js`                                                                     | It is refused, and the text of the first file is still there                             |
+| A2  | BUG-059 | Type `node check.js make` in the terminal. Open `hindi.txt`, add a word at the end, save. Type `node check.js verify` | `broken characters: 0` and `right lines: 9000 of 9000`                                   |
+| A3  | BUG-082 | Type `node check.js long`                                                                                             | The page stays usable, and says `[Earlier output is not shown.]` above the newest lines  |
+| A4  | BUG-062 | After A3, type `node check.js verify`                                                                                 | The runtime is still connected and answers                                               |
+| A5  | BUG-087 | Type `node check.js wait` and press Stop at once. Do it three times. Then type `node check.js verify`                 | Each one ends, the runtime window shows no crash, and the last command answers           |
+| A6  | BUG-068 | Create `main.py` with `print(1)` and press Run                                                                        | The page says that Python files cannot run here. Nothing starts                          |
+| A7  | BUG-091 | Create `hello.ts` with `const n: number = 42; console.log(n)` and press Run                                           | `42` appears within a few seconds                                                        |
+| A8  | BUG-092 | Type `python --version`                                                                                               | The terminal says that the runtime does not allow it, and names what it allows           |
+| A9  | BUG-074 | Look at the avatar of an account whose name has two words                                                             | It shows two letters. BLOCKED with an account from the dashboard, because it has no name |
+| A10 | BUG-083 | Ask the agent: "Create the file notes/today.md with one line of text." Accept the change. Needs the Gemini key        | The folder and the file exist                                                            |
 
 ## Part B: gate 7, two people, about 30 minutes
 
