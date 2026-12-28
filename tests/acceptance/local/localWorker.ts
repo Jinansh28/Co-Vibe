@@ -19,6 +19,8 @@ export interface LocalOptions {
   valueLimit?: number;
   /** Also runs a second Worker instance. It shares the rooms, and nothing in memory. */
   secondInstance?: boolean;
+  /** Folder with the source of the Worker to start with. Without it, this repository. */
+  source?: string;
 }
 const MAIN = 'local-acceptance';
 const SECOND = 'local-second-instance';
@@ -99,6 +101,7 @@ export async function startLocalWorker({
   storage = 'sqlite',
   valueLimit,
   secondInstance = false,
+  source = rootDir,
 }: LocalOptions = {}) {
   const apiRequire = createRequire(path.join(rootDir, 'apps/api/package.json'));
   const wranglerRequire = createRequire(apiRequire.resolve('wrangler/package.json'));
@@ -107,18 +110,35 @@ export async function startLocalWorker({
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'covibe-acceptance-'));
   const supabase = await startFakeSupabase();
-  const bundle = await build({
-    entryPoints: [path.join(rootDir, 'tests/acceptance/local/workerEntry.ts')],
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    mainFields: ['module', 'main'],
-    conditions: ['workerd', 'worker', 'import'],
-    target: 'es2022',
-    external: ['node:*', 'cloudflare:*'],
-    write: false,
-    logLevel: 'error',
-  });
+  const bundleOf = async (root: string): Promise<string> => {
+    const shared = ['protocol', 'shared', 'security'];
+    const result = await build({
+      entryPoints: [path.join(root, 'tests/acceptance/local/workerEntry.ts')],
+      // Another version brings its own packages. Only what it installs comes from this repository.
+      ...(root !== rootDir && {
+        alias: Object.fromEntries(
+          shared.map((name) => [
+            `@co-vibe/${name}`,
+            path.join(root, `packages/${name}/src/index.ts`),
+          ])
+        ),
+        nodePaths: ['apps/api', ...shared.map((name) => `packages/${name}`)].map((folder) =>
+          path.join(rootDir, folder, 'node_modules')
+        ),
+      }),
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      mainFields: ['module', 'main'],
+      conditions: ['workerd', 'worker', 'import'],
+      target: 'es2022',
+      external: ['node:*', 'cloudflare:*'],
+      write: false,
+      logLevel: 'error',
+    });
+    return result.outputFiles[0].text;
+  };
+  let code = await bundleOf(source);
   const settings: Record<string, string> = {
     ...workerBindings(supabase.url),
     ...(valueLimit ? { SIMULATED_VALUE_LIMIT: String(valueLimit) } : {}),
@@ -131,7 +151,7 @@ export async function startLocalWorker({
     manifest: {
       mainModule: 'worker.mjs',
       modulesRoot: dir,
-      modules: { 'worker.mjs': { type: 'esm', contents: bundle.outputFiles[0].text } },
+      modules: { 'worker.mjs': { type: 'esm', contents: code } },
     },
     env: {
       WORKSPACE_ROOM: { type: 'durable-object', worker: MAIN, exportName: 'WorkspaceRoom' },
@@ -193,9 +213,10 @@ export async function startLocalWorker({
     /**
      * Ends the process that holds every room and connection. Only what was saved survives. The
      * address stays the same, as it does when a Worker is deployed again. The outage lasts at
-     * least `outageMs`.
+     * least `outageMs`. With `version`, the source in that folder runs from then on.
      */
-    async restart(outageMs = 0) {
+    async restart(outageMs = 0, version?: string) {
+      if (version) code = await bundleOf(version);
       await engine.dispose();
       door.shut();
       await new Promise((resolve) => setTimeout(resolve, outageMs));

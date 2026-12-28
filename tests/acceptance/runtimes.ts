@@ -14,41 +14,59 @@ import { pause, type Fixture, type Identity } from './fixture.ts';
  * A scripted stand-in for a local model. It reads one file and proposes the same text with
  * " - edited" added, so a proposal shows whose computer the tools ran on. For a prompt such as
  * `Run ["node","a.js"]`, it asks for this command instead. `Edit a.txt to "b"` sets the exact text.
+ * With `(broken first)`, its first tool call has arguments that cannot be read.
  */
 export async function startScriptedModel() {
   const requests: string[] = [];
   /** What the tools answered. */
   const answers: string[] = [];
+  /** The whole last request. */
+  let last = '';
   let held = Promise.resolve();
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
-    const { messages } = JSON.parse(Buffer.concat(chunks).toString()) as {
-      messages: Array<{ role: string; content: string }>;
+    last = Buffer.concat(chunks).toString();
+    const { messages } = JSON.parse(last) as {
+      messages: Array<{
+        role: string;
+        content: string;
+        tool_calls?: Array<{ function: { arguments: unknown } }>;
+      }>;
     };
+    // As Ollama does.
+    const calls = messages.flatMap(({ tool_calls }) => tool_calls ?? []);
+    if (calls.some((call) => typeof call.function.arguments !== 'object')) {
+      res.statusCode = 400;
+      return void res.end(JSON.stringify({ error: 'arguments must be an object' }));
+    }
     const prompt = messages.find(({ role }) => role === 'user')!.content;
     const file = prompt.match(/Edit (\S+)/)?.[1];
     const text = prompt.match(/Edit \S+ to "([^"]+)"/)?.[1];
     const [command, ...args] = JSON.parse(prompt.match(/Run (\[.+\])/)?.[1] ?? '[]') as string[];
-    const results = messages.filter(({ role }) => role === 'tool').map(({ content }) => content);
+    const all = messages.filter(({ role }) => role === 'tool').map(({ content }) => content);
+    const results = all.filter((content) => !content.startsWith('Error: Invalid JSON'));
+    const broken = prompt.includes('(broken first)') && !all.length;
     requests.push(prompt);
     if (results.length) answers.push(results.at(-1)!);
     await held;
-    const call = (name: string, args: object) => ({
+    const call = (name: string, args: unknown) => ({
       role: 'assistant',
       content: '',
       tool_calls: [{ function: { name, arguments: args } }],
     });
-    const message = !results.length
-      ? command
-        ? call('run_command', { command, args })
-        : call('read_file', { path: file })
-      : results.length === 1 && file
-        ? call('write_file', {
-            path: file,
-            content: `${text ?? `${results[0].trimEnd()} - edited`}\n`,
-          })
-        : { role: 'assistant', content: 'Done.' };
+    const message = broken
+      ? call('read_file', '{"path": ')
+      : !results.length
+        ? command
+          ? call('run_command', { command, args })
+          : call('read_file', { path: file })
+        : results.length === 1 && file
+          ? call('write_file', {
+              path: file,
+              content: `${text ?? `${results[0].trimEnd()} - edited`}\n`,
+            })
+          : { role: 'assistant', content: 'Done.' };
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ message, done_reason: 'stop' }));
   });
@@ -57,6 +75,9 @@ export async function startScriptedModel() {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
     answers,
+    get last() {
+      return last;
+    },
     /** Keeps every later answer back until the returned function is called. */
     hold() {
       let release!: () => void;

@@ -36,6 +36,7 @@ const PARENTS: Record<string, Array<[string, string]>> = {
     ['run_id', 'agent_runs'],
   ],
   audit_logs: [],
+  github_oauth_tokens: [['user_id', 'users']],
   users: [],
 };
 /** The CHECK constraints that a request can violate. */

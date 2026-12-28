@@ -209,6 +209,65 @@ async function agent({ runtime, grant }: Person, workspaceId: string, body: obje
     .map((line) => JSON.parse(line) as Record<string, any>);
 }
 
+/** Counts as a test runner for the runtime. Its one test never passes. */
+const FAILING_MOCHA = `#!/usr/bin/env node
+console.log(JSON.stringify({ failures: [{ fullTitle: 'sum adds', err: { message: 'expected 1 to be 2 in sum' } }] }));
+process.exit(1);
+`;
+
+/**
+ * BUG-064, 079 and 084 with the shipped runtime, real Docker and Git. The model speaks the protocol
+ * of Ollama, refuses the same arguments, and never repairs anything.
+ */
+export async function failedRepairScenario(two: TwoRuntimes): Promise<string[]> {
+  const { fixture, workspaceId, alice, model } = two;
+  const { root } = alice.computer;
+  fs.mkdirSync(path.join(root, 'node_modules/.bin'), { recursive: true });
+  const files = {
+    'package.json': '{ "name": "repair", "devDependencies": { "mocha": "11.0.0" } }\n',
+    'sum.js': 'export function sum() { return 1; } // before\n',
+    'node_modules/.bin/mocha': FAILING_MOCHA,
+  };
+  for (const [name, content] of Object.entries(files))
+    fs.writeFileSync(path.join(root, name), content, { mode: 0o755 });
+  git(root, 'add', '--force', '.');
+  git(root, 'update-index', '--chmod=+x', 'node_modules/.bin/mocha');
+  git(root, 'commit', '--quiet', '-m', 'A project whose test fails');
+
+  const [taskId, runId] = [randomUUID(), randomUUID()];
+  const prompt = 'Edit sum.js to "export function sum() { return 3; } // after" (broken first)';
+  const tasks = `/api/v1/workspaces/${workspaceId}/agent/tasks`;
+  assert.equal((await fixture.post(alice.actor, tasks, { prompt, taskId, runId })).status, 201);
+  let ended = false;
+  const running = agent(alice, workspaceId, { prompt, taskId, runId }).finally(
+    () => (ended = true)
+  );
+  running.catch(() => {});
+  const approved = new Set<string>();
+  while (!ended) {
+    for (const { id, digest, status } of await fixture.rows('agent_operations', {
+      run_id: runId,
+    })) {
+      if (status !== 'pending' || approved.has(id)) continue;
+      approved.add(id);
+      await fixture.post(alice.actor, `/api/v1/agent/operations/${id}/approve`, { digest });
+    }
+    await pause(200);
+  }
+  const events = await running;
+  const shown = JSON.stringify(events);
+  assert.equal(approved.size, 4, `one test run and three repairs were approved: ${shown}`);
+  assert.equal(events.at(-1)!.state, 'FAILED');
+  assert.match(shown, /Failed to repair tests/, 'BUG-064: the reason');
+  assert.match(shown, /expected 1 to be 2 in sum/, 'BUG-064: the test that still fails');
+  // The model refuses the next request if it gets its unreadable arguments back.
+  assert.doesNotMatch(shown, /must be an object/, 'BUG-079');
+  const context = model.last.slice(model.last.indexOf('Updated Context for Repair'));
+  assert.match(context, /sum\.js[\s\S]*after/, 'BUG-084: the file as the agent left it');
+  assert.doesNotMatch(context, /before/, 'BUG-084: not as it was');
+  return ['BUG-064', 'BUG-079', 'BUG-084'];
+}
+
 /** BUG-088: a new person gets the address that another account had before, and nothing of theirs. */
 export async function reusedAddressScenario(fixture: Fixture): Promise<void> {
   const before = await fixture.identity('Mover');

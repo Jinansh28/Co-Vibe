@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { expect, it, vi } from 'vitest';
 import { createFixture } from '../fixture.ts';
 import {
+  failedRepairScenario,
   removeSandboxes,
   reusedAddressScenario,
   runtimeFixesScenario,
@@ -12,15 +13,18 @@ import { withLocalRuntimes } from './withLocalRuntimes.ts';
 vi.setConfig({ testTimeout: 240_000 });
 
 /** Real runtime, Docker and Git. The Worker runs in the local engine with a fake Supabase. */
-it('has the fixes of 2026-12-27 in the shipped runtime', async ({ skip }) => {
+it.each([
+  ['has the fixes of 2026-12-27 in the shipped runtime', runtimeFixesScenario, 7],
+  ['explains a repair that failed, and shows it the current files', failedRepairScenario, 3],
+] as const)('%s', async (_name, scenario, count) => {
   const image = spawnSync('docker', ['image', 'inspect', 'node:22-bookworm-slim']);
   if (image.status !== 0) {
     if (process.env.COVIBE_REQUIRE_DOCKER) throw new Error('Docker or the image is missing');
-    skip();
+    return console.warn('SKIPPED: Docker or the image is missing');
   }
   await withLocalRuntimes(async (two) => {
     try {
-      expect(await runtimeFixesScenario(two)).toHaveLength(7);
+      expect(await scenario(two)).toHaveLength(count);
     } finally {
       removeSandboxes(two.workspaceId);
     }

@@ -2,6 +2,8 @@ import app, { WorkspaceRoom as Room } from '../../../apps/api/src/index.js';
 
 /** How often each object was created in this process. It hibernates and starts again. */
 const starts = new Map<string, number>();
+/** How often each object wrote to its storage in this process. */
+const writes = new Map<string, number>();
 
 /**
  * The real Worker and its objects. The local Workers engine does not enforce Cloudflare's hosted
@@ -28,8 +30,13 @@ export class WorkspaceRoom extends Room {
           return work(storage);
         });
     }
-    super(ctx, env);
     const id = ctx.id.toString();
+    const put = ctx.storage.put;
+    ctx.storage.put = function (this: DurableObjectStorage, ...args: any[]) {
+      writes.set(id, (writes.get(id) ?? 0) + 1);
+      return (put as any).apply(ctx.storage, args);
+    } as typeof ctx.storage.put;
+    super(ctx, env);
     starts.set(id, (starts.get(id) ?? 0) + 1);
   }
 
@@ -46,7 +53,8 @@ export class WorkspaceRoom extends Room {
           body: JSON.stringify({ need: 8000, wanted: 8000 }),
         })
       );
-    return Response.json({ starts: starts.get(this.ctx.id.toString()) });
+    const id = this.ctx.id.toString();
+    return Response.json({ starts: starts.get(id), writes: writes.get(id) ?? 0 });
   }
 }
 
