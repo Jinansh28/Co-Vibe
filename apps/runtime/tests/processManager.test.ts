@@ -84,6 +84,30 @@ describe('StreamBuffer Unit Tests', () => {
     buffer.write('more_dropped_bytes');
     expect(chunks.length).toBe(2);
   });
+
+  it('BUG-098: says once that output is left out, also if a small piece would still fit', () => {
+    vi.useFakeTimers();
+    try {
+      const chunks: string[] = [];
+      const buffer = new StreamBuffer({
+        processId: 'proc-throttle',
+        stream: 'stdout',
+        maxBytesPerMinute: 20,
+        windowDurationMs: 1000,
+        onChunk: (c) => chunks.push(c),
+      });
+      for (const piece of ['123456789012345', 'abcdefghij', 'ab', 'abcdefghij', 'cd'])
+        buffer.write(piece);
+      expect(chunks).toHaveLength(2);
+      expect(chunks[1]).toContain('Stream throttled');
+      vi.advanceTimersByTime(1001);
+      buffer.write('next minute');
+      expect(chunks[2]).toBe('next minute');
+      expect(buffer.getBufferedContent()).toContain('abcdefghijcd');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('ProcessManager Unit Tests (Mocked Docker)', () => {

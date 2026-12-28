@@ -401,7 +401,8 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-095** | An older file list can replace a newer one                                                                                                  | S3       | Web / Explorer                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-096** | A missing test tool costs over a minute and starts a repair                                                                                 | S2       | Runtime / Agent                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-097** | Some failed test runs give the agent no reason                                                                                              | S3       | Runtime / Agent                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
-| **BUG-098** | The notice about too much output is repeated                                                                                                | S4       | Runtime / Terminal                         | **OPEN**                            | 2026-12-28 | Check by hand on staging                                              |
+| **BUG-098** | The notice about too much output is repeated                                                                                                | S4       | Runtime / Terminal                         | **FIXED LOCALLY — STAGING PENDING** | 2026-12-28 | Check by hand on staging                                              |
+| **BUG-099** | The runtime is shown as disconnected on a slow connection                                                                                   | S2       | Web / Runtime                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-28 | Seen by the owner on staging                                          |
 
 **Staging, at the end of 2026-12-26.** Staging runs `f8caa8c`. BUG-054 and BUG-055 are verified there. The next paragraph is the state before.
 
@@ -1966,7 +1967,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 ## BUG-098 — The notice about too much output is repeated
 
-**Status:** OPEN, found on staging on 2026-12-28 with `fbfd77e`, reproduced locally.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-28. Found on staging with `fbfd77e`, reproduced locally.
 
 **Severity:** S4. The limit works, and no data or access is affected. The end of a long output is only hard to read.
 
@@ -1974,4 +1975,20 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 **Cause:** `StreamBuffer.accept()` drops a piece that no longer fits. A smaller piece after it can still fit. It is shown and ends the throttled state, so the next large piece writes the notice again.
 
-**Proposed fix:** stay throttled until the oldest part of the minute has expired. Not part of the version that is checked now, because it would need a new staging version.
+**Fix:** once over the limit, the output stays closed until half of it is free again. The complete text is still kept for the agent as before. Test: `processManager.test.ts`, with BUG-098 in the name.
+
+## BUG-099 — The runtime is shown as disconnected on a slow connection
+
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-28.
+
+**Severity:** S2. Nothing is lost and no access changes, but the page says "Connection lost" and closes the terminal and the files of the runtime until the next check.
+
+**Seen on staging by the owner**, with `fbfd77e`: the runtime was shown as disconnected again and again. In the same minutes it answered locally within 5 ms each time, and its connection to the Worker stayed open.
+
+**Cause:** the page asks the runtime every 15 seconds whether the pairing is valid. The runtime asks the Worker and waits up to 10 seconds. The page gave up after 3 seconds, and showed a missing answer like a refusal. From the owner's computer, 6 of 14 requests to the Worker took more than 3 seconds, one of them more than 15. The code is from 2026-12-22, so every version since then has it.
+
+**Fix:** the page waits 12 seconds for this answer. A single check without an answer changes nothing on the page, two in a row are shown as a lost connection. A refusal, a stopped runtime and an expired pairing are still shown at once.
+
+**Security:** this is only the display. The runtime and the Worker check every request as before.
+
+**Tests:** `runtimeConfig.test.ts` and `useRuntimeConnection.test.ts`, with BUG-099 in the name. They failed before the fix.

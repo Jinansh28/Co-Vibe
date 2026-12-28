@@ -132,7 +132,10 @@ export class StreamBuffer {
 
     const currentWindowBytes = this.getWindowBytes();
 
-    if (currentWindowBytes + bytes > this.maxBytesPerMinute) {
+    // Once over the limit, wait until half of it is free. Otherwise single small pieces still fit,
+    // and each of them is followed by another notice.
+    const waiting = this.throttled && currentWindowBytes > this.maxBytesPerMinute / 2;
+    if (waiting || currentWindowBytes + bytes > this.maxBytesPerMinute) {
       if (!this.throttled) {
         this.throttled = true;
         const throttleNotice = `\n[Stream throttled: output exceeded ${this.maxBytesPerMinute} bytes/min limit]\n`;
