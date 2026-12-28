@@ -6,6 +6,7 @@ import {
 } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import { getProjectService, type ChangeMemberResult } from '../services/projectService.js';
+import { countJoinAttempt } from '../services/joinAttempts.js';
 import { closeMemberSockets } from '../services/roomAccess.js';
 
 export const projectRoutes = new Hono<Env>();
@@ -135,6 +136,9 @@ projectRoutes.post('/join', async (c) => {
     );
   }
 
+  const attempt = await countJoinAttempt(c, authUser.sub);
+  if ('refusal' in attempt) return attempt.refusal;
+
   const service = getProjectService(c.env);
   const result = await service.joinProjectByCode(
     parseResult.data.joinCode,
@@ -145,6 +149,7 @@ projectRoutes.post('/join', async (c) => {
   if (result.status === 'not_found') {
     return c.json({ error: 'Not Found', message: 'Invalid or expired collaboration code' }, 404);
   }
+  await attempt.giveBack();
   if (result.status === 'already_member') {
     return c.json({ error: 'Conflict', message: 'You are already a member of this project' }, 409);
   }
@@ -183,6 +188,21 @@ projectRoutes.get('/:id/members', async (c) => {
   if (result.status === 'forbidden')
     return c.json({ error: 'Forbidden', message: 'User is not a member of this project' }, 403);
   return c.json({ members: result.members });
+});
+
+// POST /api/v1/projects/:id/join-code - The owner replaces the collaboration code
+projectRoutes.post('/:id/join-code', async (c) => {
+  c.header('Cache-Control', 'private, no-store');
+  const service = getProjectService(c.env);
+  const result = await service.replaceJoinCode(c.req.param('id'), c.get('authUser').sub);
+  if (result.status === 'invalid_id')
+    return c.json({ error: 'Bad Request', message: 'Invalid UUID format' }, 400);
+  if (result.status === 'forbidden')
+    return c.json(
+      { error: 'Forbidden', message: 'Only the project owner can replace the collaboration code' },
+      403
+    );
+  return c.json({ joinCode: result.joinCode });
 });
 
 // PATCH /api/v1/projects/:id/members/:memberId - The owner changes a role

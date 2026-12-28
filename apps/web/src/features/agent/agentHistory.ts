@@ -75,9 +75,7 @@ export interface AgentTaskRecord extends AgentTaskSummary {
 }
 
 export function historyKey(userId?: string, workspaceId?: string | null) {
-  return userId && workspaceId
-    ? 'co_vibe_agent_tasks_v2_' + JSON.stringify([userId, workspaceId])
-    : undefined;
+  return userId && workspaceId ? CACHE_PREFIX + JSON.stringify([userId, workspaceId]) : undefined;
 }
 
 export function readHistory(
@@ -101,13 +99,34 @@ export function readHistory(
   }
 }
 
+const CACHE_PREFIX = 'co_vibe_agent_tasks_v2_';
+/**
+ * The server keeps the whole history. This copy shares about 5 million characters with the emergency
+ * copy of unsaved text, so it stays small. The newest task is always kept.
+ */
+const MAX_CACHED_CHARACTERS = 1_000_000;
+
 export function writeHistory(key: string | undefined, records: AgentTaskRecord[]) {
   if (!key) return;
+  const kept: string[] = [];
+  let size = 0;
+  for (const record of records) {
+    const text = JSON.stringify(record);
+    size += text.length;
+    if (kept.length > 0 && size > MAX_CACHED_CHARACTERS) break;
+    kept.push(text);
+  }
   try {
-    localStorage.setItem(key, JSON.stringify(records));
+    localStorage.setItem(key, `[${kept.join(',')}]`);
   } catch {
     // Browser storage is optional.
   }
+}
+
+/** Makes room for text that is saved nowhere else. */
+export function dropCachedHistories() {
+  for (const key of Object.keys(localStorage))
+    if (key.startsWith(CACHE_PREFIX)) localStorage.removeItem(key);
 }
 
 /** The server calls an approval without a confirmed result `applying`. */

@@ -94,6 +94,38 @@ describe('Runtime browser pairing', () => {
     forgetRuntimeGrant(workspaceId);
     expect(await readRuntimeStatus(workspaceId, signal)).toMatchObject({ status: 'unpaired' });
   });
+  it('BUG-099: waits for a slow confirmation, and never calls a missing one a refusal', async () => {
+    const mock = mockPairing();
+    await pairWithRuntime(workspaceId, 'user-session', vi.fn(), new AbortController().signal);
+    vi.useFakeTimers();
+    try {
+      const answerAfter = (ms: number, answer: () => Response) =>
+        mock.mockImplementation((url, init) =>
+          String(url).endsWith('/health')
+            ? Promise.resolve(Response.json({ service: 'local-runtime', status: 'ok' }))
+            : new Promise((resolve, reject) => {
+                setTimeout(() => resolve(answer()), ms);
+                init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+              })
+        );
+      const read = async () => {
+        const status = readRuntimeStatus(workspaceId, new AbortController().signal);
+        await vi.advanceTimersByTimeAsync(20_000);
+        return status;
+      };
+      answerAfter(8_000, () => Response.json({ ...identity, paired: true }));
+      expect(await read()).toMatchObject({ status: 'paired' });
+      answerAfter(60_000, () => Response.json({ ...identity, paired: true }));
+      expect(await read()).toMatchObject({ status: 'unpaired', unconfirmed: true });
+      answerAfter(10, () => Response.json({ ...identity, paired: false }, { status: 503 }));
+      expect(await read()).toMatchObject({ status: 'unpaired', unconfirmed: true });
+      // A clear refusal is not "unconfirmed".
+      answerAfter(10, () => Response.json({ ...identity, paired: false }));
+      expect((await read()).unconfirmed).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('rejects duplicate, expired and stale account pairing requests', async () => {
     let verify!: (response: Response) => void;
     const mock = vi

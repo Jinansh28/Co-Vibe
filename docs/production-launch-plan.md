@@ -1,6 +1,6 @@
 # Production setup and launch plan, free of charge
 
-**Status: public beta, open since 2026-12-27** by the decision of the owner. Everybody can register. The Worker and the site run `a949efd`. Nothing was bought. The state at the end of the launch phase is in [section 10](#10-final-status-of-the-launch-phase).
+**Status: public beta, open since 2026-12-27** by the decision of the owner. Everybody can register. The Worker runs `a949efd`, and the site runs `5667581`. Nothing was bought. The state at the end of the launch phase is in [section 10](#10-final-status-of-the-launch-phase).
 
 **Evidence from production, 2026-12-27:**
 
@@ -110,7 +110,7 @@ Read on 2026-12-26 from the pages of [Supabase](https://supabase.com/pricing), [
   | What a workspace adds to the database with the AI in a day | 5 MB                                | New messages and changes are refused until 05:30. A run can still report how it ended              |
   | One request                                                | 1 MB                                | Refused                                                                                            |
 
-- **Busy owners save less often:** every second from 3,000 rows, every 5 seconds from 8,000. Others see the text that much later, and no text is lost. If people type without a break, that starts after about 5 minutes, the warning comes after about 7 hours and the limit after about 11. A document above 120 KB needs several rows for each save, so it gets there sooner. Everybody in the owner's projects uses the same 15,000.
+- **Busy owners save less often:** every second from 3,000 rows, every 5 seconds from 8,000. Others still see the text at once (from the version with BUG-093 on). If the room stops within that pause, the open browsers send the text again. If people type without a break, that starts after about 5 minutes, the warning comes after about 7 hours and the limit after about 11. A document above 120 KB needs several rows for each save, so it gets there sooner. Everybody in the owner's projects uses the same 15,000.
 - **At the limit,** each editor's browser keeps a copy of the shared text, also when the page is closed. It sends the copy when the workspace is opened after 05:30, and deletes it once the server has it. The copy starts at the warning. It is lost if the browser data is deleted, and it stays on that computer after signing out. If the browser cannot keep it, it asks before the page closes.
 - If the count is not available for a moment, text is saved without counting.
 - **Still possible:** several accounts of one person, or programs that only send requests to the Worker, can use up the free limits of the day for everybody. The free plan has no complete protection against that. Then work stops until 05:30, and nothing is charged. Delete such accounts in the dashboard.
@@ -211,7 +211,7 @@ The storage of the rooms cannot be changed later without losing them.
 - [x] E-mails reached Gmail and Outlook, one of them in spam, the bot check is on, and the owner decided about the rooms of strangers (section 5).
 - [ ] The short check passed, with the restored backup.
 - [ ] The newest backup is visible on GitHub from another device.
-- [ ] The passphrase is in a password manager, and the test keys of staging are revoked. **Open:** two Supabase keys of staging, `staging_worker` and `staging_tests`. The staging Worker first needs another key. The owner keeps the Cloudflare token `production-launch` for later deployments (decision of 2026-12-27).
+- [ ] The passphrase is in a password manager, and the test keys of staging are revoked. **Open:** two Supabase keys of staging, `staging_worker` and `staging_tests`. The staging Worker first needs another key. On 2026-12-29 the owner decided to keep `staging_tests` for later tests. It opens only the staging project. The owner keeps the Cloudflare token `production-launch` for later deployments (decision of 2026-12-27).
 - [ ] The people know the limits, the backup account, and what Gemini Free means for their code.
 - [ ] Somebody runs `usage` each day of the first two weeks.
 
@@ -235,7 +235,7 @@ State of 2026-12-27. No new features are planned in this phase.
 
 | Part       | State                                                                                                                                                         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Production | Public beta. Worker and site run `a949efd`. All services are on free plans                                                                                    |
+| Production | Public beta. The Worker runs `a949efd`, the site `5667581`. All services are on free plans                                                                    |
 | Staging    | Runs `f8caa8c`. It lacks the later changes, among them the daily limits and the fix for BUG-056                                                               |
 | Backups    | Weekly, encrypted, restored as a test, and kept in a private GitHub repository. The first automatic run passed on 2026-12-27 at 06:00: 18 rows and 1 document |
 
@@ -245,7 +245,7 @@ State of 2026-12-27. No new features are planned in this phase.
 - **[BUG-053](bugs.md#bug-053--a-cancelled-command-is-saved-as-failed), open:** a cancelled command is saved as `failed`. Cancellation, audit rows and replay protection work.
 - **[BUG-056](bugs.md#bug-056--a-forgotten-tab-asks-its-room-all-night), fixed:** the fix is in production, but it was tested only locally.
 
-- **[BUG-057](bugs.md#bug-057--the-message-that-a-file-cannot-be-edited-is-hidden-on-the-first-line), fixed but not published:** on line 1, the message that a file cannot be edited is hidden behind the bars.
+- **[BUG-057](bugs.md#bug-057--the-message-that-a-file-cannot-be-edited-is-hidden-on-the-first-line), fixed and published:** on line 1, the message that a file cannot be edited was hidden behind the bars.
 
 **Known limitations**, besides those in section 9:
 
@@ -257,6 +257,5 @@ State of 2026-12-27. No new features are planned in this phase.
 
 **Still open for the owner:**
 
-- Publish the fix for BUG-057.
 - Another Supabase key for the staging Worker. After that, delete `staging_worker`, `staging_tests` and the Cloudflare token `co-vibe-staging-deploy`.
 - `usage` with a real token, and a look at the free limits in the first two weeks.

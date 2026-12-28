@@ -105,3 +105,17 @@ describe('ContextRetriever', () => {
     expect(totalChars).toBeLessThanOrEqual(3200 * 4);
   });
 });
+
+describe('ContextRetriever with changing files', () => {
+  it('uses the current content, and parses only code (BUG-084)', () => {
+    const retriever = new ContextRetriever();
+    const files = new Map([
+      ['a.ts', 'export function oldName() {}'],
+      ['notes.md', 'export function newName() {}'],
+    ]);
+    expect(retriever.query('fix oldName', files).map(({ file }) => file)).toEqual(['a.ts']);
+    files.set('a.ts', 'export function newName() {}');
+    expect(retriever.query('fix oldName', files)).toEqual([]);
+    expect(retriever.query('fix newName', files).map(({ file }) => file)).toEqual(['a.ts']);
+  });
+});

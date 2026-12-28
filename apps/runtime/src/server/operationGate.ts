@@ -496,6 +496,8 @@ export class OperationGate {
       const { stdout, stderr, exitCode } = await Promise.race([execution, gone]);
       const outcome = { stdout, stderr, exitCode };
       const output = savedOutput([stdout, stderr].filter(Boolean).join('\n'));
+      // Removing the sandbox also gives an exit code. The command did not fail by itself.
+      if (signal.aborted && exitCode !== 0) throw signal.reason;
       ended = {
         result: { status: exitCode === 0 ? 'succeeded' : 'failed', exitCode, output },
         outcome,

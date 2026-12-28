@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Env } from '../middleware/auth.js';
 import { isValidUuid } from './projectService.js';
-import { requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
+import { databaseFetch, requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -152,6 +152,7 @@ export function getAuditService(env?: Env['Bindings']): IAuditService {
     if (!cachedClient || cachedKey !== keyPair) {
       cachedClient = createClient(supabaseUrl, serviceRoleKey, {
         auth: { persistSession: false, autoRefreshToken: false },
+        global: { fetch: databaseFetch },
       });
       cachedKey = keyPair;
     }

@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act, waitFor } from '@testing-library/react';
+import { cleanup, renderHook, act, waitFor } from '@testing-library/react';
 import * as monaco from 'monaco-editor';
 import type { Doc } from 'yjs';
+import { YjsMonacoAdapter } from '@co-vibe/collaboration';
+import {
+  decodeRoomFill,
+  encodeRoomFill,
+  ROOM_FILL_MESSAGE,
+  type RoomFill,
+} from '@co-vibe/protocol';
 import { useEditorStore } from '../editor/useEditorStore.js';
 import { useCollaboration } from './useCollaboration.js';
 
@@ -33,7 +40,7 @@ const { providerInstances, MockWebsocketProvider, mockAuthState } = vi.hoisted((
     destroy = () => this.disconnect();
     handlers: Record<string, Array<(arg: any) => void>> = {};
     disconnect = vi.fn();
-    messageHandlers: unknown[] = [];
+    messageHandlers: unknown[] = [() => {}];
     serverUrl: string;
     roomName: string;
 
@@ -99,6 +106,8 @@ describe('useCollaboration WebSocket URL routing', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    cleanup();
+    for (const model of monaco.editor.getModels()) model.dispose();
   });
 
   it('connects to localhost:8787 in local dev when env vars are unset', () => {
@@ -311,6 +320,94 @@ describe('useCollaboration WebSocket URL routing', () => {
     view.unmount();
     model.dispose();
   });
+  describe('opening a file that the room does not have (BUG-066)', () => {
+    const path = 'src/new.ts';
+    const setup = async (canFill: boolean) => {
+      const model = monaco.editor.createModel('', 'typescript', monaco.Uri.parse(path));
+      // The binding needs a real editor, and these tests only need the shared text.
+      const editor = {
+        getModel: () => model,
+        onDidChangeCursorSelection: () => ({ dispose() {} }),
+        createDecorationsCollection: () => ({ set() {}, clear() {} }),
+        deltaDecorations: () => [],
+      } as unknown as monaco.editor.IStandaloneCodeEditor;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        Response.json({ ok: true, content: 'from disk' })
+      );
+      useEditorStore.setState({ files: {}, openFiles: [path], activeFilePath: path });
+      const view = renderHook(() =>
+        useCollaboration('ws', path, editor, { name: 'Dev', color: 'blue' }, undefined, model)
+      );
+      const room = providerInstances[0] as any;
+      room.ws = { send: vi.fn() };
+      const receive = (fill: RoomFill) =>
+        act(async () =>
+          room.messageHandlers[ROOM_FILL_MESSAGE](null, { arr: encodeRoomFill(fill) })
+        );
+      const connect = async () => {
+        await act(async () => room.handlers.status[0]({ status: 'connected' }));
+        const greeting = canFill ? encodeRoomFill([]) : new Uint8Array();
+        await act(async () => room.messageHandlers[0](null, { arr: greeting, pos: 0 }));
+        await act(async () => room.handlers.sync[0](true));
+      };
+      await connect();
+      return {
+        model,
+        room,
+        receive,
+        connect,
+        text: () => room.doc.getText(path).toString(),
+        file: () => useEditorStore.getState().files[path],
+        end: () => {
+          view.unmount();
+          model.dispose();
+        },
+      };
+    };
+
+    it('asks the room and never inserts the text itself', async () => {
+      // `setupTests.ts` replaces the binding, which would show the text of the room.
+      const bind = vi.spyOn(YjsMonacoAdapter.prototype, 'bind');
+      const page = await setup(true);
+      await waitFor(() => expect(page.room.ws.send).toHaveBeenCalledTimes(1));
+      expect(decodeRoomFill(page.room.ws.send.mock.calls[0][0])).toEqual([path, 'from disk']);
+      expect(page.text()).toBe('');
+      expect(page.model.getValue()).toBe('from disk');
+      expect(bind).not.toHaveBeenCalled();
+      act(() => page.room.doc.getText(path).insert(0, 'from the room'));
+      await page.receive([path]);
+      await waitFor(() => expect(bind).toHaveBeenCalledTimes(1));
+      expect(page.text()).toBe('from the room');
+      expect(page.file().state).toBe('ready');
+      page.end();
+    });
+
+    it('inserts the text itself in an older room', async () => {
+      const page = await setup(false);
+      await waitFor(() => expect(page.text()).toBe('from disk'));
+      expect(page.room.ws.send).not.toHaveBeenCalled();
+      page.end();
+    });
+
+    it('keeps the file usable without the room, and shares later edits after it returns', async () => {
+      const page = await setup(true);
+      await waitFor(() => expect(page.room.ws.send).toHaveBeenCalledTimes(1));
+      await act(async () => page.room.handlers.status[0]({ status: 'disconnected' }));
+      await waitFor(() => expect(page.file().state).toBe('ready'));
+      expect(page.model.getValue()).toBe('from disk');
+      expect(page.text()).toBe('');
+      act(() => page.model.setValue('from disk, edited'));
+      await page.connect();
+      await waitFor(() => expect(page.room.ws.send).toHaveBeenCalledTimes(2));
+      // The first request arrived after all.
+      act(() => page.room.doc.getText(path).insert(0, 'from disk'));
+      await page.receive([path]);
+      await waitFor(() => expect(page.text()).toBe('from disk, edited'));
+      expect(page.file().dirty).toBe(true);
+      page.end();
+    });
+  });
+
   it('derives wss:// URL from VITE_API_URL when VITE_WS_URL is unset', () => {
     vi.stubEnv('VITE_API_URL', 'https://co-vibe-api.workers.dev/');
 

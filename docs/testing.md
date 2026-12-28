@@ -723,15 +723,15 @@ tests/fixtures/
 
 ## 14. TEST ENVIRONMENTS MATRIX
 
-| Test Type               | Local Environment                     | CI Environment (GitHub Actions)  | Staging / Demo Environment              |
-| ----------------------- | ------------------------------------- | -------------------------------- | --------------------------------------- |
-| **Unit Tests**          | `pnpm test` (Vitest)                  | Runs on every PR push            | N/A                                     |
-| **Integration Tests**   | Vitest + Local Postgres / Docker      | Vitest + Testcontainers Postgres | N/A                                     |
-| **Collaboration Tests** | Vitest + Miniflare DO simulation      | Runs in CI headless mode         | Automated smoke test against staging DO |
-| **Security Tests**      | Vitest security test suite            | Runs on every PR push            | Nightly vulnerability scanner           |
-| **Agent Loop Tests**    | Vitest + FakeAIProvider               | Runs on every PR push            | Evaluation suite with live Ollama model |
-| **E2E Tests**           | `pnpm test:e2e` (Headless Playwright) | Type check only                  | `pnpm staging:test`, started by hand    |
-| **Migrations**          | `pnpm db:rehearse` (needs Docker)     | Runs on every PR push            | `pnpm staging:db:plan`                  |
+| Test Type               | Local Environment                     | CI Environment (GitHub Actions)                   | Staging / Demo Environment              |
+| ----------------------- | ------------------------------------- | ------------------------------------------------- | --------------------------------------- |
+| **Unit Tests**          | `pnpm test` (Vitest)                  | Runs on every PR push                             | N/A                                     |
+| **Integration Tests**   | Vitest + Local Postgres / Docker      | Vitest + Testcontainers Postgres                  | N/A                                     |
+| **Collaboration Tests** | Vitest + Miniflare DO simulation      | Runs in CI headless mode                          | Automated smoke test against staging DO |
+| **Security Tests**      | Vitest security test suite            | Runs on every PR push                             | Nightly vulnerability scanner           |
+| **Agent Loop Tests**    | Vitest + FakeAIProvider               | Runs on every PR push                             | Evaluation suite with live Ollama model |
+| **E2E Tests**           | `pnpm test:e2e` (Headless Playwright) | Type check, and five files with simulated answers | `pnpm staging:test`, started by hand    |
+| **Migrations**          | `pnpm db:rehearse` (needs Docker)     | Runs on every PR push                             | `pnpm staging:db:plan`                  |
 
 ---
 
@@ -1483,3 +1483,26 @@ Run on Windows, one file after the other. **Production was not contacted**, and 
 - **Hosted, production Supabase, 2026-12-26:** two invitations through Brevo were delivered to outside addresses, one of them into spam. One link was opened and confirmed its account.
 - **Not tested:** the registration and reset e-mails, a real site key, and whether Supabase refuses a request without a token.
 - A first run matched every test of the repository by mistake and was stopped at 96 °C. Its result does not count.
+
+### Bug fixes of 2026-12-27
+
+**Hosted staging, `2ca7be2`:** 12 of 12 tests passed on 2026-12-29 ([report](staging/gate-6m-report.md)).
+
+**Hosted load test, 2026-12-28:** `five` passed with `ba8f260`. `twenty` did not pass with `ba8f260` and passed with `fbfd77e`, which has the same app ([report](staging/gate-8b-report.md)).
+
+**Hosted staging, `ba8f260`:** 12 of 12 tests passed on 2026-12-28 ([report](staging/gate-6l-report.md)). `hosted-recent-fixes` checked five of the fixes directly.
+
+**Hosted staging, `172490e`:** 11 of 11 tests passed on 2026-12-27 ([report](staging/gate-6k-report.md)). They do not test the new fixes themselves. The load test of gate 8 was not repeated, see [BUG-093](bugs.md#bug-093--a-busy-room-delivers-text-late). The next run has 12 tests: `hosted-recent-fixes` checks five of the fixes directly.
+
+**Linux CI, commit `48a6b83`:** all jobs passed on 2026-12-27 ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52142525824)), with BUG-093 to BUG-097. The run before it [failed](https://github.com/Jinansh28/Co-Vibe/actions/runs/52140594572): the new limit for collaboration codes also counted right codes, and one simulated room lacked a function that the room now uses. Right codes no longer count.
+
+**Linux CI, commit `172490e` with one later change to a workflow file:** 1,823 tests passed and 1 was skipped, with 86.9% of the lines covered ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52118677114)). Format, lint, build, types and the migrations on a throwaway database passed too. This includes real Docker, but nothing hosted.
+
+- **Browser tests on Linux:** 5 passed and 1 was skipped, with simulated answers ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52120567957)). The skipped one needs a real runtime on the computer.
+- **Two earlier runs failed** in `roomClose.test.ts`: a client that left at once got code 1006. The room had started to send a second message on connect. It now sends one. The error did not appear in 300 closed connections on Windows, so only Linux CI shows it.
+
+**Before that, the first fixes only:**
+
+All local, on Windows: 1,775 tests passed and 1 was skipped. Five browser tests with a simulated server passed and 1 was skipped. Types, lint, format and the build of the site passed.
+
+- **Heat:** a full run with 4 workers reached 94 °C. Run one project after the other with `--minWorkers=1 --maxWorkers=2`. That stayed at about 75 °C.

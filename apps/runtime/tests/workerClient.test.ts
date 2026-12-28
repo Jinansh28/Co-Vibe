@@ -14,7 +14,10 @@ class MockWebSocket {
   public sentMessages: string[] = [];
   public autoConnect: boolean = true;
 
-  constructor(url: string) {
+  constructor(
+    url: string,
+    public options?: { headers?: Record<string, string> }
+  ) {
     this.url = url;
     MockWebSocket.instances.push(this);
 
@@ -109,7 +112,7 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
     client.disconnect();
   });
 
-  it('attaches token to URL parameter and transitions through connecting to connected state', async () => {
+  it('sends the token in a header, never in the address, and transitions through connecting to connected state', async () => {
     const stateChanges: ConnectionState[] = [];
     const client = new WorkerClient({
       grant: { workspaceId: 'ws-123', exp: Math.floor(Date.now() / 1000) + 3600 },
@@ -123,9 +126,10 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
     client.connect();
     expect(client.getState()).toBe('connecting');
     expect(MockWebSocket.instances.length).toBe(1);
-    expect(MockWebSocket.instances[0].url).toBe(
-      'ws://localhost:8787/ws/runtime?token=test-runtime-token-123'
-    );
+    expect(MockWebSocket.instances[0].url).toBe('ws://localhost:8787/ws/runtime');
+    expect(MockWebSocket.instances[0].options).toEqual({
+      headers: { Authorization: 'Bearer test-runtime-token-123' },
+    });
 
     await vi.advanceTimersByTimeAsync(20);
     expect(client.getState()).toBe('connected');
@@ -146,8 +150,9 @@ describe('WorkerClient — Outbound WebSocket Runtime Channel', () => {
 
     client.connect();
     expect(tokenFn).toHaveBeenCalled();
-    expect(MockWebSocket.instances[0].url).toBe(
-      'wss://worker.dev/ws/runtime?token=dynamic-token-456'
+    expect(MockWebSocket.instances[0].url).toBe('wss://worker.dev/ws/runtime');
+    expect(MockWebSocket.instances[0].options?.headers?.Authorization).toBe(
+      'Bearer dynamic-token-456'
     );
     client.disconnect();
   });

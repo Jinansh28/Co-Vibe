@@ -24,13 +24,18 @@ export class WorkspaceRoom extends CollaborationRoom {
     return super.webSocketMessage(socket, message);
   }
 
-  webSocketClose(socket: WebSocket, code: number, reason: string, wasClean: boolean): void {
+  async webSocketClose(
+    socket: WebSocket,
+    code: number,
+    reason: string,
+    wasClean: boolean
+  ): Promise<void> {
     if (isRuntimeSocket(socket)) this.runtime.ended(socket, code, reason);
-    else super.webSocketClose(socket, code, reason, wasClean);
+    else await super.webSocketClose(socket, code, reason, wasClean);
   }
 
-  webSocketError(socket: WebSocket, error: unknown): void {
+  async webSocketError(socket: WebSocket, error: unknown): Promise<void> {
     if (isRuntimeSocket(socket)) this.runtime.ended(socket);
-    else super.webSocketError(socket, error);
+    else await super.webSocketError(socket, error);
   }
 }

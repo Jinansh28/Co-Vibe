@@ -14,7 +14,7 @@ export class DailyBudget {
     private readonly storage: Pick<DurableObjectStorage, 'get' | 'put'>,
     private readonly key: string,
     private readonly step: number,
-    private readonly limit: number
+    private limit: number
   ) {}
 
   async load(): Promise<void> {
@@ -22,6 +22,12 @@ export class DailyBudget {
     if (!saved) return;
     this.day = saved.day;
     this.used = this.counted = saved.counted;
+  }
+
+  /** For an object whose limit depends on what it counts. */
+  limitTo(limit: number): this {
+    this.limit = limit;
+    return this;
   }
 
   /** What was used today. */
@@ -43,6 +49,14 @@ export class DailyBudget {
       await this.storage.put(this.key, { day: this.day, counted: this.counted });
     }
     return true;
+  }
+
+  /** For something that was counted today before it was known not to count. */
+  async giveBack(amount: number): Promise<void> {
+    if (!this.usedToday()) return;
+    this.used = Math.max(0, this.used - amount);
+    this.counted = this.used;
+    await this.storage.put(this.key, { day: this.day, counted: this.counted });
   }
 }
 

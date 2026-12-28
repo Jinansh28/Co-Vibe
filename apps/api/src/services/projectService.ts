@@ -38,7 +38,7 @@ function generateUUID(): string {
 /** Whoever knows this code can join as an editor, so it must not be predictable. */
 function newJoinCode(): string {
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  return Array.from({ length: 6 }, () => letters[crypto.randomInt(letters.length)]).join('');
+  return Array.from({ length: 10 }, () => letters[crypto.randomInt(letters.length)]).join('');
 }
 
 export { isValidUuid };
@@ -91,6 +91,9 @@ export type ChangeMemberResult =
   | { status: 'forbidden' }
   | { status: 'not_found' }
   | { status: 'owner_protected' };
+
+export type ReplaceJoinCodeResult =
+  { status: 'ok'; joinCode: string } | { status: 'invalid_id' } | { status: 'forbidden' };
 
 export type WorkspaceMembershipResult =
   | { status: 'ok'; projectId: string; workspaceId: string; role: ProjectMemberRole }
@@ -147,6 +150,8 @@ export interface IProjectService {
     authUserId: string,
     email: string
   ): Promise<JoinProjectResult>;
+  /** Only for the owner. The code before stops working for everybody. */
+  replaceJoinCode(projectId: string, authUserId: string): Promise<ReplaceJoinCodeResult>;
   /** Everybody with access. Any member may read it, and only the owner sees email addresses. */
   listMembers(projectId: string, authUserId: string): Promise<ListMembersResult>;
   /** Only the owner may change a role, and never the role of an owner. */
@@ -187,14 +192,16 @@ function summarizeMembers(members: MemberRecord[], authUserId: string): ListMemb
   };
 }
 
+const isOwner = (members: MemberRecord[], authUserId: string): boolean =>
+  members.find((member) => member.authUserId === authUserId)?.role === 'owner';
+
 /** The member that the owner may change, or the reason why not. */
 function changeableMember(
   members: MemberRecord[],
   authUserId: string,
   memberId: string
 ): MemberRecord | 'forbidden' | 'not_found' | 'owner_protected' {
-  if (members.find((member) => member.authUserId === authUserId)?.role !== 'owner')
-    return 'forbidden';
+  if (!isOwner(members, authUserId)) return 'forbidden';
   const member = members.find(({ id }) => id === memberId.toLowerCase());
   if (!member) return 'not_found';
   return member.role === 'owner' ? 'owner_protected' : member;
@@ -229,7 +236,7 @@ export function parseRepoUrl(repoUrl: string): {
   const rawRepo = segments[1] || 'repo';
   const repoName = rawRepo.replace(/\.git$/i, '') || rawRepo;
   const host = parsed.hostname.toLowerCase();
-  const provider = host.includes('github') ? 'github' : host;
+  const provider = host === 'github.com' || host === 'www.github.com' ? 'github' : host;
   return {
     provider,
     ownerName,
@@ -364,11 +371,10 @@ export class SupabaseProjectService implements IProjectService {
       updated_at: now,
     };
 
-    const { data: created, error } = await this.client
-      .from('users')
-      .insert(newUser)
-      .select('*')
-      .single();
+    const insert = () => this.client.from('users').insert(newUser).select('*').single();
+    let { data: created, error } = await insert();
+    if (error?.code === '23505' && (await this.releaseEmail(authUserId, email)))
+      ({ data: created, error } = await insert());
 
     if (error || !created) {
       if (this.tableMissing(error)) {
@@ -386,6 +392,28 @@ export class SupabaseProjectService implements IProjectService {
     }
 
     return mapUser(created);
+  }
+
+  /**
+   * Somebody who changed their address still has the old one in this table, and a new person with
+   * that address could not be saved. The old row gets the address that its own account has now. It
+   * is never given to the new person. True if the address is free afterwards.
+   */
+  private async releaseEmail(authUserId: string, email: string): Promise<boolean> {
+    const { data: holder } = await this.client
+      .from('users')
+      .select('id, auth_user_id')
+      .eq('email', email)
+      .maybeSingle();
+    if (!holder || holder.auth_user_id === authUserId) return false;
+    const account = await this.client.auth.admin.getUserById(holder.auth_user_id);
+    const current = account.data?.user?.email;
+    if (account.error || !current || current.toLowerCase() === email.toLowerCase()) return false;
+    const { error } = await this.client
+      .from('users')
+      .update({ email: current, updated_at: new Date().toISOString() })
+      .eq('id', holder.id);
+    return !error;
   }
 
   public async createProject(
@@ -1032,19 +1060,20 @@ export class SupabaseProjectService implements IProjectService {
       updated_at: now,
     };
 
-    const { data: createdMember, error: mErr } = await this.client
-      .from('project_members')
-      .insert(memberRow)
-      .select('*')
-      .single();
+    const {
+      data: createdMember,
+      error: mErr,
+      status: mStatus,
+    } = await this.client.from('project_members').insert(memberRow).select('*').single();
 
     if (this.tableMissing(mErr)) {
       return this.fallback.joinProjectByCode(joinCode, authUserId, email);
     }
 
-    if (mErr || !createdMember) {
-      throw new Error(`Failed to join project: ${mErr?.message}`);
-    }
+    // A second click, or a repeated request, already added this person.
+    if (mErr?.code === '23505') return { status: 'already_member' };
+    assertWritten('join project', { error: mErr, status: mStatus });
+    if (!createdMember) throw new WriteError('unknown');
 
     // A removal replaces the code before it deletes the member. If the code is no longer valid now,
     // this may be the removed person with a request that began before, so the join is undone.
@@ -1121,6 +1150,30 @@ export class SupabaseProjectService implements IProjectService {
     return { status: 'ok', ...(await this.affected(projectId, member)) };
   }
 
+  /** Returns null if the project is gone. */
+  private async saveNewJoinCode(projectId: string): Promise<string | null> {
+    const joinCode = newJoinCode();
+    const replaced = await this.client
+      .from('projects')
+      .update({ join_code: joinCode, updated_at: new Date().toISOString() })
+      .eq('id', projectId)
+      .select('id');
+    assertWritten('replace join code', replaced);
+    return replaced.data?.length ? joinCode : null;
+  }
+
+  public async replaceJoinCode(
+    projectId: string,
+    authUserId: string
+  ): Promise<ReplaceJoinCodeResult> {
+    if (!isValidUuid(projectId)) return { status: 'invalid_id' };
+    const members = await this.readMembers(projectId);
+    if (!members) return this.fallback.replaceJoinCode(projectId, authUserId);
+    if (!isOwner(members, authUserId)) return { status: 'forbidden' };
+    const joinCode = await this.saveNewJoinCode(projectId);
+    return joinCode ? { status: 'ok', joinCode } : { status: 'forbidden' };
+  }
+
   public async removeMember(
     projectId: string,
     authUserId: string,
@@ -1134,14 +1187,8 @@ export class SupabaseProjectService implements IProjectService {
 
     // The code comes first. If the removal then fails, nobody lost or gained access. The other way
     // round, the removed person could join again with the code that they know.
-    const joinCode = newJoinCode();
-    const replaced = await this.client
-      .from('projects')
-      .update({ join_code: joinCode, updated_at: new Date().toISOString() })
-      .eq('id', projectId)
-      .select('id');
-    assertWritten('replace join code', replaced);
-    if (!replaced.data?.length) return { status: 'not_found' };
+    const joinCode = await this.saveNewJoinCode(projectId);
+    if (!joinCode) return { status: 'not_found' };
 
     const removed = await this.client
       .from('project_members')
@@ -1562,6 +1609,17 @@ export class InMemoryProjectService implements IProjectService {
     stored.role = role;
     stored.updatedAt = new Date().toISOString();
     return { status: 'ok', ...this.affected(projectId, member) };
+  }
+
+  public async replaceJoinCode(
+    projectId: string,
+    authUserId: string
+  ): Promise<ReplaceJoinCodeResult> {
+    if (!isValidUuid(projectId)) return { status: 'invalid_id' };
+    if (!isOwner(this.membersOf(projectId), authUserId)) return { status: 'forbidden' };
+    const joinCode = newJoinCode();
+    this.projects.get(projectId)!.joinCode = joinCode;
+    return { status: 'ok', joinCode };
   }
 
   public async removeMember(

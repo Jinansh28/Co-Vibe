@@ -3,7 +3,12 @@ import * as Y from 'yjs';
 import * as syncProtocol from 'y-protocols/sync.js';
 import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
-import { ROOM_SAVE_STATUS_MESSAGE } from '@co-vibe/protocol';
+import {
+  decodeRoomFill,
+  encodeRoomFill,
+  ROOM_ACCESS_DENIED_CLOSE,
+  ROOM_SAVE_STATUS_MESSAGE,
+} from '@co-vibe/protocol';
 import { DOCUMENT_PART_BYTES, MAX_DOCUMENT_BYTES } from '../../src/durable-objects/roomDocument.js';
 import {
   MAX_OWNER_ROWS_PER_DAY,
@@ -86,8 +91,8 @@ describe('Room document persistence (BUG-029)', () => {
     vi.restoreAllMocks();
   });
 
-  function createRoom(env: object = {}) {
-    const accepted: WebSocket[] = [];
+  /** `accepted` are the sockets that stayed open while the room slept. */
+  function createRoom(env: object = {}, accepted: WebSocket[] = []) {
     const room = new WorkspaceRoom(
       {
         id: { toString: () => 'fixture-room' },
@@ -124,7 +129,7 @@ describe('Room document persistence (BUG-029)', () => {
       expect(res.status).toBe(101);
       return sockets[sockets.length - 1];
     };
-    return { room, join };
+    return { room, join, accepted };
   }
 
   type Socket = (typeof sockets)[number];
@@ -182,6 +187,97 @@ describe('Room document persistence (BUG-029)', () => {
     const { room, join } = createRoom();
     await send(room, await join(), Y.encodeStateAsUpdate(documentOf(DOCUMENT_PART_BYTES)));
     expect([...stored.keys()]).toEqual(['docState']);
+  });
+
+  it('does not save again when a browser repeats what the room knows (BUG-080)', async () => {
+    const { room, join } = createRoom();
+    const editor = await join();
+    const state = Y.encodeStateAsUpdate(documentOf(1000));
+    await send(room, editor, state);
+    put.mockClear();
+    await send(room, editor, state);
+    await send(room, await join(), state);
+    expect(put).not.toHaveBeenCalled();
+    expect(await afterRestart()).toHaveLength(textIn(state));
+  });
+
+  it('saves an edit that waits for an earlier one', async () => {
+    const { room, join } = createRoom();
+    const editor = await join();
+    const doc = new Y.Doc();
+    const updates: Uint8Array[] = [];
+    doc.on('update', (update: Uint8Array) => updates.push(update));
+    doc.getText('a.ts').insert(0, 'first ');
+    doc.getText('a.ts').insert(6, 'second');
+    await send(room, editor, updates[1]);
+    const restarted = createRoom();
+    await send(restarted.room, await restarted.join(), updates[0]);
+    expect(await afterRestart()).toBe('first second');
+  });
+
+  describe('filling a new file (BUG-066)', () => {
+    const fill = (room: WorkspaceRoom, socket: Socket, text: string) =>
+      room.webSocketMessage(
+        socket as unknown as WebSocket,
+        encodeRoomFill(['a.ts', text]).slice().buffer
+      );
+    const answers = (socket: Socket) =>
+      socket.sent.map((frame) => decodeRoomFill(new Uint8Array(frame))).filter(Boolean);
+    /** What a browser with these messages shows. */
+    const shown = (socket: Socket) => {
+      const doc = new Y.Doc();
+      for (const frame of socket.sent) {
+        const decoder = decoding.createDecoder(new Uint8Array(frame));
+        if (decoding.readVarUint(decoder) !== 0) continue;
+        syncProtocol.readSyncMessage(decoder, encoding.createEncoder(), doc, null);
+      }
+      return doc.getText('a.ts').toString();
+    };
+
+    it('inserts the text once if several people open the file together', async () => {
+      const { room, join } = createRoom();
+      const people = [await join(), await join(), await join()];
+      await Promise.all(people.map((socket) => fill(room, socket, 'const a = 1;\n')));
+      for (const socket of people) {
+        expect(shown(socket)).toBe('const a = 1;\n');
+        expect(answers(socket)).toEqual([['a.ts']]);
+      }
+      expect(await afterRestart()).toBe('const a = 1;\n');
+    });
+
+    it('announces it in the first message, which older pages can still read', async () => {
+      const { join } = createRoom();
+      const socket = await join();
+      expect(socket.sent).toHaveLength(1);
+      const decoder = decoding.createDecoder(new Uint8Array(socket.sent[0]));
+      expect(decoding.readVarUint(decoder)).toBe(0);
+      const kind = syncProtocol.readSyncMessage(
+        decoder,
+        encoding.createEncoder(),
+        new Y.Doc(),
+        null
+      );
+      expect(kind).toBe(syncProtocol.messageYjsSyncStep1);
+      expect(decodeRoomFill(decoding.readTailAsUint8Array(decoder))).toEqual([]);
+    });
+
+    it('answers after the text, and never replaces a text', async () => {
+      const { room, join } = createRoom();
+      const first = await join();
+      await fill(room, first, 'first');
+      expect(decodeRoomFill(new Uint8Array(first.sent.at(-1)!))).toEqual(['a.ts']);
+      await fill(room, await join(), 'second');
+      expect(await afterRestart()).toBe('first');
+    });
+
+    it('refuses a viewer', async () => {
+      const { room, join } = createRoom();
+      const viewer = await join('viewer');
+      await fill(room, viewer, 'not allowed');
+      expect(viewer.closed?.code).toBe(ROOM_ACCESS_DENIED_CLOSE);
+      expect(answers(viewer)).toEqual([]);
+      expect(await afterRestart()).toBe('');
+    });
   });
 
   describe('limit of a day', () => {
@@ -262,7 +358,155 @@ describe('Room document persistence (BUG-029)', () => {
       expect(statuses(editor)).toEqual([]);
     });
 
-    it('still waits for a slow database after a pause', async () => {
+    /** A room in the middle of its pause of 5 seconds, with everything saved so far. */
+    async function pausedRoom() {
+      vi.useFakeTimers();
+      const { env } = await withOwner(8_000);
+      const doc = new Y.Doc();
+      const { room, join } = createRoom(env);
+      const [editor, peer] = [await join(), await join()];
+      await send(room, editor, insert(doc, 'saved '));
+      const saved = () => {
+        const state = new Y.Doc();
+        Y.applyUpdate(state, stored.get('docState'));
+        return state.getText('a.ts').toString();
+      };
+      expect(saved()).toBe('saved ');
+      return { room, join, editor, peer, doc, saved };
+    }
+    const shownTo = (socket: Socket) => {
+      const doc = new Y.Doc();
+      for (const frame of socket.sent) {
+        const decoder = decoding.createDecoder(new Uint8Array(frame));
+        if (decoding.readVarUint(decoder) !== 0) continue;
+        syncProtocol.readSyncMessage(decoder, encoding.createEncoder(), doc, null);
+      }
+      return doc.getText('a.ts').toString();
+    };
+    const leave = (room: WorkspaceRoom, socket: Socket) =>
+      room.webSocketClose(socket as unknown as WebSocket, 1000, '', true);
+
+    it('delivers edits, cursors and joining at once while saving is paused (BUG-093)', async () => {
+      const { room, join, editor, peer, doc, saved } = await pausedRoom();
+      for (let i = 0; i < 20; i++) {
+        void send(room, editor, insert(doc, `${i} `));
+        await vi.advanceTimersByTimeAsync(1);
+        expect(shownTo(peer)).toBe(doc.getText('a.ts').toString());
+      }
+      const cursor = new Uint8Array([1, 1, 0]);
+      const before = peer.sent.length;
+      void room.webSocketMessage(editor as unknown as WebSocket, cursor.slice().buffer);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(peer.sent.length).toBe(before + 1);
+      const joining = join('viewer');
+      await vi.advanceTimersByTimeAsync(1);
+      await joining;
+
+      // Nobody is told that this is saved, because it is not.
+      expect(saved()).toBe('saved ');
+      expect([editor, peer].flatMap(statuses)).toEqual([]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(saved()).toBe(doc.getText('a.ts').toString());
+    });
+
+    it('confirms a save only when everything sent before is really saved', async () => {
+      const { room, editor, peer, doc, saved } = await pausedRoom();
+      const ask = (socket: Socket) =>
+        void room.webSocketMessage(
+          socket as unknown as WebSocket,
+          Uint8Array.of(ROOM_SAVE_STATUS_MESSAGE).buffer
+        );
+      ask(editor);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(statuses(editor)).toEqual([[...SAVED, 0, 1]]);
+      void send(room, editor, insert(doc, 'new '));
+      ask(editor);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(statuses(editor)).toHaveLength(1);
+      put.mockRejectedValueOnce(new Error('fixture storage failure'));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(statuses(editor).slice(1)).toEqual([NOT_SAVED, [...NOT_SAVED, 0, 1]]);
+      expect(statuses(peer)).toEqual([NOT_SAVED]);
+
+      // People who never stop typing do not keep the answer away.
+      void send(room, editor, insert(doc, 'more '));
+      ask(editor);
+      for (let i = 0; i < 60; i++) {
+        void send(room, peer, insert(doc, `${i} `));
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(statuses(editor)).toContainEqual([...SAVED, 0, 1]);
+      expect(saved()).toContain('more ');
+    });
+
+    it('merges edits that two people make at the same moment during a pause', async () => {
+      const { room, editor, peer, doc, saved } = await pausedRoom();
+      const other = new Y.Doc();
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+      const [mine, theirs] = [insert(doc, 'mine '), insert(other, 'theirs ')];
+      void send(room, editor, mine);
+      void send(room, peer, theirs);
+      void send(room, peer, theirs); // Sent twice, as after a reconnection.
+      await vi.advanceTimersByTimeAsync(5000);
+      Y.applyUpdate(doc, theirs);
+      expect(saved()).toBe(doc.getText('a.ts').toString());
+      expect(saved().match(/mine|theirs/g)).toHaveLength(2);
+    });
+
+    it('saves at once when the last person leaves during a pause', async () => {
+      const { room, editor, peer, doc, saved } = await pausedRoom();
+      void send(room, editor, insert(doc, 'last '));
+      await vi.advanceTimersByTimeAsync(1);
+      await leave(room, editor);
+      expect(saved()).toBe('saved ');
+      await leave(room, peer);
+      expect(saved()).toBe('last saved ');
+    });
+
+    it('saves an edit that was still being checked when the last person left', async () => {
+      const { room, editor, peer, doc, saved } = await pausedRoom();
+      await leave(room, peer);
+      void send(room, editor, insert(doc, 'last '));
+      await leave(room, editor);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(saved()).toBe('last saved ');
+    });
+
+    it('refuses a removed member during a pause, and keeps what was allowed before', async () => {
+      const { room, editor, peer, doc, saved } = await pausedRoom();
+      void send(room, editor, insert(doc, 'allowed '));
+      await vi.advanceTimersByTimeAsync(1);
+      vi.spyOn(inMemoryProjectService, 'getWorkspaceRoles').mockResolvedValue(new Map());
+      void send(room, editor, insert(doc, 'refused '));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(editor.closed?.code).toBe(ROOM_ACCESS_DENIED_CLOSE);
+      expect(shownTo(peer)).toBe('allowed saved ');
+      // Both were removed, so nobody is left who could send the text again.
+      expect(peer.closed?.code).toBe(ROOM_ACCESS_DENIED_CLOSE);
+      expect(saved()).toBe('allowed saved ');
+    });
+
+    it('gets the text back from an open browser if it restarts during a pause', async () => {
+      const { room, editor, doc, saved } = await pausedRoom();
+      void send(room, editor, insert(doc, 'delivered '));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(saved()).toBe('saved ');
+      // The room is gone without a chance to save. The browser connects again and answers.
+      const restarted = createRoom();
+      const again = await restarted.join();
+      const hello = decoding.createDecoder(new Uint8Array(again.sent[0]));
+      decoding.readVarUint(hello);
+      const answer = encoding.createEncoder();
+      encoding.writeVarUint(answer, 0);
+      syncProtocol.readSyncMessage(hello, answer, doc, null);
+      await restarted.room.webSocketMessage(
+        again as unknown as WebSocket,
+        encoding.toUint8Array(answer).slice().buffer
+      );
+      expect(saved()).toBe('delivered saved ');
+    });
+
+    it('still waits for a slow database during a pause', async () => {
       vi.useFakeTimers();
       const { env } = await withOwner(8_000);
       const doc = new Y.Doc();
@@ -490,6 +734,37 @@ describe('Room document persistence (BUG-029)', () => {
     await Promise.all([first, second]);
     expect(put).toHaveBeenCalledTimes(2);
     expect(statuses(editor)).toEqual([NOT_SAVED]);
+  });
+
+  it('asks the browsers for the text that it could not save before it slept', async () => {
+    const first = createRoom();
+    const editor = await first.join();
+    const doc = documentOf(100);
+    put.mockRejectedValueOnce(new Error('fixture storage failure'));
+    await send(first.room, editor, Y.encodeStateAsUpdate(doc));
+    expect(statuses(editor)).toEqual([NOT_SAVED]);
+
+    // The room wakes up with the same open socket, and without the text.
+    const before = editor.sent.length;
+    const woken = createRoom({}, first.accepted);
+    await vi.waitFor(() => expect(editor.sent.length).toBe(before + 1));
+    const question = decoding.createDecoder(new Uint8Array(editor.sent.at(-1)!));
+    decoding.readVarUint(question);
+    const answer = encoding.createEncoder();
+    encoding.writeVarUint(answer, 0);
+    syncProtocol.readSyncMessage(question, answer, doc, null);
+    await woken.room.webSocketMessage(
+      editor as unknown as WebSocket,
+      encoding.toUint8Array(answer).slice().buffer
+    );
+    expect(textIn(stored.get('docState'))).toBe(doc.getText('a.ts').length);
+    expect(statuses(editor)).toEqual([NOT_SAVED, SAVED]);
+
+    // Afterwards, waking up asks nobody.
+    const quiet = editor.sent.length;
+    createRoom({}, first.accepted);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(editor.sent.length).toBe(quiet);
   });
 
   it('ignores a save status sent by a client', async () => {

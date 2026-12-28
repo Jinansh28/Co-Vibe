@@ -144,7 +144,7 @@ describe('SIMULATED: a real runtime asks before it runs a command (TASK-062)', (
       const row = await chat.asked();
       expect(row.proposal).toMatchObject({
         tool: 'automatic_tests',
-        command: ['npx', 'vitest', 'run', '--reporter=json'],
+        command: ['npx', '--offline', 'vitest', 'run', '--reporter=json'],
       });
       expect(docker.commands).toEqual([]);
       await chat.decide('reject', row);

@@ -397,7 +397,10 @@ function AccountProjectsPage({
         onJoin={() => setIsJoinModalOpen(true)}
         onOpen={handleOpen}
         onShowMembers={setMembersOf}
-        onSignOut={() => void signOut()}
+        onSignOut={async () => {
+          const { error } = await signOut();
+          if (error) showNotification('Could not sign out: ' + error.message, 'error');
+        }}
       />
       {/* Create Project Modal */}
       {isModalOpen && (

@@ -54,6 +54,49 @@ describe('useFiles Hook', () => {
     expect(useFileTreeStore.getState().errorByWorkspace['ws-test']).toContain(expected);
   });
 
+  it('keeps the newest list if an older answer arrives later (BUG-095)', async () => {
+    const answers: Array<(response: Response) => void> = [];
+    global.fetch = vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve)));
+    const list = (...names: string[]) =>
+      Response.json({ ok: true, files: names.map((id) => ({ id, name: id, type: 'file' })) });
+    const { result } = renderHook(() => useFiles('ws-test'));
+    await act(async () => {
+      const older = result.current.fetchTree();
+      const newer = result.current.fetchTree();
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1](list('kept.ts'));
+      await newer;
+      answers[0](list('deleted.ts', 'kept.ts'));
+      await older;
+    });
+    expect(result.current.fileTree.map(({ id }) => id)).toEqual(['kept.ts']);
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('gives a large project ten seconds, then says that the runtime did not answer (BUG-077)', async () => {
+    vi.useFakeTimers();
+    try {
+      global.fetch = vi.fn(
+        (_url, init) =>
+          new Promise<Response>((_, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+          })
+      );
+      const { result } = renderHook(() => useFiles('ws-test'));
+      let done!: Promise<void>;
+      act(() => void (done = result.current.fetchTree()));
+      await act(() => vi.advanceTimersByTimeAsync(9_900));
+      expect(result.current.isLoading).toBe(true);
+      expect(result.current.error).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(200));
+      await act(() => done);
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.error).toContain('did not answer');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('optimistically removes deleted file and syncs with runtime', async () => {
     const mockFiles = [
       { id: 'README.md', name: 'README.md', type: 'file' as const },

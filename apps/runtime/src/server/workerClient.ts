@@ -73,6 +73,12 @@ export class RpcHandlerError extends Error {
   }
 }
 
+/** The WebSocket of Node.js takes headers. The browser type does not know them. */
+type NodeWebSocketCtor = new (
+  url: string,
+  options?: { headers: Record<string, string> }
+) => WebSocket;
+
 export class WorkerClient {
   private workerUrl: string;
   private tokenProvider: string | (() => string | null);
@@ -161,12 +167,13 @@ export class WorkerClient {
 
     const token = this.getToken();
     const targetUrl = new URL(this.workerUrl);
-    if (token) targetUrl.searchParams.set('token', token);
-    else targetUrl.searchParams.delete('token');
+    // Node.js can send headers here, which a browser cannot. Addresses can end up in logs.
+    targetUrl.searchParams.delete('token');
+    const options = token ? { headers: { Authorization: `Bearer ${token}` } } : undefined;
 
     let socket: WebSocket;
     try {
-      socket = new this.WebSocketCtor(targetUrl.toString());
+      socket = new (this.WebSocketCtor as NodeWebSocketCtor)(targetUrl.toString(), options);
     } catch (err) {
       this.handleDisconnect();
       return;

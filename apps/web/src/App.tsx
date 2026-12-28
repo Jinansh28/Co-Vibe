@@ -1,12 +1,16 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import './index.css';
 import { NotificationProvider } from './context/NotificationContext.js';
 import { AuthProvider } from './features/auth/AuthProvider.js';
 import { ProtectedRoute } from './features/auth/ProtectedRoute.js';
 import { useAuth } from './features/auth/useAuth.js';
-import { AppLayout } from './components/layout/AppLayout.js';
+import { LoadBoundary, LoadingView } from './components/ui/LoadBoundary.js';
 import { useEditorStore } from './features/editor/useEditorStore.js';
 import { ProjectsPage, type WorkspaceSelectionMeta } from './features/projects/ProjectsPage.js';
+
+// The editor is most of the application. The pages before it do not wait for it.
+const loadWorkspace = () => import('./components/layout/WorkspaceView.js');
+const WorkspaceView = lazy(loadWorkspace);
 
 function MainContent() {
   const { user, session } = useAuth();
@@ -20,6 +24,11 @@ function AccountContent() {
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [activeWorkspaceName, setActiveWorkspaceName] = useState<string | null>(null);
   const [activeBranchName, setActiveBranchName] = useState<string | null>(null);
+
+  // Fetched while the person chooses a project, so that opening one is still immediate.
+  useEffect(() => {
+    loadWorkspace().catch(() => {});
+  }, []);
 
   const handleOpenWorkspace = (projectId: string, workspaceId?: string) => {
     useEditorStore.setState({
@@ -40,13 +49,17 @@ function AccountContent() {
 
   if (activeView === 'workspace') {
     return (
-      <AppLayout
-        projectId={activeProjectId}
-        workspaceId={activeWorkspaceId}
-        workspaceName={activeWorkspaceName}
-        branchName={activeBranchName}
-        onBackToDashboard={() => setActiveView('dashboard')}
-      />
+      <LoadBoundary>
+        <Suspense fallback={<LoadingView text="Opening the workspace..." />}>
+          <WorkspaceView
+            projectId={activeProjectId}
+            workspaceId={activeWorkspaceId}
+            workspaceName={activeWorkspaceName}
+            branchName={activeBranchName}
+            onBackToDashboard={() => setActiveView('dashboard')}
+          />
+        </Suspense>
+      </LoadBoundary>
     );
   }
 

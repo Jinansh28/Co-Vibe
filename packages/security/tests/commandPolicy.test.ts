@@ -2,6 +2,13 @@ import { describe, it, expect } from 'vitest';
 import { validateCommandPolicy } from '../src/command-policy.js';
 
 describe('validateCommandPolicy', () => {
+  it('allows the commands that Run uses for TypeScript (BUG-091)', () => {
+    expect(() =>
+      validateCommandPolicy(['node', '--experimental-strip-types', 'src/main.ts'])
+    ).not.toThrow();
+    expect(() => validateCommandPolicy(['npx', '--offline', 'tsx', 'src/main.tsx'])).not.toThrow();
+  });
+
   it('allows allowlisted commands', () => {
     expect(() => validateCommandPolicy(['npm', 'test'])).not.toThrow();
     expect(() => validateCommandPolicy(['git', 'status'])).not.toThrow();

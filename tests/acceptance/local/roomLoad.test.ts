@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { rootDir } from '../../../scripts/lib/guard.ts';
 import { createFixture } from '../fixture.ts';
 import { overall, PLANS, type LoadRun } from '../load/plans.ts';
-import { judge, quantile, quantiles, runLoad, type LoadPlan } from '../load/roomLoad.ts';
+import { judge, quantile, quantiles, runLoad, slowParts, type LoadPlan } from '../load/roomLoad.ts';
 import { loadScenario } from '../load/scenario.ts';
 import { startLocalWorker } from './localWorker.ts';
 
@@ -138,6 +138,20 @@ describe('load test: its own measurement', () => {
     expect(result.waitAtMostMs).toBeGreaterThanOrEqual(59);
   });
 
+  it('shows whether cursors and the network were slow together with the edits', async () => {
+    const at = (second: number, took: number) => ({ sentAt: 1_000 + second * 1000, took });
+    const edits = [at(1, 100), at(6, 900), at(11, 100)];
+    expect(slowParts(edits, [at(1, 50), at(6, 60)], [at(6, 20)], 1_000)).toEqual([
+      { second: 5, edits: 900, cursors: 60, route: 20 },
+    ]);
+    // The relay delays only edits, as a slow permission check does.
+    const result = await relay({ delayMs: 320 });
+    expect(result.cursors.count).toBeGreaterThan(20);
+    expect(result.cursors.p50).toBeLessThan(100);
+    expect(result.slowParts.length).toBeGreaterThan(0);
+    expect(result.slowParts[0].cursors).toBeLessThan(result.slowParts[0].edits - 100);
+  });
+
   it('fails if one edit is lost or one connection ends', async () => {
     const lost = await relay({ loseEdit: 30 });
     expect(lost.verdict).toBe('failed');
@@ -177,6 +191,9 @@ describe('SIMULATED: load test against the real room code', () => {
       expect(slow.runs[0].networkSamples).toBeGreaterThan(0);
       expect(slow.runs[0].networkMs).toBeLessThan(150);
       expect(slow.runs[0].waitAtMostMs).toBeGreaterThanOrEqual(300);
+      expect(slow.runs[0].cursors.count).toBeGreaterThan(0);
+      expect(slow.runs[0].cursors.p50).toBeLessThan(slow.runs[0].firstDelivery.p50 - 100);
+      expect(slow.runs[0].route.count).toBeGreaterThan(0);
     } finally {
       await worker.stop();
     }

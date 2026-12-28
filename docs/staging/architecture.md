@@ -187,6 +187,7 @@ preview_urls = false
 
 [observability]
 enabled = true
+redact_query_string = true
 
 [secrets]
 required = ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_JWT_SECRET", "RUNTIME_JWT_SECRET"]

@@ -8,8 +8,9 @@ export const MAX_OWNER_ROWS_PER_DAY = 15_000;
 /** From here on, people are told that the limit is near. */
 export const NEAR_LIMIT_ROWS = 12_000;
 /**
- * A busy owner's rooms save less often, which loses nothing. The pauses stay far below the 30
- * seconds of silence after which a browser gives the connection up.
+ * A busy owner's rooms save less often. Edits reach other people without this pause (BUG-093).
+ * Until the next save, the newest text is only in the room and in the browsers, which send it again
+ * if the room starts again. So the pauses stay short.
  */
 const SAVE_PAUSES = [
   { fromRows: 8_000, ms: 5000 },

@@ -202,8 +202,16 @@ export function AgentOperations({
   }, [load, changes, active]);
   useEffect(() => {
     if (!active && !open && !unfinished) return;
-    const timer = setInterval(() => void load(), active || open ? POLL_MS : SLOW_POLL_MS);
-    return () => clearInterval(timer);
+    // Nobody sees an answer in a hidden tab. It is loaded as soon as the tab is shown again.
+    const refresh = () => {
+      if (!document.hidden) void load();
+    };
+    const timer = setInterval(refresh, active || open ? POLL_MS : SLOW_POLL_MS);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [load, active, open, unfinished]);
 
   // A question waits for a limited time, so it must not appear below the visible part.

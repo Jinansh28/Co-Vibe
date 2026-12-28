@@ -53,7 +53,8 @@ export class GitWorktreeManager {
       baseCommit,
       ...(filePath ? ['--', filePath] : []),
     ]);
-    return stdout.replace(/\r?\n$/, '');
+    // Only the end of the line that Git adds. A `\r` before it belongs to the file.
+    return stdout.replace(/\n$/, '');
   }
 
   async removeWorktree(worktreePath: string): Promise<void> {

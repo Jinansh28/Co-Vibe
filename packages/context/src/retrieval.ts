@@ -1,5 +1,5 @@
 import { LexicalIndex } from './lexical.js';
-import { SymbolParser } from './symbols.js';
+import { SymbolParser, type SymbolInfo } from './symbols.js';
 import { StackTraceParser } from './stackTrace.js';
 
 export interface ContextChunk {
@@ -8,7 +8,14 @@ export interface ContextChunk {
   relevance: number;
 }
 
+/** Only these have symbols. A lock file or a data file would keep the computer busy for nothing. */
+const CODE_FILE = /\.[cm]?[jt]sx?$/i;
+/** Longer files are built or generated, and do not fit into the context anyway. */
+const MAX_PARSED_CHARACTERS = 512 * 1024;
+
 export class ContextRetriever {
+  /** The symbols of each file, until its content changes. */
+  private parsed = new Map<string, { content: string; symbols: SymbolInfo[] }>();
   private lexicalIndex = new LexicalIndex();
   private symbolParser = new SymbolParser();
   private stackTraceParser = new StackTraceParser();
@@ -36,7 +43,7 @@ export class ContextRetriever {
     const chunks: ContextChunk[] = [];
 
     for (const [file, content] of fileContents.entries()) {
-      if (!this.lexicalIndex.getFileHash(file)) {
+      if (!this.lexicalIndex.has(file, content)) {
         this.addFile(file, content);
       }
     }
@@ -44,7 +51,7 @@ export class ContextRetriever {
     const lexicalMatches = this.lexicalIndex.search(queryStr);
 
     for (const [file, content] of fileContents.entries()) {
-      const symbols = this.symbolParser.parse(file, content);
+      const symbols = this.symbolsOf(file, content);
       const matchedSymbol = symbols.find(
         (s) => queryStr.includes(s.name) || s.name.includes(queryStr)
       );
@@ -85,6 +92,15 @@ export class ContextRetriever {
     chunks.sort((a, b) => b.relevance - a.relevance);
 
     return this.applyTokenBudget(chunks);
+  }
+
+  private symbolsOf(file: string, content: string): SymbolInfo[] {
+    if (!CODE_FILE.test(file) || content.length > MAX_PARSED_CHARACTERS) return [];
+    const known = this.parsed.get(file);
+    if (known?.content === content) return known.symbols;
+    const symbols = this.symbolParser.parse(file, content);
+    this.parsed.set(file, { content, symbols });
+    return symbols;
   }
 
   private applyTokenBudget(chunks: ContextChunk[]): ContextChunk[] {

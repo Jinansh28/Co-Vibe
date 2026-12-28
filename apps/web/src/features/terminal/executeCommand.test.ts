@@ -65,6 +65,16 @@ describe('structured command execution', () => {
       message: expect.stringContaining('without a confirmed exit'),
     });
   });
+  it('explains a command that the rules of the runtime refuse (BUG-092)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ ok: false, error: 'POLICY_VIOLATION' }, { status: 403 })
+    );
+    await executeCommand('default', 'gcc', ['main.c'], 'fixture-workspace');
+    const text = JSON.stringify(useTerminalStore.getState().sessions);
+    expect(text).toContain('The runtime does not allow this command');
+    expect(text).not.toContain('POLICY_VIOLATION');
+  });
+
   it('retains a genuine failed exit and a runtime timeout', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(

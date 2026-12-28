@@ -180,3 +180,14 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 ## Update after gate 7, 2026-12-26
 
 **The recommendation remains NO-GO.** [Gate 7](staging/gate-7-report.md) passed. The last check used two computers in two networks. BUG-026, BUG-038, TASK-061 and TASK-062 are verified on staging with `f8caa8c`. Gates 0 to 9 have passed. [Gate 10](staging/gate-10-report.md) passed later that day, and its report is the final one. Production has no environment yet, and that is why it stays NO-GO. Not verified: a real outage of the hosted database, a Linux runtime connected to staging, and macOS.
+
+## Update before the next staging version, 2026-12-27
+
+**The recommendation is NO-GO for updating production** with the fixes BUG-052, BUG-053 and BUG-058 to BUG-097. Production is unchanged.
+
+- Staging runs `2ca7be2` since 2026-12-28. Gate 6 passed with it, 12 of 12 tests ([report](staging/gate-6m-report.md)). Of the 37 fixes of 2026-12-27, 19 are verified on staging, see the [table](staging/fix-verification-2026-12-27.md).
+- BUG-093 to BUG-097 are fixed and pass in Linux CI. They are on staging. Only the speed of BUG-093 is verified there.
+- Gate 8 passed on 2026-12-28 with 5 and 20 people. With 20 people, the first attempt did not pass and the second did, without a change of the app ([report](staging/gate-8b-report.md)). **Risk:** the delays of the first attempt have no proven cause and can return.
+- Two bugs were found by hand on staging: BUG-098 (S4) and BUG-099 (S2, also in production). Both are fixed in `2ca7be2` and verified on staging by the owner.
+- Gate 7 passed with two people ([checklist](staging/gate-7-and-9-checklist.md)), and gate 9 with two simulated people on one computer ([report](staging/gate-9b-report.md)), both on 2026-12-29.
+- Gate 10 passed on 2026-12-29. The owner keeps the test keys for later tests. The [final report](staging/gate-10b-report.md) has the conditions for production.

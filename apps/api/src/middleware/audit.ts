@@ -20,6 +20,8 @@ export const auditMiddleware: MiddlewareHandler<Env> = async (c, next) => {
 
       const member = path.match(/^\/api\/v1\/projects\/([^/]+)\/members\/([^/]+)$/);
 
+      const replacedCode = path.match(/^\/api\/v1\/projects\/([^/]+)\/join-code$/);
+
       try {
         const resClone = c.res.clone();
         const body = (await resClone.json()) as any;
@@ -48,6 +50,11 @@ export const auditMiddleware: MiddlewareHandler<Env> = async (c, next) => {
           targetType = 'project_member';
           projectId = member[1];
           targetId = member[2];
+        } else if (replacedCode) {
+          // Never the code itself.
+          eventType = 'project.join_code_replaced';
+          targetType = 'project';
+          projectId = targetId = replacedCode[1];
         } else if (
           path.match(/^\/api\/v1\/changesets\/[^/]+\/accept$/) &&
           c.req.method === 'POST'
