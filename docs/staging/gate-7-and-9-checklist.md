@@ -22,7 +22,7 @@ These accounts are in no journal. Gate 10 deletes them by hand.
 **Preparation:** start the staging runtime, open the staging site, create a project and connect the runtime. Create the file `check.js` with this text:
 
 ```js
-const fs = require('fs');
+import fs from 'node:fs';
 const line = 'नमस्ते दुनिया, यह एक जाँच है';
 const step = process.argv[2];
 if (step === 'make') {
