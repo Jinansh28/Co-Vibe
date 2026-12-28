@@ -404,6 +404,8 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-098** | The notice about too much output is repeated                                                                                                | S4       | Runtime / Terminal                         | **VERIFIED ON STAGING**             | 2026-12-28 | Check by hand on staging                                              |
 | **BUG-099** | The runtime is shown as disconnected on a slow connection                                                                                   | S2       | Web / Runtime                              | **VERIFIED ON STAGING**             | 2026-12-28 | Seen by the owner on staging                                          |
 | **BUG-100** | A removed person reads that the file is not shared                                                                                          | S4       | Web / Editor                               | **OPEN**                            | 2026-12-29 | Check by hand on staging                                              |
+| **BUG-101** | Only one kind of GitHub token is hidden in output                                                                                           | S3       | Security / Runtime                         | **FIXED LOCALLY — STAGING PENDING** | 2026-12-29 | Internal review                                                       |
+| **BUG-102** | A failed sign-out sounds as if the person were still signed in                                                                              | S4       | Web / Sign-in                              | **OPEN**                            | 2026-12-29 | Browser test                                                          |
 
 **Staging, at the end of 2026-12-26.** Staging runs `f8caa8c`. BUG-054 and BUG-055 are verified there. The next paragraph is the state before.
 
@@ -2007,3 +2009,39 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 **Cause:** without access, the page is read-only and has no room. `useCollaboration.ts` shows the same text for this as for a viewer who opens a file that nobody shares.
 
 **Proposed fix:** if the room is not allowed, say that the person has no access to the project any more. Not part of the version that is checked now, because it would need a new staging version.
+
+## BUG-084, second part — The fix did not work in the shipped runtime
+
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-29. Fixed in `2e2290e`.
+
+**Severity:** S2. A repair is worse than it could be. Nothing is lost, and no access changes.
+
+**Found by** a new test with the real runtime (`tests/acceptance/local/runtimeFixes.test.ts`). After a failed test run, the agent was still shown the file from before its own change.
+
+**Cause:** the first fix looked for the answer of the write tool in `packages/agent`. The runtime replaces that tool with one that asks for a review and answers something else. The unit test used the tool that the product does not use.
+
+**Fix:** every answer except an error counts as written. The unit test now covers the runtime's answer, the package's answer and a tool that fails.
+
+## BUG-101 — Only one kind of GitHub token is hidden in output
+
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-29. Fixed in `887ddd8`.
+
+**Severity:** S3. It is a second line of defence: a token has to be printed or stored in a project first.
+
+**Cause:** the filter knew the prefix `ghp_` and `github_pat_`, but not `gho_`, `ghu_`, `ghs_` and `ghr_`, and only tokens of exactly 36 characters.
+
+**Fix:** all five prefixes and longer tokens are hidden, also if the output is cut inside a token.
+
+**Tests:** `redactor.test.ts` and `streamBuffer.test.ts`. Six tests failed before the fix.
+
+## BUG-102 — A failed sign-out sounds as if the person were still signed in
+
+**Status:** OPEN, seen on 2026-12-29 in a browser test with a simulated service.
+
+**Severity:** S4. This browser forgets the session, as it should. Only the text is misleading.
+
+**Seen:** if the sign-in service cannot be reached, the page says "Could not sign out" and then shows the sign-in page.
+
+**Cause:** `signOut` of `@supabase/auth-js` 2.116.0 removes the session of the browser also if its request fails, and returns the error. The page shows that error as if nothing had happened. What did not happen is the end of the sessions on other devices.
+
+**Proposed fix:** say that the person is signed out here, but that other devices may still be signed in. Not part of the version that is checked now.
