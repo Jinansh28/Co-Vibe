@@ -64,8 +64,11 @@ const PERSON: Record<string, string> = { agent_runs: 'started_by', change_sets: 
 /** As in migration 012, a run has one open operation. The triggers of 012 are not simulated. */
 const OPEN = ['pending', 'approved', 'executing'];
 
-/** Two first requests of one person race to create this row. The database refuses the second. */
-const UNIQUE: Record<string, string> = { users: 'auth_user_id' };
+/** Two requests of one person race to create this row. The database refuses the second. */
+const UNIQUE: Record<string, string[]> = {
+  users: ['auth_user_id'],
+  project_members: ['project_id', 'user_id'],
+};
 
 /** Times as PostgreSQL returns them. A filter with a time matches in either notation. */
 const asStoredTime = (value: unknown) =>
@@ -331,7 +334,7 @@ export async function startFakeSupabase() {
         const key = UNIQUE[table];
         const taken = (row: Row) =>
           row.id === input.id ||
-          (key && row[key] === input[key]) ||
+          key?.every((column) => row[column] === input[column]) ||
           (table === 'agent_operations' &&
             row.run_id === input.run_id &&
             [row, input].every(({ status }) => OPEN.includes(status)));

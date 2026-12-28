@@ -129,6 +129,17 @@ describe('SIMULATED: the owner manages members in the product', () => {
     expect(await team.code()).toBe(team.joinCode);
   });
 
+  it('adds a person once if two joins overlap (BUG-078)', async () => {
+    const team = await setup('double');
+    let first = 0;
+    worker.supabase.interrupt('project_members', 'POST', async () => {
+      first = await team.tryJoin(carol, team.joinCode);
+    });
+    expect(await team.tryJoin(carol, team.joinCode)).toBe(409);
+    expect(first).toBe(201);
+    expect(await team.list(alice)).toHaveLength(3);
+  });
+
   it('undoes a join that began with the old code before a removal', async () => {
     const team = await setup('race');
     let removal = 0;
