@@ -40,6 +40,12 @@ if (step === 'make') {
   );
 } else if (step === 'long') {
   for (let i = 1; i <= 60000; i++) console.log('line', i, '.'.repeat(50));
+} else if (step === 'many') {
+  let i = 0;
+  const timer = setInterval(() => {
+    console.log('piece', ++i);
+    if (i === 7000) clearInterval(timer);
+  }, 2);
 } else if (step === 'ends') {
   fs.writeFileSync('ends.txt', 'one\r\ntwo\nthree\r\nfour\nfive\r\nsix\n');
   console.log('made ends.txt');
@@ -52,8 +58,8 @@ if (step === 'make') {
 | --- | ------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | A1  | BUG-060 | Create a new file, again with the name `check.js`                                                                     | It is refused, and the text of the first file is still there                             |
 | A2  | BUG-059 | Type `node check.js make` in the terminal. Open `hindi.txt`, add a word at the end, save. Type `node check.js verify` | `broken characters: 0` and `right lines: 9000 of 9000`                                   |
-| A3  | BUG-082 | Type `node check.js long`                                                                                             | The page stays usable, and says `[Earlier output is not shown.]` above the newest lines  |
-| A4  | BUG-062 | After A3, type `node check.js verify`                                                                                 | The runtime is still connected and answers                                               |
+| A3  | BUG-082 | Type `node check.js many`, about 20 seconds                                                                           | The page stays usable, and says `[Earlier output is not shown.]` above the newest lines  |
+| A4  | BUG-062 | Type `node check.js long`, then `node check.js verify`                                                                | The runtime is still connected and answers                                               |
 | A5  | BUG-087 | Type `node check.js wait` and press Stop at once. Do it three times. Then type `node check.js verify`                 | Each one ends, the runtime window shows no crash, and the last command answers           |
 | A6  | BUG-068 | Create `main.py` with `print(1)` and press Run                                                                        | The page says that Python files cannot run here. Nothing starts                          |
 | A7  | BUG-091 | Create `hello.ts` with `const n: number = 42; console.log(n)` and press Run                                           | `42` appears within a few seconds                                                        |

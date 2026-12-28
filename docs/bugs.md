@@ -401,6 +401,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-095** | An older file list can replace a newer one                                                                                                  | S3       | Web / Explorer                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-096** | A missing test tool costs over a minute and starts a repair                                                                                 | S2       | Runtime / Agent                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-097** | Some failed test runs give the agent no reason                                                                                              | S3       | Runtime / Agent                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-098** | The notice about too much output is repeated                                                                                                | S4       | Runtime / Terminal                         | **OPEN**                            | 2026-12-28 | Check by hand on staging                                              |
 
 **Staging, at the end of 2026-12-26.** Staging runs `f8caa8c`. BUG-054 and BUG-055 are verified there. The next paragraph is the state before.
 
@@ -1962,3 +1963,15 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 | BUG-095 | Only the newest request may change the list. Before, a deleted file could appear again until the next refresh                                                                                      | `useFiles.test.ts`                                                             |
 | BUG-096 | `npx --offline` answers in 1 second instead of 72, measured in a container without network. The run then says "not tested", and the agent does not repair code for it                              | `testRunner.test.ts`, `approvedCommands.test.ts`                               |
 | BUG-097 | Failed Mocha tests are read from its report. A run that fails without a failed test passes on its output                                                                                           | `testRunner.test.ts`                                                           |
+
+## BUG-098 — The notice about too much output is repeated
+
+**Status:** OPEN, found on staging on 2026-12-28 with `fbfd77e`, reproduced locally.
+
+**Severity:** S4. The limit works, and no data or access is affected. The end of a long output is only hard to read.
+
+**Seen:** a command printed 60,000 lines. After 1 MiB in a minute, the terminal showed `[Stream throttled: ...]` several times, with single lines between the notices.
+
+**Cause:** `StreamBuffer.accept()` drops a piece that no longer fits. A smaller piece after it can still fit. It is shown and ends the throttled state, so the next large piece writes the notice again.
+
+**Proposed fix:** stay throttled until the oldest part of the minute has expired. Not part of the version that is checked now, because it would need a new staging version.
