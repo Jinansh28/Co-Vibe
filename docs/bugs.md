@@ -401,8 +401,8 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-095** | An older file list can replace a newer one                                                                                                  | S3       | Web / Explorer                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-096** | A missing test tool costs over a minute and starts a repair                                                                                 | S2       | Runtime / Agent                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-097** | Some failed test runs give the agent no reason                                                                                              | S3       | Runtime / Agent                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
-| **BUG-098** | The notice about too much output is repeated                                                                                                | S4       | Runtime / Terminal                         | **FIXED LOCALLY — STAGING PENDING** | 2026-12-28 | Check by hand on staging                                              |
-| **BUG-099** | The runtime is shown as disconnected on a slow connection                                                                                   | S2       | Web / Runtime                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-28 | Seen by the owner on staging                                          |
+| **BUG-098** | The notice about too much output is repeated                                                                                                | S4       | Runtime / Terminal                         | **VERIFIED ON STAGING**             | 2026-12-28 | Check by hand on staging                                              |
+| **BUG-099** | The runtime is shown as disconnected on a slow connection                                                                                   | S2       | Web / Runtime                              | **VERIFIED ON STAGING**             | 2026-12-28 | Seen by the owner on staging                                          |
 
 **Staging, at the end of 2026-12-26.** Staging runs `f8caa8c`. BUG-054 and BUG-055 are verified there. The next paragraph is the state before.
 
@@ -1967,7 +1967,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 ## BUG-098 — The notice about too much output is repeated
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-28. Found on staging with `fbfd77e`, reproduced locally.
+**Status:** VERIFIED ON STAGING, 2026-12-28, with `2ca7be2`: the owner repeated the long output, and the notice appeared once. Found on staging with `fbfd77e`, reproduced locally.
 
 **Severity:** S4. The limit works, and no data or access is affected. The end of a long output is only hard to read.
 
@@ -1979,7 +1979,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 ## BUG-099 — The runtime is shown as disconnected on a slow connection
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-28.
+**Status:** VERIFIED ON STAGING, 2026-12-28, with `2ca7be2`. The owner watched the page for about five minutes, and it stayed connected. The network was slow at that time: shortly before, 8 of 16 requests to the Worker took more than 3 seconds, and shortly after 7 of 16. **Not in production yet.**
 
 **Severity:** S2. Nothing is lost and no access changes, but the page says "Connection lost" and closes the terminal and the files of the runtime until the next check.
 
