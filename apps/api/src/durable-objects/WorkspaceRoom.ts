@@ -5,15 +5,19 @@ import * as encoding from 'lib0/encoding.js';
 import * as decoding from 'lib0/decoding.js';
 import { fromBase64UrlEncoded } from 'lib0/buffer.js';
 import {
+  decodeRoomFill,
+  encodeRoomFill,
   PairingRedeemSchema,
   pairingProofPayload,
   ROOM_ACCESS_DENIED_CLOSE,
+  ROOM_FILL_MESSAGE,
   ROOM_SAVE_STATUS_MESSAGE,
 } from '@co-vibe/protocol';
 import type { Env } from '../middleware/auth.js';
 import type { StoredPairing } from '../routes/runtimePairing.js';
 import { ROOM_USER_HEADER, ROOM_WORKSPACE_HEADER } from '../routes/workspaceWs.js';
 import { getProjectService } from '../services/projectService.js';
+import { JOIN_ATTEMPT_PATH, type JoinAttempt } from '../services/joinAttempts.js';
 import { roomObject } from '../services/roomObject.js';
 import { MAX_RECORD_BYTES_PER_DAY, ROOM_RECORD_PATH } from '../services/recordBudget.js';
 import { ROOM_MEMBER_CHANGED_PATH } from '../services/roomAccess.js';
@@ -28,6 +32,7 @@ import {
 } from './ownerRows.js';
 import { RoomDocument, rowsForSave } from './roomDocument.js';
 import { canWrite, RoomAuthorizationQueue, type MembershipCheck } from './roomAuthorization.js';
+import { SaveSchedule } from './saveSchedule.js';
 
 const WS_READY_STATE_OPEN = 1;
 const PAIRING_KEY_PREFIX = 'runtimePairing:';
@@ -44,6 +49,12 @@ interface SocketIdentity {
   workspaceId: string;
 }
 
+/** What stays with a socket while Cloudflare puts the room to sleep. */
+interface SocketAttachment extends SocketIdentity {
+  /** The room had text that it could not save, and forgets that text when it sleeps. */
+  unsaved?: true;
+}
+
 type RoomOperation =
   | { kind: 'join'; userId: string; workspaceId: string; response?: Response }
   | {
@@ -55,7 +66,9 @@ type RoomOperation =
       edit: boolean;
     }
   | { kind: 'read'; userId: string; socket: WebSocket; stateVector: Uint8Array }
+  | { kind: 'fill'; userId: string; socket: WebSocket; path: string; text: string }
   | { kind: 'presence'; userId: string; socket: WebSocket; frame: ArrayBuffer }
+  | { kind: 'receipt'; userId: string; socket: WebSocket }
   | { kind: 'sweep'; userId?: undefined };
 
 function readIdentity(socket: WebSocket): SocketIdentity | null {
@@ -73,7 +86,17 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   /** Only for the object that counts for an owner. It is no room. */
   private readonly ownerRows: DailyBudget;
   private readonly records: DailyBudget;
+  /** Only for an object that counts the attempts of one account or network to join a project. */
+  private readonly joinAttempts: DailyBudget;
   private saveFailed = false;
+  /** People still have to hear about a changed save status. */
+  private statusDue = false;
+  private readonly saves = new SaveSchedule(
+    () => this.saveDocument(),
+    () => this.savedRows.pauseMs
+  );
+  /** Browsers repeat what the room already knows, and that must not use up the rows of a day. */
+  private changed = false;
   /** 1 when the owner's allowance of the day is nearly used up, 2 when it refused the last save. */
   private saveLimit: 0 | 1 | 2 = 0;
   private workspaceId?: string;
@@ -94,7 +117,6 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     connectedUsers: () => this.openSockets().map(({ userId }) => userId),
     process: (batch, check) => this.process(batch, check),
     unavailable: (batch) => this.refuse(batch),
-    pauseMs: () => this.savedRows.pauseMs,
   });
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
@@ -108,12 +130,32 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
       64 * 1024,
       MAX_RECORD_BYTES_PER_DAY
     );
+    this.joinAttempts = new DailyBudget(this.ctx.storage, 'joinAttempts', 0, 0);
 
     this.ctx.blockConcurrencyWhile(async () => {
       for (const state of await this.saved.load()) Y.applyUpdate(this.doc, state);
+      this.doc.on('update', () => (this.changed = true));
       await this.ownerRows.load();
       await this.records.load();
+      await this.joinAttempts.load();
+      this.recoverUnsaved();
     });
+  }
+
+  /**
+   * After a failed save, the room may have slept and lost the text, while the browsers stayed
+   * connected and still have it. So it asks them for everything that the saved document lacks.
+   */
+  private recoverUnsaved(): void {
+    const sockets = this.openSockets().filter(
+      ({ socket }) => (socket.deserializeAttachment() as SocketAttachment).unsaved
+    );
+    if (!sockets.length) return;
+    this.saveFailed = true;
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, 0); // messageSync
+    syncProtocol.writeSyncStep1(encoder, this.doc);
+    for (const { socket } of sockets) this.send(socket, encoding.toUint8Array(encoder));
   }
 
   private isSocketOpen(socket: WebSocket): boolean {
@@ -140,6 +182,14 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     } catch {
       // Ignore already-closed sockets
     }
+    void this.saveIfEmpty();
+  }
+
+  /** Nobody could send the text again now, so it must not wait for the end of a pause. */
+  private async saveIfEmpty(): Promise<void> {
+    if (this.openSockets().length > 0) return;
+    if (this.saveFailed) this.saves.request();
+    await this.saves.flush();
   }
 
   /**
@@ -176,10 +226,10 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
 
   /**
    * The storage, the maximum size of a document or the limit of the day can still refuse a save, so
-   * a failure has to reach the people whose edits are at risk.
-   * Batches run one at a time, so saves never overlap. Returns whether the status changed.
+   * a failure has to reach the people whose edits are at risk. Saves never overlap.
    */
-  private async saveDocument(): Promise<boolean> {
+  private async saveDocument(): Promise<void> {
+    this.changed = false;
     const state = Y.encodeStateAsUpdate(this.doc);
     let failed = false;
     let refused = false;
@@ -196,10 +246,31 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
       });
     }
     const limit = refused ? 2 : this.savedRows.nearLimit ? 1 : 0;
-    const changed = failed !== this.saveFailed || limit !== this.saveLimit;
+    if (failed === this.saveFailed && limit === this.saveLimit) return;
     this.saveFailed = failed;
     this.saveLimit = limit;
-    return changed;
+    for (const { socket, userId, workspaceId } of this.openSockets()) {
+      try {
+        this.remember(socket, { userId, workspaceId });
+      } catch (err) {
+        console.error('WorkspaceRoom socket state error', err);
+      }
+    }
+    this.statusDue = true;
+    this.shareStatus();
+  }
+
+  private remember(socket: WebSocket, identity: SocketIdentity): void {
+    const attachment: SocketAttachment = { ...identity };
+    if (this.saveFailed) attachment.unsaved = true;
+    socket.serializeAttachment(attachment);
+  }
+
+  /** Waits for the next membership check if a role just changed. */
+  private shareStatus(): void {
+    if (!this.statusDue || !this.lastCheck) return;
+    this.statusDue = false;
+    this.broadcast(null, this.saveStatusMessage(), this.lastCheck);
   }
 
   /**
@@ -247,17 +318,23 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
         this.closeSocket(socket, ROOM_ACCESS_DENIED_CLOSE, 'Workspace access removed');
     }
 
-    const applied: Array<{ socket: WebSocket; frame: ArrayBuffer }> = [];
+    const applied: Array<{ socket: WebSocket | null; frame: ArrayBuffer | Uint8Array }> = [];
     for (const item of batch) {
-      if (item.kind !== 'write' || this.closed.has(item.socket)) continue;
+      if ((item.kind !== 'write' && item.kind !== 'fill') || this.closed.has(item.socket)) continue;
       if (!canWrite(check.roles.get(item.userId))) {
         // Yjs clients answer the handshake with their state, viewers included. That reply is
         // dropped. An actual edit means the client still believes it may write.
-        if (item.edit)
+        if (item.kind === 'fill' || item.edit)
           this.closeSocket(item.socket, ROOM_ACCESS_DENIED_CLOSE, 'Workspace is read-only');
         continue;
       }
       try {
+        if (item.kind === 'fill') {
+          const frame = this.fill(item.path, item.text);
+          // Also for its sender, who did not insert the text.
+          if (frame) applied.push({ socket: null, frame });
+          continue;
+        }
         Y.applyUpdate(this.doc, item.update);
         applied.push(item);
       } catch (err) {
@@ -266,11 +343,15 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     }
 
     // Without new edits, the regular check tries a failed save again.
-    if (applied.length > 0 || (this.saveFailed && batch.some(({ kind }) => kind === 'sweep'))) {
-      const statusChanged = await this.saveDocument();
+    const retry = this.saveFailed && batch.some(({ kind }) => kind === 'sweep');
+    if (applied.length > 0 || retry) {
+      // An edit that waits for an earlier one is part of the state, but does not change the text yet.
+      const { pendingStructs, pendingDs } = this.doc.store;
+      const toSave = this.changed || this.saveFailed || pendingStructs || pendingDs;
       for (const { socket, frame } of applied) this.broadcast(socket, frame, check);
-      if (statusChanged) this.broadcast(null, this.saveStatusMessage(), check);
+      if (toSave) this.saves.request();
     }
+    this.shareStatus();
 
     for (const item of batch) {
       if (item.kind === 'join') {
@@ -281,14 +362,62 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
         if (this.closed.has(item.socket) || !check.roles.has(item.userId)) continue;
         if (item.kind === 'presence') this.sharePresence(item.frame, check);
         else this.sendDocument(item.socket, item.stateVector);
+      } else if (item.kind === 'fill') {
+        if (this.closed.has(item.socket) || !canWrite(check.roles.get(item.userId))) continue;
+        // After the text itself, so that the sender knows that it has the text.
+        this.send(item.socket, encodeRoomFill([item.path]));
       }
+    }
+    for (const item of batch)
+      if (item.kind === 'receipt' && check.roles.has(item.userId)) void this.receipt(item.socket);
+    void this.saveIfEmpty();
+  }
+
+  /** Answers only after a save that contains everything the browser sent before it asked. */
+  private async receipt(socket: WebSocket): Promise<void> {
+    await this.saves.settled();
+    if (this.closed.has(socket) || !this.isSocketOpen(socket)) return;
+    const status = [ROOM_SAVE_STATUS_MESSAGE, this.saveFailed ? 0 : 1, this.saveLimit, 1];
+    this.send(socket, Uint8Array.from(status));
+  }
+
+  /**
+   * Two browsers can open a new file at the same moment. Yjs would keep the text of both, so the
+   * room inserts it, and only the first time. Returns the message for everybody.
+   */
+  private fill(path: string, text: string): Uint8Array | null {
+    const target = this.doc.getText(path);
+    if (target.length > 0 || !text) return null;
+    let update: Uint8Array | undefined;
+    const note = (change: Uint8Array) => (update = change);
+    this.doc.on('update', note);
+    try {
+      target.insert(0, text);
+    } finally {
+      this.doc.off('update', note);
+    }
+    if (!update) return null;
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, 0); // messageSync
+    syncProtocol.writeUpdate(encoder, update);
+    return encoding.toUint8Array(encoder);
+  }
+
+  private send(socket: WebSocket, message: Uint8Array): void {
+    try {
+      socket.send(message);
+    } catch (err) {
+      console.error('WorkspaceRoom send error', err);
     }
   }
 
   /** Fails closed: nothing is applied or sent, and clients that were waiting retry. */
   private refuse(batch: RoomOperation[]): void {
     for (const item of batch) {
-      if ((item.kind === 'write' || item.kind === 'read') && !this.closed.has(item.socket))
+      if (
+        (item.kind === 'write' || item.kind === 'read' || item.kind === 'fill') &&
+        !this.closed.has(item.socket)
+      )
         this.closeSocket(item.socket, RETRY_CLOSE, 'Workspace authorization unavailable');
     }
   }
@@ -307,11 +436,13 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
   private accept({ userId, workspaceId }: SocketIdentity): Response {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ userId, workspaceId } satisfies SocketIdentity);
+    this.remember(server, { userId, workspaceId });
 
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, 0); // messageSync
     syncProtocol.writeSyncStep1(encoder, this.doc);
+    // In the same message, because a second one can disturb a client that leaves at once.
+    encoding.writeUint8Array(encoder, encodeRoomFill([]));
     server.send(encoding.toUint8Array(encoder));
     if (this.saveFailed || this.saveLimit) server.send(this.saveStatusMessage());
 
@@ -329,6 +460,13 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     if (new URL(request.url).pathname === ROOM_RECORD_PATH) {
       const { bytes } = await request.json<{ bytes: number }>();
       return new Response(null, { status: (await this.records.take(bytes)) ? 204 : 429 });
+    }
+
+    if (new URL(request.url).pathname === JOIN_ATTEMPT_PATH) {
+      const { limit, giveBack } = await request.json<JoinAttempt>();
+      if (giveBack) await this.joinAttempts.giveBack(1);
+      const counted = giveBack || (await this.joinAttempts.limitTo(limit).take(1));
+      return new Response(null, { status: counted ? 204 : 429 });
     }
 
     const upgradeHeader = request.headers.get('Upgrade');
@@ -367,6 +505,12 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     if (this.openSockets().length === 0) return;
     await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
     await this.operations.submit({ kind: 'sweep' });
+    await this.savedUnlessPaused();
+  }
+
+  /** Keeps the event open for the save that follows it, but not for a pause of seconds. */
+  private async savedUnlessPaused(): Promise<void> {
+    if (!this.savedRows.pauseMs) await this.saves.settled();
   }
 
   private async runtimePairing(request: Request, challengeId: string): Promise<Response> {
@@ -447,6 +591,7 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     this.queuedBytes += message.byteLength;
     await this.operations.submit(operation);
     this.queuedBytes -= message.byteLength;
+    await this.savedUnlessPaused();
   }
 
   private parse(socket: WebSocket, userId: string, frame: ArrayBuffer): RoomOperation | null {
@@ -455,6 +600,13 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
       const messageType = decoding.readVarUint(decoder);
       // Awareness is available to read-only collaborators.
       if (messageType === 1) return { kind: 'presence', userId, socket, frame };
+      if (messageType === ROOM_SAVE_STATUS_MESSAGE) return { kind: 'receipt', userId, socket };
+      if (messageType === ROOM_FILL_MESSAGE) {
+        const [path, text] = decodeRoomFill(new Uint8Array(frame)) ?? [];
+        return path === undefined || text === undefined
+          ? null
+          : { kind: 'fill', userId, socket, path, text };
+      }
       if (messageType !== 0) return null;
       const syncType = decoding.readVarUint(decoder);
       if (syncType === syncProtocol.messageYjsSyncStep1)
@@ -473,15 +625,21 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
    * The client closed the connection and waits for an answer. The socket is not added to `closed`,
    * because its last edits may still wait for a membership check and must not be lost.
    */
-  webSocketClose(ws: WebSocket, code: number, reason: string, _wasClean: boolean): void {
+  async webSocketClose(
+    ws: WebSocket,
+    code: number,
+    reason: string,
+    _wasClean: boolean
+  ): Promise<void> {
     try {
       ws.close(...closeReply(code, reason));
     } catch {
       // Ignore already-closed sockets
     }
+    await this.saveIfEmpty();
   }
 
-  webSocketError(ws: WebSocket, _error: unknown): void {
+  async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
     try {
       if (this.isSocketOpen(ws)) {
         ws.close(1011, 'WebSocket error');
@@ -489,5 +647,6 @@ export class WorkspaceRoom extends DurableObject<Cloudflare.Env> {
     } catch {
       // Ignore already-closed sockets
     }
+    await this.saveIfEmpty();
   }
 }

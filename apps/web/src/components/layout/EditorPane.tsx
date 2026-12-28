@@ -164,7 +164,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
     saveFileContentRef.current = saveFileContent;
   }, [saveFileContent]);
 
-  const saveHandlerRef = useRef<(() => Promise<void>) | null>(null);
+  const saveHandlerRef = useRef<(() => Promise<boolean>) | null>(null);
   const saveFile = useCallback(
     async (path: string) => {
       if (readOnly) return false;
@@ -203,7 +203,9 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
 
   const performSave = useCallback(async () => {
     const path = useEditorStore.getState().activeFilePath;
-    if (path) await saveFile(path);
+    if (!path || (await saveFile(path))) return true;
+    // A file without changes needs no save.
+    return !useEditorStore.getState().files[path]?.dirty;
   }, [saveFile]);
 
   useEffect(() => {

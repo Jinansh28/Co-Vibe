@@ -84,6 +84,30 @@ describe('StreamBuffer Unit Tests', () => {
     buffer.write('more_dropped_bytes');
     expect(chunks.length).toBe(2);
   });
+
+  it('BUG-098: says once that output is left out, also if a small piece would still fit', () => {
+    vi.useFakeTimers();
+    try {
+      const chunks: string[] = [];
+      const buffer = new StreamBuffer({
+        processId: 'proc-throttle',
+        stream: 'stdout',
+        maxBytesPerMinute: 20,
+        windowDurationMs: 1000,
+        onChunk: (c) => chunks.push(c),
+      });
+      for (const piece of ['123456789012345', 'abcdefghij', 'ab', 'abcdefghij', 'cd'])
+        buffer.write(piece);
+      expect(chunks).toHaveLength(2);
+      expect(chunks[1]).toContain('Stream throttled');
+      vi.advanceTimersByTime(1001);
+      buffer.write('next minute');
+      expect(chunks[2]).toBe('next minute');
+      expect(buffer.getBufferedContent()).toContain('abcdefghijcd');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('ProcessManager Unit Tests (Mocked Docker)', () => {
@@ -402,6 +426,60 @@ describe('ProcessManager Unit Tests (Mocked Docker)', () => {
         expect(proc.status).toBe('unconfirmed');
       }
     });
+  });
+
+  it('stops a command that is still being started, without ending the runtime (BUG-087)', async () => {
+    const output = new PassThrough();
+    let created!: () => void;
+    const slow = new Promise<void>((resolve) => (created = resolve));
+    const scripts: string[] = [];
+    let running = true;
+    const command = {
+      start: async () => output,
+      inspect: async () => (running ? { Running: true } : { Running: false, ExitCode: 137 }),
+    };
+    const killer = {
+      start: async () => {
+        running = false;
+        const answer = new PassThrough();
+        answer.end();
+        return answer;
+      },
+      inspect: async () => ({ Running: false, ExitCode: 0 }),
+    };
+    let calls = 0;
+    const docker = {
+      getContainer: () => ({
+        exec: async ({ Cmd }: { Cmd: string[] }) => {
+          if (calls++ > 0) {
+            scripts.push(Cmd[2]);
+            return killer;
+          }
+          await slow;
+          return command;
+        },
+      }),
+      modem: { demuxStream: () => {} },
+    };
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const manager = new ProcessManager(docker);
+      const spawned = manager.spawnProcess('container', ['sleep', '99'], { processId: 'early' });
+      const stopped = manager.killProcess('early');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(scripts).toHaveLength(0);
+      created();
+      expect(await stopped).toBe(true);
+      const proc = await spawned;
+      expect(proc.status).toBe('killed');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+      await expect(proc.wait()).rejects.toMatchObject({ code: 'KILLED' });
+      expect(manager.getActiveProcesses()).toHaveLength(0);
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 
   it('streamLogs attaches and unsubscribes stream listeners', async () => {

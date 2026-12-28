@@ -37,9 +37,20 @@ export function useRuntimeConnection(
   const request = useRef<AbortController | null>(null);
   const probe = useRef<AbortController | null>(null);
 
+  const shown = useRef<RuntimeStatus>(offline);
+  const missed = useRef(false);
+
   const publish = useCallback((next: RuntimeStatus) => {
-    setStatus(next);
     setChecked(true);
+    // On a slow connection a single check may get no answer. That ends nothing: the runtime and
+    // the Worker still check every request. Two in a row are shown as a lost connection.
+    const { status, expiresAt = 0 } = shown.current;
+    const keep =
+      next.unconfirmed && !missed.current && status === 'paired' && expiresAt > Date.now();
+    missed.current = Boolean(next.unconfirmed);
+    if (keep) return;
+    shown.current = next;
+    setStatus(next);
     if (next.status === 'paired') {
       setWasConnected(true);
       setError(undefined);
@@ -60,6 +71,8 @@ export function useRuntimeConnection(
 
   useEffect(() => {
     setCurrentScope(scope);
+    shown.current = offline;
+    missed.current = false;
     setStatus(offline);
     setOpened(false);
     setChecked(false);
@@ -149,7 +162,13 @@ export function useRuntimeConnection(
     probe.current?.abort();
     probe.current = null;
     forgetRuntimeGrant(workspaceId);
-    setStatus((prev) => ({ ...prev, status: 'unpaired', expiresAt: undefined, detail: undefined }));
+    shown.current = {
+      ...shown.current,
+      status: 'unpaired',
+      expiresAt: undefined,
+      detail: undefined,
+    };
+    setStatus(shown.current);
     setWasConnected(false);
     setError(undefined);
   }

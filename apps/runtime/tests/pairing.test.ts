@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import type { Server } from 'node:http';
+import http, { type Server } from 'node:http';
+import { Readable } from 'node:stream';
 import { EventEmitter } from 'node:events';
 import type { PassThrough } from 'node:stream';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import fs from 'node:fs/promises';
 import { TokenManager } from '../src/auth/tokenManager.js';
 import { DockerManager } from '../src/docker/DockerManager.js';
 import { ProcessManager } from '../src/process/ProcessManager.js';
-import { createPairingServer } from '../src/server/pairingServer.js';
+import { createPairingServer, parseJsonBody } from '../src/server/pairingServer.js';
 
 function createMockDockerDeps() {
   // The Docker here is not real. `hostAccount.test.ts` covers the account that Linux needs.
@@ -184,6 +185,174 @@ describe('Pairing Server HTTP Endpoints', () => {
 
     const infoRes = await fetch(`${baseUrl}/api/v1/agent/info`);
     expect(infoRes.status).toBe(200);
+  });
+
+  describe('requests that must not harm the runtime or the files', () => {
+    const files = (method: string, query: string, body?: unknown) =>
+      fetch(`${baseUrl}/api/v1/files${query}`, {
+        method,
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    const onDisk = (name: string) =>
+      path.join(process.cwd(), '.workspaces', defaultWorkspace, 'bug-audit', name);
+    afterAll(() => fs.rm(path.dirname(onDisk('x')), { recursive: true, force: true }));
+
+    /** `fetch` corrects addresses, so these are sent as they are. */
+    const raw = (target: string, host = '127.0.0.1') =>
+      new Promise<number>((resolve, reject) => {
+        const request = http.request(
+          { host: '127.0.0.1', port: testPort, path: target, headers: { host } },
+          (response) => {
+            response.resume();
+            resolve(response.statusCode!);
+          }
+        );
+        request.on('error', reject);
+        request.end();
+      });
+
+    it('ends only the access of the pairing that stopped (BUG-052)', async () => {
+      const [stopped, other] = [async () => 'allowed' as const, async () => 'allowed' as const];
+      const grant = (check: typeof stopped) =>
+        tokenManager.createLocalGrant(defaultWorkspace, Date.now() + 60_000, check).token;
+      const [first, second] = [grant(stopped), grant(other)];
+      const list = async (token: string) =>
+        (
+          await fetch(`${baseUrl}/api/v1/files`, {
+            headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Id': defaultWorkspace },
+          })
+        ).status;
+      expect([await list(first), await list(second)]).toEqual([200, 200]);
+      tokenManager.revokePairing(stopped);
+      expect([await list(first), await list(second)]).toEqual([401, 200]);
+    });
+
+    describe('a page that closes while its command starts (BUG-073)', () => {
+      const start = (signal: AbortSignal) =>
+        fetch(`${baseUrl}/api/v1/exec`, {
+          method: 'POST',
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ cmd: 'node', args: ['a.js'] }),
+          signal,
+        }).catch(() => null);
+      const pause = () => {
+        let go!: () => void;
+        return { wait: new Promise<void>((resolve) => (go = resolve)), go };
+      };
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+      it('does not start it if the sandbox was not ready', async () => {
+        const { dockerManager, processManager } = sandboxMocks;
+        const ready = pause();
+        const ensure = vi
+          .spyOn(dockerManager, 'ensureWorkspaceContainer')
+          .mockImplementationOnce(async () => (await ready.wait, 'container'));
+        const spawn = vi.spyOn(processManager, 'spawnProcess');
+        const before = spawn.mock.calls.length;
+        const page = new AbortController();
+        const request = start(page.signal);
+        await vi.waitFor(() => expect(ensure).toHaveBeenCalled());
+        page.abort();
+        await request;
+        await settle();
+        ready.go();
+        await settle();
+        expect(spawn.mock.calls.length).toBe(before);
+      });
+
+      it('stops it if it was just starting', async () => {
+        const { processManager } = sandboxMocks;
+        const started = pause();
+        const spawn = vi
+          .spyOn(processManager, 'spawnProcess')
+          .mockImplementationOnce(
+            async () => (await started.wait, { wait: () => new Promise(() => {}) }) as never
+          );
+        const known = vi.spyOn(processManager, 'getProcess').mockReturnValue({} as never);
+        const kill = vi.spyOn(processManager, 'killProcess').mockResolvedValue(undefined as never);
+        const [spawned, killed] = [spawn.mock.calls.length, kill.mock.calls.length];
+        try {
+          const page = new AbortController();
+          const request = start(page.signal);
+          await vi.waitFor(() => expect(spawn.mock.calls.length).toBe(spawned + 1));
+          page.abort();
+          await request;
+          await settle();
+          started.go();
+          await vi.waitFor(() => expect(kill.mock.calls.length).toBe(killed + 1));
+          expect(kill.mock.calls.at(-1)![1]).toBe('SIGKILL');
+        } finally {
+          known.mockRestore();
+          kill.mockRestore();
+          spawn.mockRestore();
+        }
+      });
+    });
+
+    it('answers an address or host that cannot be read (BUG-058)', async () => {
+      expect(await raw('//')).toBe(404);
+      expect(await raw('/health', 'a b[')).toBe(200);
+      expect(await raw('http://[')).toBe(400);
+      expect(await raw('*')).toBe(400);
+      expect((await fetch(`${baseUrl}/health`)).status).toBe(200);
+    });
+
+    it('answers a request that fails unexpectedly, and goes on (BUG-058)', async () => {
+      const failing = vi.spyOn(tokenManager, 'verifyLocalGrant').mockImplementationOnce(() => {
+        throw new Error(`broken ${'AIzaSyDummyKeyForUnitTesting1234567890abcd'}`);
+      });
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const answer = await files('GET', '');
+      expect(answer.status).toBe(500);
+      expect(await answer.json()).toEqual({ ok: false, error: 'The request failed.' });
+      expect(JSON.stringify(log.mock.calls)).not.toContain('AIza');
+      failing.mockRestore();
+      log.mockRestore();
+      expect((await fetch(`${baseUrl}/health`)).status).toBe(200);
+    });
+
+    it('saves text of several bytes for each character unchanged (BUG-059)', async () => {
+      const content = 'ह'.repeat(200_000) + '🎉é';
+      const saved = await files('PUT', '/content?path=bug-audit/hindi.txt', { content });
+      expect(saved.status).toBe(200);
+      expect((await fs.readFile(onDisk('hindi.txt'), 'utf8')) === content).toBe(true);
+    });
+
+    it('never empties a file that exists (BUG-060)', async () => {
+      const create = (name: string, type = 'file') =>
+        files('POST', `?path=bug-audit/${name}`, { type });
+      expect((await create('new.txt')).status).toBe(200);
+      await fs.writeFile(onDisk('new.txt'), 'important');
+      const again = await create('new.txt');
+      expect(again.status).toBe(409);
+      expect(await again.json()).toMatchObject({ error: expect.stringContaining('exists') });
+      expect((await create('new.txt', 'folder')).status).toBe(409);
+      expect(await fs.readFile(onDisk('new.txt'), 'utf8')).toBe('important');
+      expect((await create('folder', 'folder')).status).toBe(200);
+      expect((await create('folder', 'folder')).status).toBe(409);
+    });
+
+    it.each(['', '?path=', '?path=.', '?path=bug-audit/..'])(
+      'does not delete or replace the whole workspace with "%s" (BUG-061)',
+      async (query) => {
+        await fs.mkdir(path.dirname(onDisk('x')), { recursive: true });
+        await fs.writeFile(onDisk('kept.txt'), 'kept');
+        expect((await files('DELETE', query)).status).toBe(400);
+        expect((await files('POST', query, { type: 'folder' })).status).toBe(400);
+        expect(await fs.readFile(onDisk('kept.txt'), 'utf8')).toBe('kept');
+      }
+    );
+
+    it('refuses a body above the limit', async () => {
+      const body = (async function* () {
+        yield Buffer.from('{"content":"');
+        yield Buffer.from('too long');
+      })();
+      await expect(parseJsonBody(Readable.from(body) as any, 15)).rejects.toMatchObject({
+        status: 413,
+      });
+    });
   });
 
   it('never returns a pairing code and requires a locally approved workspace challenge', async () => {

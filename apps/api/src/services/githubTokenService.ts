@@ -1,7 +1,8 @@
+import { assertQueryAvailable, assertWritten } from './serviceErrors.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { isDevOrTestEnvironment, type Env } from '../middleware/auth.js';
 import { getProjectService } from './projectService.js';
-import { requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
+import { databaseFetch, requireMemoryAllowed, useMemoryForMissingTable } from './database.js';
 
 export const DEV_GITHUB_ENCRYPTION_FALLBACK = 'dev-github-token-encryption-key-change-in-prod';
 
@@ -267,6 +268,7 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
     if (this.tableMissing(uErr)) {
       return this.fallback.getStatus(authUserId);
     }
+    assertQueryAvailable('find user', uErr);
     if (!userRow) {
       return { connected: false };
     }
@@ -280,7 +282,8 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
     if (this.tableMissing(error)) {
       return this.fallback.getStatus(authUserId);
     }
-    if (error || !data) {
+    assertQueryAvailable('read GitHub connection', error);
+    if (!data) {
       return { connected: false };
     }
 
@@ -305,6 +308,7 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
     if (this.tableMissing(uErr)) {
       return this.fallback.getDecryptedToken(authUserId, effectiveEnv);
     }
+    assertQueryAvailable('find user', uErr);
     if (!userRow) {
       return null;
     }
@@ -318,7 +322,8 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
     if (this.tableMissing(error)) {
       return this.fallback.getDecryptedToken(authUserId, effectiveEnv);
     }
-    if (error || !data) {
+    assertQueryAvailable('read GitHub connection', error);
+    if (!data) {
       return null;
     }
 
@@ -343,18 +348,18 @@ export class SupabaseGithubTokenService implements IGithubTokenService {
     if (this.tableMissing(uErr)) {
       return this.fallback.deleteToken(authUserId);
     }
+    assertQueryAvailable('find user', uErr);
     if (!userRow) {
       return;
     }
 
-    const { error } = await this.client
-      .from('github_oauth_tokens')
-      .delete()
-      .eq('user_id', userRow.id);
+    const answer = await this.client.from('github_oauth_tokens').delete().eq('user_id', userRow.id);
 
-    if (this.tableMissing(error)) {
+    if (this.tableMissing(answer.error)) {
       return this.fallback.deleteToken(authUserId);
     }
+    // Otherwise the page would say "disconnected" while the token is still stored.
+    assertWritten('delete GitHub token', answer);
   }
 }
 
@@ -376,6 +381,7 @@ export function getGithubTokenService(env?: Env['Bindings']): IGithubTokenServic
     if (!cachedClient || cachedKey !== keyPair) {
       cachedClient = createClient(supabaseUrl, serviceRoleKey, {
         auth: { persistSession: false, autoRefreshToken: false },
+        global: { fetch: databaseFetch },
       });
       cachedKey = keyPair;
     }

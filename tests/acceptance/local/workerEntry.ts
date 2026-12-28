@@ -38,6 +38,14 @@ export class WorkspaceRoom extends Room {
     const { hostname, pathname } = new URL(request.url);
     if (hostname !== 'simulate') return super.fetch(request);
     if (pathname === '/crash') this.ctx.abort('Simulated crash');
+    // As if the rooms of this owner had saved so much today that they save every 5 seconds.
+    if (pathname === '/busy-owner')
+      return super.fetch(
+        new Request('https://room/internal/owner-rows', {
+          method: 'POST',
+          body: JSON.stringify({ need: 8000, wanted: 8000 }),
+        })
+      );
     return Response.json({ starts: starts.get(this.ctx.id.toString()) });
   }
 }

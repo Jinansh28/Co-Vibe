@@ -75,6 +75,32 @@ interface AppLayoutProps {
   onBackToDashboard?: () => void;
 }
 
+/**
+ * The sandbox image has no programs for these files, and the command rules of the runtime refuse
+ * them too (BUG-068). So Run says that instead of starting a command that must fail.
+ */
+const LANGUAGES_WITHOUT_RUNNER: Record<string, string> = {
+  py: 'Python',
+  c: 'C',
+  cpp: 'C++',
+  go: 'Go',
+  rs: 'Rust',
+  sh: 'Shell',
+};
+
+function languageWithoutRunner(path: string): string | undefined {
+  const extension = /\.([^./]+)$/.exec(path)?.[1].toLowerCase() ?? '';
+  return Object.hasOwn(LANGUAGES_WITHOUT_RUNNER, extension)
+    ? LANGUAGES_WITHOUT_RUNNER[extension]
+    : undefined;
+}
+
+/** Whether the text of a `package.json` lists tsx, which also runs what Node.js cannot. */
+function listsTsx(packageJson: string): boolean {
+  const { dependencies, devDependencies } = JSON.parse(packageJson);
+  return Boolean(dependencies?.tsx || devDependencies?.tsx);
+}
+
 export function AppLayout(props: AppLayoutProps) {
   const { user } = useAuth();
   // Rooms, runtime grants and local history are all keyed on this value.
@@ -358,7 +384,14 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
       store.setActiveSession(id);
       store.setDrawerTab(type);
       setIsTerminalOpen(true);
-      return executeCommand(id, cmd, args, workspaceId);
+      const exitCode = await executeCommand(id, cmd, args, workspaceId);
+      // The sandbox contains Node.js. Other languages need an image that has them.
+      if (exitCode === 126 || exitCode === 127)
+        store.appendLine(id, {
+          stream: 'system',
+          chunk: `[Note] "${cmd}" is probably not installed in the sandbox. The runtime setting SANDBOX_DOCKER_IMAGE selects an image that contains it.\n`,
+        });
+      return exitCode;
     },
     [workspaceId, readOnly, setIsTerminalOpen]
   );
@@ -461,9 +494,18 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
 
   const handleRunProject = useCallback(async () => {
     if (readOnly) return;
+    const language = activeFilePath && languageWithoutRunner(activeFilePath);
+    if (language) {
+      notify?.(
+        `${language} files cannot run here. The sandbox contains only Node.js, for JavaScript and TypeScript.`,
+        'warning'
+      );
+      return;
+    }
     // Auto-save the active file before running so we execute the latest code
-    if (saveActiveFile) {
-      await saveActiveFile();
+    if (saveActiveFile && (await saveActiveFile()) === false) {
+      notify?.('Your latest changes could not be saved, so the file was not run.', 'error');
+      return;
     }
 
     if (activeFilePath) {
@@ -472,47 +514,25 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
         return;
       }
       const fileLabel = activeFilePath.split('/').pop() || activeFilePath;
-      if (activeFilePath.endsWith('.ts') || activeFilePath.endsWith('.tsx')) {
-        runCommand('npx', ['tsx', activeFilePath], `Run: ${fileLabel}`);
-      } else if (activeFilePath.endsWith('.js') || activeFilePath.endsWith('.jsx')) {
+      if (/\.[jt]sx$|\.ts$/.test(activeFilePath)) {
+        // Nothing can be downloaded in the sandbox. Node.js runs TypeScript itself, but not JSX.
+        const useTsx =
+          activeFilePath.endsWith('x') ||
+          (await getFileContent('package.json')
+            .then(listsTsx)
+            .catch(() => false));
+        if (useTsx) runCommand('npx', ['--offline', 'tsx', activeFilePath], `Run: ${fileLabel}`);
+        else
+          runCommand('node', ['--experimental-strip-types', activeFilePath], `Run: ${fileLabel}`);
+      } else if (activeFilePath.endsWith('.js')) {
         runCommand('node', [activeFilePath], `Run: ${fileLabel}`);
-      } else if (activeFilePath.endsWith('.py')) {
-        runCommand('python', [activeFilePath], `Run: ${fileLabel}`);
-      } else if (activeFilePath.endsWith('.sh')) {
-        runCommand('bash', [activeFilePath], `Run: ${fileLabel}`);
-      } else if (activeFilePath.endsWith('.go')) {
-        runCommand('go', ['run', activeFilePath], `Run: ${fileLabel}`);
-      } else if (activeFilePath.endsWith('.rs')) {
-        runCommand('cargo', ['run'], 'cargo run');
-      } else if (activeFilePath.endsWith('.c')) {
-        const exitCode = await runCommand(
-          'gcc',
-          [activeFilePath, '-o', 'main.exe'],
-          `Run: ${fileLabel}`
-        );
-        if (exitCode === 0) {
-          const exeName = navigator.userAgent.includes('Windows') ? 'main.exe' : './main.exe';
-          const sessionId = useTerminalStore.getState().activeSessionId;
-          runCommand(exeName, [], `Run: ${fileLabel}`, 'terminal', sessionId);
-        }
-      } else if (activeFilePath.endsWith('.cpp')) {
-        const exitCode = await runCommand(
-          'g++',
-          [activeFilePath, '-o', 'main.exe'],
-          `Run: ${fileLabel}`
-        );
-        if (exitCode === 0) {
-          const exeName = navigator.userAgent.includes('Windows') ? 'main.exe' : './main.exe';
-          const sessionId = useTerminalStore.getState().activeSessionId;
-          runCommand(exeName, [], `Run: ${fileLabel}`, 'terminal', sessionId);
-        }
       } else {
         runCommand('npm', ['run', 'dev'], 'npm run dev');
       }
     } else {
       runCommand('npm', ['run', 'dev'], 'npm run dev');
     }
-  }, [runCommand, activeFilePath, saveActiveFile, openPreview, readOnly]);
+  }, [runCommand, activeFilePath, saveActiveFile, openPreview, readOnly, notify, getFileContent]);
 
   const handleRunTests = useCallback(() => {
     runCommand('npm', ['test'], 'npm test', 'tests');

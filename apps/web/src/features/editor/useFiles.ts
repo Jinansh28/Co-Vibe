@@ -58,6 +58,12 @@ export const useFileTreeStore = create<FileTreeState>((set) => ({
     }),
 }));
 
+/** A large project on a slow disk needs a while. A runtime that is not there is noticed at once. */
+const FILE_LIST_TIMEOUT_MS = 10_000;
+
+/** The newest request for the files of each workspace. An older answer may arrive after it. */
+const newestRequest = new Map<string, number>();
+
 export function useFiles(workspaceId?: string | null) {
   const workspaceKey = workspaceId || '__default__';
   const fileTree = useFileTreeStore((s) => s.treesByWorkspace[workspaceKey] ?? EMPTY_TREE);
@@ -65,12 +71,15 @@ export function useFiles(workspaceId?: string | null) {
   const error = useFileTreeStore((s) => s.errorByWorkspace[workspaceKey] ?? null);
 
   const fetchTree = useCallback(async () => {
+    const request = (newestRequest.get(workspaceKey) ?? 0) + 1;
+    newestRequest.set(workspaceKey, request);
+    const outdated = () => newestRequest.get(workspaceKey) !== request;
     const store = useFileTreeStore.getState();
     store.setLoading(workspaceKey, true);
     store.setError(workspaceKey, null);
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
+      const timeoutId = setTimeout(() => controller.abort(), FILE_LIST_TIMEOUT_MS);
 
       const res = await fetchRuntime(
         '/api/v1/files',
@@ -81,15 +90,17 @@ export function useFiles(workspaceId?: string | null) {
       if (res.status === 401) throw new Error(NOT_CONNECTED);
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to fetch files');
+      if (outdated()) return;
       useFileTreeStore
         .getState()
         .setTree(workspaceKey, Array.isArray(data.files) ? data.files : []);
     } catch (err: any) {
+      if (outdated()) return;
       // A browser reports a stopped runtime and a denied local connection in the same way.
       const unreachable = err instanceof TypeError || err?.name === 'AbortError';
       useFileTreeStore.getState().setError(workspaceKey, unreachable ? NOT_REACHED : err.message);
     } finally {
-      useFileTreeStore.getState().setLoading(workspaceKey, false);
+      if (!outdated()) useFileTreeStore.getState().setLoading(workspaceKey, false);
     }
   }, [workspaceId, workspaceKey]);
 

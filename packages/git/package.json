@@ -9,10 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project git"
   },
-  "dependencies": {
-    "execa": "^9.4.0"
-  },
   "devDependencies": {
+    "execa": "^9.4.0",
     "typescript": "^5.6.3"
   },
   "exports": {

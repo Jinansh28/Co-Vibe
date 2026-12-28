@@ -105,6 +105,25 @@ describe('MembersDialog', () => {
     expect(within(screen.getByRole('list', { hidden: true })).queryByText('Bob')).toBeNull();
   });
 
+  it('replaces the code for the owner, and says that a short one is easier to guess', async () => {
+    await show();
+    expect(screen.getByText(/older code is short/)).toBeDefined();
+    answer = () => ({ status: 200, body: { joinCode: 'NEWCODE789' } });
+    await click('Replace code');
+    expect(changes()).toMatchObject([
+      {
+        method: 'POST',
+        url: expect.stringMatching(`/api/v1/projects/${PROJECT.id}/join-code$`),
+      },
+    ]);
+    expect(onCodeReplaced).toHaveBeenCalledWith('NEWCODE789');
+
+    answer = () => 'offline';
+    await click('Replace code');
+    expect(onUncertain).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert', { hidden: true }).textContent).toContain('Could not reach');
+  });
+
   it.each([
     ['a refusal', { status: 503, body: { message: 'This was not saved. You can try again.' } }],
     ['no answer', 'offline'],

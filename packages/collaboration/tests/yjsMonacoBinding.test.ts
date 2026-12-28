@@ -31,6 +31,8 @@ describe('managed Monaco awareness', () => {
       isDisposed: () => false,
       getValue: () => text.toString(),
       setValue: vi.fn(),
+      getEOL: () => '\n',
+      getEndOfLineSequence: () => 0,
       getPositionAt: (n: number) => ({ lineNumber: 1, column: n + 1 }),
       getOffsetAt: (p: { column: number }) => p.column - 1,
     };

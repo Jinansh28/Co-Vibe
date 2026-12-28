@@ -2,6 +2,7 @@ import * as Y from 'yjs';
 import { MonacoBinding } from 'y-monaco';
 import type { editor, IDisposable, IPosition } from 'monaco-editor';
 import type { Awareness } from 'y-protocols/awareness';
+import { lineEndingOf, unifyLineEndings } from './lineEndings.js';
 import { presenceName, presenceColorIndex, presenceColors } from './presencePresentation.js';
 
 interface RemoteWidget {
@@ -17,6 +18,7 @@ export class YjsMonacoAdapter {
   private widgets = new Map<number, RemoteWidget>();
   private cursor: IDisposable | null = null;
   private updatingReadOnly = false;
+  private checkingLines = false;
 
   constructor(
     private yText: Y.Text,
@@ -31,7 +33,7 @@ export class YjsMonacoAdapter {
     if (!model) throw new Error('Monaco editor instance does not have a model attached.');
     this.model = model;
     if (this.readOnly) this.updateReadOnly();
-    else this.binding = new MonacoBinding(this.yText, model, new Set([this.editorInstance]));
+    else this.connect(model);
     this.decorations = this.editorInstance.createDecorationsCollection();
     this.awareness.on('change', this.renderPresence);
     this.yText.observe(this.onTextChange);
@@ -39,6 +41,44 @@ export class YjsMonacoAdapter {
     if (this.path) this.awareness.setLocalStateField('activeFile', this.path);
     this.publishSelection();
     this.renderPresence();
+  }
+
+  /**
+   * The binding compares positions, so the model and the shared text need the same line endings.
+   * Monaco chooses them for each computer, and a new file on Windows gets others than on Linux.
+   */
+  private connect(model: editor.ITextModel) {
+    this.binding?.destroy();
+    this.binding = null;
+    if (lineEndingOf(this.yText.toString()) === 'mixed') unifyLineEndings(this.yText);
+    const text = this.yText.toString();
+    if (model.getValue() !== text) model.setValue(text);
+    // After the text, because Monaco chooses again when it is set. 0 is `\n`, and 1 is `\r\n`.
+    const wanted = lineEndingOf(text) === '\r\n' ? 1 : 0;
+    if (model.getEndOfLineSequence() !== wanted) model.setEOL(wanted);
+    this.binding = new MonacoBinding(this.yText, model, new Set([this.editorInstance]));
+  }
+
+  /** Somebody inserted other line endings, for example with a page from before this check. */
+  private checkLines(event: Y.YTextEvent) {
+    const model = this.model;
+    if (!model || this.checkingLines) return;
+    const own = model.getEOL();
+    const differs = event.delta.some(
+      ({ insert }) =>
+        typeof insert === 'string' && /[\r\n]/.test(insert) && lineEndingOf(insert) !== own
+    );
+    if (!differs) return;
+    this.checkingLines = true;
+    // After this change was handled everywhere, and before anybody can type.
+    queueMicrotask(() => {
+      this.checkingLines = false;
+      if (this.model !== model || model.isDisposed()) return;
+      const position = this.editorInstance.getPosition?.();
+      this.connect(model);
+      if (position && this.editorInstance.getModel() === model)
+        this.editorInstance.setPosition(position);
+    });
   }
 
   private updateReadOnly(event?: Y.YTextEvent) {
@@ -102,6 +142,7 @@ export class YjsMonacoAdapter {
 
   private onTextChange = (event: Y.YTextEvent) => {
     if (this.readOnly) this.updateReadOnly(event);
+    else this.checkLines(event);
     this.renderPresence();
   };
 

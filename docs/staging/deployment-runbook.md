@@ -1,6 +1,8 @@
 # Staging deployment runbook
 
-**Latest:** on 2026-12-25 staging got `d6a74e7`, and all hosted tests passed, see the [report](gate-6j-report.md). The status below is older.
+**Latest:** on 2026-12-28 staging got `2ca7be2`, with BUG-098 and BUG-099 fixed. Gate 6 [passed](gate-6m-report.md) with it. Before, it ran `fbfd77e`, with the same app as `ba8f260`. All 12 hosted tests [passed](gate-6l-report.md) on `ba8f260`, and gate 8 [passed](gate-8b-report.md). Gates 7, 9 and 10 are open. For what is next, see the [task list](../task.md#bug-fixes--2026-12-27).
+
+**Before:** on 2026-12-25 staging got `d6a74e7`, and all hosted tests passed, see the [report](gate-6j-report.md). The status below is older.
 
 **Status:** The commands below exist unless marked otherwise, 2026-12-23. The owner ran the check, plan, migration, Worker and site commands against staging on that date. The hosted tests ran on 2026-12-24 and did not pass, neither in the [first](gate-6-report.md) nor in the [second](gate-6e-report.md) run. The CI workflow has not run there. The runtime command ran on 2026-12-24, see [gate 5](gate-5-report.md). On 2026-12-24 migrations 011 and 012 were applied, and the [Worker](gate-3-report.md) and the [site](gate-4-report.md) were updated to `31c2316`, and then to `84cfa9f`, which has the same product, see [step 6b](gate-6b-report.md), and then to `000f2e7` with the fix for BUG-046, see [step 6d](gate-6d-report.md). On 2026-12-25 both were updated to `87a49a1`, see [step 6g](gate-6g-report.md).
 
@@ -193,6 +195,8 @@ The repository is public, so assume anyone can read logs and download reports.
 
 - The `staging-e2e` job is gone. It would have run on every push to `main` once `E2E_BASE_URL` was set, without checking the target or asking for approval.
 - It receives no secrets or variables, and its token can only read the repository. A test keeps it that way.
+- It runs for `main`, for pull requests to `main`, and for pushes to `integration/**`.
 - It now also typechecks the scripts and rehearses the migrations on a throwaway database.
+- A second job opens the site of the commit in Chromium, with simulated answers. It contacts nothing hosted.
 - It downloads the public sandbox image of the runtime. The Docker sandbox tests then fail if they cannot run, instead of being skipped.
 - The coverage failure is fixed. CI passed on `main` on 2026-12-23.

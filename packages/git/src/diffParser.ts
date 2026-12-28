@@ -27,7 +27,10 @@ export function parseDiff(diffString: string): ParsedDiff {
   const result: ParsedDiff = { files: [] };
   if (!diffString || !diffString.trim()) return result;
 
-  const normalized = diffString.replace(/\r\n/g, '\n');
+  // If only the lines of the files end with CRLF, they must keep it, or a rebuilt patch does not fit.
+  const normalized = /^diff --git [^\n]*\r\n/m.test(diffString)
+    ? diffString.replace(/\r\n/g, '\n')
+    : diffString;
   const fileDiffs = normalized.split(/^diff --git /m).filter((b) => b.trim().length > 0);
 
   for (const diffBlock of fileDiffs) {
@@ -73,11 +76,11 @@ export function parseDiff(diffString: string): ParsedDiff {
 
     for (let i = 0; i < rawLines.length; i++) {
       const line = rawLines[i];
-      const hunkMatch = line.match(HUNK_HEADER_REGEX);
+      const hunkMatch = line.replace(/\r$/, '').match(HUNK_HEADER_REGEX);
       if (hunkMatch) {
         flushHunk();
         currentHunk = {
-          header: line,
+          header: hunkMatch[0],
           oldStart: Number(hunkMatch[1]),
           oldLines: hunkMatch[2] !== undefined ? Number(hunkMatch[2]) : 1,
           newStart: Number(hunkMatch[3]),

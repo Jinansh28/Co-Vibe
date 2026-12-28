@@ -23,8 +23,6 @@ interface QueueOptions<T> {
   process(batch: T[], check: MembershipCheck): Promise<void>;
   /** Membership could not be read. Nothing in the batch may be applied or answered. */
   unavailable(batch: T[]): void;
-  /** How long to collect operations before the next batch. The next check starts after that. */
-  pauseMs?(): number;
 }
 
 export function canWrite(role: ProjectMemberRole | undefined): boolean {
@@ -39,8 +37,6 @@ export function canWrite(role: ProjectMemberRole | undefined): boolean {
 export class RoomAuthorizationQueue<T extends { userId?: string }> {
   private waiting: Array<{ item: T; arrivedAt: number; done: () => void }> = [];
   private running = false;
-  /** Waiting for the end of a pause is not waiting for the database. */
-  private pausedUntil = 0;
 
   constructor(private readonly options: QueueOptions<T>) {}
 
@@ -59,7 +55,7 @@ export class RoomAuthorizationQueue<T extends { userId?: string }> {
       this.waiting = [];
       const batch = entries.map((entry) => entry.item);
       try {
-        const check = await this.check(batch, Math.max(entries[0].arrivedAt, this.pausedUntil));
+        const check = await this.check(batch, entries[0].arrivedAt);
         if (check) await this.options.process(batch, check);
         else this.options.unavailable(batch);
       } catch (err) {
@@ -67,11 +63,6 @@ export class RoomAuthorizationQueue<T extends { userId?: string }> {
         this.options.unavailable(batch);
       }
       for (const entry of entries) entry.done();
-      const pause = this.options.pauseMs?.() ?? 0;
-      if (pause) {
-        await new Promise((resolve) => setTimeout(resolve, pause));
-        this.pausedUntil = Date.now();
-      }
     }
     this.running = false;
   }

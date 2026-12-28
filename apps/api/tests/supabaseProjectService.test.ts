@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { SupabaseProjectService } from '../src/services/projectService.js';
+import { parseRepoUrl, SupabaseProjectService } from '../src/services/projectService.js';
 
 describe('SupabaseProjectService Unit Tests', () => {
   let mockSupabase: any;
@@ -33,6 +33,69 @@ describe('SupabaseProjectService Unit Tests', () => {
     expect(user.id).toBe('usr-1');
     expect(user.email).toBe('test@example.com');
     expect(user.authUserId).toBe('auth-1');
+  });
+
+  describe('an e-mail address that somebody else had before (BUG-088)', () => {
+    /** The table with its two unique columns, and the addresses that the accounts have now. */
+    const database = (addresses: Record<string, string | null>) => {
+      const rows = [{ id: 'usr-old', auth_user_id: 'auth-old', email: 'shared@example.com' }];
+      const users = () => {
+        const where: Array<[string, unknown]> = [];
+        let change: ((found: typeof rows) => unknown) | undefined;
+        const found = () =>
+          rows.filter((row) => where.every(([key, value]) => (row as any)[key] === value));
+        const answer = () => {
+          const failure = change?.(found());
+          return failure
+            ? { data: null, error: failure }
+            : { data: found()[0] ?? null, error: null };
+        };
+        const query: any = {
+          select: () => query,
+          eq: (key: string, value: unknown) => (where.push([key, value]), query),
+          insert: (row: any) => {
+            change = () => {
+              if (rows.some(({ email }) => email === row.email))
+                return { code: '23505', message: 'duplicate key' };
+              rows.push({ id: 'usr-new', ...row });
+              where.push(['auth_user_id', row.auth_user_id]);
+            };
+            return query;
+          },
+          update: (values: any) => {
+            change = (matches) => void matches.forEach((row) => Object.assign(row, values));
+            return query;
+          },
+          maybeSingle: async () => answer(),
+          single: async () => answer(),
+          then: (done: any, failed: any) => Promise.resolve(answer()).then(done, failed),
+        };
+        return query;
+      };
+      const getUserById = vi.fn(async (id: string) => ({
+        data: { user: addresses[id] ? { id, email: addresses[id] } : null },
+        error: null,
+      }));
+      const client: any = { from: users, auth: { admin: { getUserById } } };
+      return { rows, service: new SupabaseProjectService(client) };
+    };
+
+    it('gives the new person their own account and corrects the old one', async () => {
+      const { rows, service } = database({ 'auth-old': 'moved@example.com' });
+      const user = await service.getOrCreateUser('auth-new', 'shared@example.com');
+      expect(user).toMatchObject({ id: 'usr-new', authUserId: 'auth-new' });
+      expect(rows.map(({ id, auth_user_id, email }) => [id, auth_user_id, email])).toEqual([
+        ['usr-old', 'auth-old', 'moved@example.com'],
+        ['usr-new', 'auth-new', 'shared@example.com'],
+      ]);
+    });
+
+    it('changes nothing if the other account still has the address', async () => {
+      const { rows, service } = database({ 'auth-old': 'shared@example.com' });
+      await expect(service.getOrCreateUser('auth-new', 'shared@example.com')).rejects.toThrow();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ auth_user_id: 'auth-old', email: 'shared@example.com' });
+    });
   });
 
   it('createProject inserts project and owner member', async () => {
@@ -198,6 +261,37 @@ describe('SupabaseProjectService Unit Tests', () => {
       expect(result.project.name).toBe('Collab Project');
       expect(result.member.role).toBe('editor');
     }
+  });
+
+  it.each([
+    ['23505', 409, 'already_member'],
+    ['XX000', 500, 'error'],
+  ])('joining twice at the same time, database code %s (BUG-078)', async (code, status, want) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const row = (data: unknown) => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      insert: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data, error: null }),
+      single: vi.fn().mockResolvedValue({ data: null, error: { code, message: 'x' }, status }),
+    });
+    mockSupabase.from.mockImplementation((table: string) =>
+      row(table === 'project_members' ? null : { id: `${table}-1`, name: 'P' })
+    );
+    const result = await service
+      .joinProjectByCode('JOIN99', 'auth-joiner', 'joiner@example.com')
+      .catch(() => ({ status: 'error' }));
+    expect(result.status).toBe(want);
+  });
+
+  it.each([
+    'https://github.com/a/b',
+    'https://notgithub.example/a/b',
+    'https://github.com.example.net/a/b',
+  ])('names the provider of %s by its real host', (url) => {
+    expect(parseRepoUrl(url).provider).toBe(
+      url === 'https://github.com/a/b' ? 'github' : new URL(url).hostname
+    );
   });
 
   it('checkWorkspaceMembership returns ok with role for member and forbidden for non-member', async () => {

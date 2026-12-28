@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import React from 'react';
+import { NotificationProvider } from '../../context/NotificationContext.js';
 import { AppLayout } from './AppLayout.js';
 import { useEditorStore } from '../../features/editor/useEditorStore.js';
 import { useDiagnosticsStore } from '../../features/editor/useDiagnosticsStore.js';
@@ -445,5 +446,91 @@ describe('AppLayout IDE Shell Grid', () => {
       })
     );
     fetchSpy.mockRestore();
+  });
+
+  describe('Run', () => {
+    const commands: Array<{ cmd: string; args: string[] }> = [];
+    let exitCodes: number[];
+    let packageJson: string | undefined;
+    beforeEach(() => {
+      commands.length = 0;
+      exitCodes = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        if (String(url).includes('/files/content?path=package.json'))
+          return packageJson === undefined
+            ? Response.json({ ok: false, error: 'Not found' }, { status: 404 })
+            : Response.json({ ok: true, content: packageJson });
+        if (!String(url).endsWith('/api/v1/exec')) return Response.json({ ok: true });
+        commands.push(JSON.parse(String(init?.body)));
+        const exitCode = exitCodes.shift() ?? 0;
+        return new Response(JSON.stringify({ stream: 'exit', exitCode }) + '\n');
+      });
+    });
+    afterEach(() => {
+      useEditorStore.setState({ activeFilePath: null, openFiles: [], saveActiveFile: null });
+      vi.restoreAllMocks();
+    });
+    const run = (activeFilePath: string, saveActiveFile: () => Promise<boolean>) => {
+      useEditorStore.setState({ activeFilePath, openFiles: [activeFilePath] });
+      render(
+        <NotificationProvider>
+          <AppLayout initialTerminalOpen={true} />
+        </NotificationProvider>
+      );
+      // The editor registers its own save function when it appears.
+      act(() => useEditorStore.setState({ saveActiveFile }));
+      fireEvent.click(screen.getByRole('button', { name: /Run Project/i }));
+    };
+
+    it.each([
+      ['main.py', 'Python'],
+      ['main.c', 'C'],
+      ['src/MAIN.CPP', 'C++'],
+      ['main.go', 'Go'],
+      ['main.rs', 'Rust'],
+      ['build.sh', 'Shell'],
+    ])('starts nothing for %s and says why (BUG-068)', async (path, language) => {
+      const save = vi.fn(async () => true);
+      run(path, save);
+      expect(await screen.findByText(`${language} files cannot run here.`, { exact: false }));
+      expect(save).not.toHaveBeenCalled();
+      expect(commands).toEqual([]);
+    });
+
+    // The sandbox has no network, so npx cannot download anything (BUG-091).
+    it.each([
+      ['main.ts', {}, 'node', ['--experimental-strip-types', 'main.ts']],
+      ['main.ts', { devDependencies: { tsx: '4' } }, 'npx', ['--offline', 'tsx', 'main.ts']],
+      ['main.tsx', {}, 'npx', ['--offline', 'tsx', 'main.tsx']],
+      ['main.jsx', {}, 'npx', ['--offline', 'tsx', 'main.jsx']],
+    ])('runs %s in a project with %j without a download', async (path, manifest, cmd, args) => {
+      packageJson = JSON.stringify(manifest);
+      run(path, async () => true);
+      await waitFor(() => expect(commands).toHaveLength(1));
+      expect(commands[0]).toMatchObject({ cmd, args });
+    });
+
+    it.each([undefined, '{ broken'])('runs TypeScript if package.json is %s', async (text) => {
+      packageJson = text;
+      run('main.ts', async () => true);
+      await waitFor(() => expect(commands).toHaveLength(1));
+      expect(commands[0].cmd).toBe('node');
+    });
+
+    it('says why a program is missing in the sandbox', async () => {
+      exitCodes = [127];
+      run('main.js', async () => true);
+      await waitFor(() =>
+        expect(JSON.stringify(useTerminalStore.getState().sessions)).toContain(
+          'SANDBOX_DOCKER_IMAGE'
+        )
+      );
+    });
+
+    it('does not run old code after a failed save (BUG-070)', async () => {
+      run('script.js', async () => false);
+      expect(await screen.findByText(/could not be saved, so the file was not run/)).toBeDefined();
+      expect(commands).toEqual([]);
+    });
   });
 });

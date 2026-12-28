@@ -114,6 +114,12 @@ describe('Worker JWT Authentication Middleware', () => {
     expect(body.user.email).toBe('cookie@co-vibe.dev');
   });
 
+  it('accepts a token in the header or the cookie only (BUG-081)', async () => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const token = await sign({ sub: 'usr_1', exp }, SECRET, 'HS256');
+    expect((await app.request(`/api/v1/auth/me?token=${token}`)).status).toBe(401);
+  });
+
   it('returns 200 OK on GET /api/v1/auth/verify with valid token', async () => {
     const payload = {
       sub: 'usr_12345',

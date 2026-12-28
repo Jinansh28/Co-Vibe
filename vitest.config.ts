@@ -8,7 +8,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     globals: true,
-    reporters: ['default'],
+    // On GitHub, a failed test is also named on the page of the run, which needs no sign-in.
+    reporters: process.env.GITHUB_ACTIONS === 'true' ? ['default', 'github-actions'] : ['default'],
     fileParallelism: true,
     testTimeout: 30000,
     hookTimeout: 30000,

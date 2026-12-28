@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { PresenceAvatars, PresencePanel } from './PresencePanel.js';
+import { Avatar, PresenceAvatars, PresencePanel } from './PresencePanel.js';
 import {
   emptyCollaboration,
   readParticipants,
   sharedFileTree,
   type CollaborationSnapshot,
+  type Participant,
 } from './presence.js';
 const identity = { name: 'Ada', userId: 'ada', role: 'owner' as const, color: '' };
 const states = new Map<number, unknown>([
@@ -18,6 +19,16 @@ const states = new Map<number, unknown>([
 ]);
 afterEach(cleanup);
 describe('collaboration presence', () => {
+  it.each([
+    ['Ada Lovelace', 'AL'],
+    ['  ada   lovelace king ', 'AL'],
+    ['Ada', 'A'],
+    ['🎉 Party', '🎉P'],
+  ])('shows the initials of "%s" (BUG-074)', (name, initials) => {
+    const participant = { clientId: 1, name, color: 0, local: false } as unknown as Participant;
+    const { container } = render(<Avatar participant={participant} />);
+    expect(container.textContent).toBe(initials);
+  });
   it('lists the current user first and de-duplicates an account across reconnects', () => {
     const participants = readParticipants(states, 1, identity);
     expect(participants).toHaveLength(4);

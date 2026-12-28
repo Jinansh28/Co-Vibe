@@ -16,6 +16,7 @@ const decoding = api('lib0/decoding');
 const FILE = 'src/shared.ts';
 const MESSAGE_SYNC = 0;
 const MESSAGE_SAVE_STATUS = 64;
+const MESSAGE_FILL = 65;
 /** The user lost access. Clients must not retry. */
 export const ACCESS_DENIED = 4403;
 /** The service could not answer. Clients keep their work and retry. */
@@ -66,6 +67,8 @@ export interface RoomClient {
   /** Size of the document as the room would store it. */
   storedBytes(): number;
   insert(text: string): void;
+  /** Asks the room to fill the file if it is new, like the web editor, and waits for the answer. */
+  fill(text: string): Promise<void>;
   /** Deletes from the end until this many characters are left. */
   shortenTo(length: number): void;
   /** Waits until the room has handled, and tried to save, everything sent before this call. */
@@ -102,6 +105,9 @@ export async function openRoom(
   let failed = false;
   let joined: Answer | undefined;
   const awaited: Answer[] = [];
+  let canFill = false;
+  let filled = 0;
+  let receipts = 0;
 
   const send = (write: (encoder: any) => void) => {
     if (socket.readyState !== WebSocket.OPEN) return;
@@ -144,7 +150,14 @@ export async function openRoom(
     const frame = new Uint8Array(event.data);
     const decoder = decoding.createDecoder(frame);
     const type = decoding.readVarUint(decoder);
-    if (type === MESSAGE_SAVE_STATUS) saves.push(decoding.readVarUint(decoder) === 1);
+    if (type === MESSAGE_SAVE_STATUS) {
+      const [saved, , answer] = frame.subarray(1);
+      if (answer) receipts++;
+      else saves.push(saved === 1);
+    }
+    if (type === MESSAGE_FILL) {
+      filled++;
+    }
     if (type !== MESSAGE_SYNC) return;
     receivedBytes += frame.byteLength;
     frames.push(Buffer.from(frame));
@@ -152,6 +165,7 @@ export async function openRoom(
     encoding.writeVarUint(reply, MESSAGE_SYNC);
     const content = decoding.clone(decoder);
     const kind = sync.readSyncMessage(decoder, reply, doc, socket);
+    if (decoding.hasContent(decoder)) canFill = decoding.readVarUint(decoder) === MESSAGE_FILL;
     if (encoding.length(reply) > 1 && socket.readyState === WebSocket.OPEN)
       socket.send(encoding.toUint8Array(reply));
     decoding.readVarUint(content);
@@ -187,14 +201,25 @@ export async function openRoom(
       const target = doc.getText(FILE);
       target.insert(target.length, text);
     },
+    async fill(text) {
+      if (!canFill) throw new Error('The room did not say that it can fill files');
+      const before = filled;
+      socket.send(
+        Buffer.concat([Buffer.from([MESSAGE_FILL]), Buffer.from(JSON.stringify([FILE, text]))])
+      );
+      await until('the room to fill the file', () => closed || filled > before);
+    },
     shortenTo: (length) => {
       const target = doc.getText(FILE);
       target.delete(length, target.length - length);
     },
     async settled() {
-      // The room handles one batch at a time and answers only after it saved that batch.
       const answer = ask(Y.decodeStateVector(Y.encodeStateVector(doc)));
       await until('the room to answer', () => closed || answer.received, 60_000);
+      // The room delivers before it saves, so it is asked for the save separately.
+      const before = receipts;
+      if (socket.readyState === WebSocket.OPEN) socket.send(Uint8Array.of(MESSAGE_SAVE_STATUS));
+      await until('the room to save', () => closed || receipts > before, 60_000);
     },
     received: (text) => frames.some((frame) => frame.includes(text)),
     reconnect: () => openRoom(fixture, actor, workspaceId, doc),

@@ -83,6 +83,10 @@ export async function executeCommand(
       } catch {
         /* A plain HTTP response is also usable. */
       }
+      if (detail === 'POLICY_VIOLATION')
+        return fail(
+          `The runtime does not allow this command: "${cmd}". It allows node, npm, pnpm, npx, git and vitest, and refuses some of their options.`
+        );
       return fail('Runtime returned ' + response.status + (detail ? ': ' + detail : ''));
     }
     const reader = response.body.getReader();

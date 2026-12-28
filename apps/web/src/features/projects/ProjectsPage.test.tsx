@@ -5,6 +5,8 @@ import { ProjectsPage } from './ProjectsPage.js';
 import { projectCacheKey } from './projectCache.js';
 import { NotificationProvider } from '../../context/NotificationContext.js';
 import { AuthProvider } from '../auth/AuthProvider.js';
+import { AuthError } from '@supabase/supabase-js';
+import { supabase } from '../../lib/supabaseClient.js';
 
 // Mock Supabase client
 vi.mock('../../lib/supabaseClient.js', () => ({
@@ -61,6 +63,19 @@ describe('ProjectsPage Component', () => {
     sessionStorage.clear();
     localStorage.removeItem('co_vibe_projects_cache');
     vi.clearAllMocks();
+  });
+
+  it('says why signing out failed (BUG-076)', async () => {
+    vi.mocked(supabase.auth.signOut).mockResolvedValueOnce({
+      error: new AuthError('The connection was lost'),
+    });
+    await act(async () => {
+      renderWithProviders(<ProjectsPage initialProjects={initialProjects} />);
+    });
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Sign Out', hidden: true }))
+    );
+    expect(screen.getByText('Could not sign out: The connection was lost')).toBeTruthy();
   });
 
   it('renders dashboard header and project cards', async () => {

@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeAll, describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 import App from './App.js';
+
+// Its web workers do not exist in this environment.
+vi.mock('./monacoWorker.js', () => ({}));
 
 vi.mock('./lib/supabaseClient.js', () => {
   return {
@@ -29,6 +32,8 @@ vi.mock('./lib/supabaseClient.js', () => {
 });
 
 describe('Web App Shell UI', () => {
+  // This environment translates the whole editor first, which says nothing about a browser.
+  beforeAll(() => import('./components/layout/WorkspaceView.js'), 120_000);
   afterEach(() => vi.restoreAllMocks());
   it('renders Projects Dashboard when authenticated and transitions to IDE shell on workspace open', async () => {
     vi.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
@@ -72,8 +77,8 @@ describe('Web App Shell UI', () => {
       fireEvent.click(submitBtn);
     });
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Run Project/i })).toBeDefined();
-    });
-  });
+    expect(
+      await screen.findByRole('button', { name: /Run Project/i }, { timeout: 5_000 })
+    ).toBeDefined();
+  }, 30_000);
 });

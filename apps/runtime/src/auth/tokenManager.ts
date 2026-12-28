@@ -73,6 +73,13 @@ export class TokenManager {
     }
     return grant;
   }
+
+  /** Ends the access of the browsers that were paired together with this check. */
+  public revokePairing(checkAccess: CheckRuntimeGrantAccess): void {
+    for (const [token, grant] of this.grants)
+      if (grant.checkAccess === checkAccess) this.grants.delete(token);
+  }
+
   public async authorizeLocalGrant(token: string): Promise<RuntimeGrantAccess> {
     const grant = this.verifyLocalGrant(token);
     if (!grant) return 'revoked';

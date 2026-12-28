@@ -29,7 +29,7 @@ export function overall(runs: LoadRun[], expected: number): Verdict {
 /** Numbers only. It names no account, project or workspace. */
 export function describeRun(run: LoadRun): string {
   const line = (name: string, { count, p50, p95, p99, max, late }: LoadRun['quiet']) =>
-    `  ${name.padEnd(22)} ${String(count).padStart(7)}  p50 ${p50}  p95 ${p95}  p99 ${p99}  max ${max}  300 ms or more: ${late}`;
+    `  ${name.padEnd(23)} ${String(count).padStart(7)}  p50 ${p50}  p95 ${p95}  p99 ${p99}  max ${max}  300 ms or more: ${late}`;
   return [
     `${run.people} people, ${run.edits} edits: ${run.verdict.toUpperCase()}${run.reasons.length ? ` (${run.reasons.join('; ')})` : ''}`,
     `  fastest network        ${run.networkMs} ms`,
@@ -37,8 +37,15 @@ export function describeRun(run: LoadRun): string {
     line('one edit alone', run.quiet),
     line('first other person', run.firstDelivery),
     line('every other person', run.everyDelivery),
+    line('cursor, without a check', run.cursors),
+    line('network alone', run.route),
     line('lateness of this test', run.scheduleDelay),
     `  slowest part, p95      ${run.slowestWindowP95} ms`,
     `  saved                  ${run.savedCharacters} of ${run.edits} edits`,
+    `  slow parts of 5 s      ${run.slowParts.length}`,
+    ...run.slowParts.map(
+      ({ second, edits, cursors, route }) =>
+        `    from second ${String(second).padStart(3)}      p95 of edits ${edits}, cursors ${cursors}, network ${route} ms`
+    ),
   ].join('\n');
 }

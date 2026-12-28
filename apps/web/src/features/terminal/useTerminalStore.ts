@@ -8,6 +8,16 @@ export interface TerminalLine {
   executionId?: string;
 }
 
+/** A command that never stops writing must not fill the memory of the page. */
+export const MAX_TERMINAL_LINES = 5000;
+const OMITTED: TerminalLine = { stream: 'system', chunk: '[Earlier output is not shown.]\n' };
+
+function withLine(lines: TerminalLine[], line: TerminalLine): TerminalLine[] {
+  if (lines.length < MAX_TERMINAL_LINES) return [...lines, line];
+  // Dropping many at once keeps most of the following lines cheap.
+  return [OMITTED, ...lines.slice(MAX_TERMINAL_LINES / 5), line];
+}
+
 export interface TerminalSession {
   id: string;
   title: string;
@@ -271,7 +281,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   appendLine: (sessionId, line) =>
     set((state) => ({
       sessions: state.sessions.map((s) =>
-        s.id === sessionId ? { ...s, lines: [...s.lines, line] } : s
+        s.id === sessionId ? { ...s, lines: withLine(s.lines, line) } : s
       ),
     })),
 

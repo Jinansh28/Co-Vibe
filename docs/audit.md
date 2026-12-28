@@ -1086,3 +1086,11 @@ No other source file of the runtime or the packages starts Git. `scripts/` runs 
 | Terminal and tests that a person starts | Started by the person, with their own grant                     | Sound, and not changed                                          |
 
 A search of `apps/runtime/src` and `packages` found no other path from the agent to a process.
+
+## Review of rooms, tokens and joining, 2026-12-27
+
+Read in the code and tested locally. Nothing here was checked on a hosted system.
+
+- **Rooms (BUG-093):** delivering no longer waits for saving. Every write still checks the membership first, and a removed person cannot write. The page treats a text as saved only after the room confirmed the save ([ADR-022](architecture.md#adr-022--a-room-delivers-at-once-and-saves-on-its-own-schedule)).
+- **Tokens (BUG-094):** the runtime sends its token in a header. Only WebSocket addresses of browsers still contain one, because browsers cannot send this header. No log call and no error message with a token was found.
+- **Joining:** wrong collaboration codes are limited for each day, account and network. The counters hold only hashed names.

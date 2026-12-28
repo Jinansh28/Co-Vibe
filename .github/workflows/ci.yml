@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'integration/**'
   pull_request:
     branches:
       - main
@@ -63,3 +64,36 @@ jobs:
         run: pnpm run test:coverage
         env:
           COVIBE_REQUIRE_DOCKER: '1'
+
+  # Real browser, website of this commit, answers of the server made up. Nothing hosted is contacted.
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js v22
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Packages
+        run: pnpm -r --filter='!@co-vibe/web' --filter='!@co-vibe/api' run build
+
+      - name: Install the Browser
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run Browser Tests
+        run: |
+          pnpm --filter @co-vibe/web exec vite --port 5173 --strictPort &
+          timeout 60 sh -c 'until curl -fsS -o /dev/null http://localhost:5173/; do sleep 1; done'
+          pnpm exec playwright test -c tests/e2e/playwright.config.ts --reporter=list \
+            auth-layout workspace-shell terminal-experience editor-experience collaboration-presence

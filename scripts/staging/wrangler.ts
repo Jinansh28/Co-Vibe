@@ -50,7 +50,7 @@ export function checkWranglerConfig(config: Record<string, any>, manifest: Manif
     compatibility_flags: ['nodejs_compat'],
     workers_dev: true,
     preview_urls: false,
-    observability: { enabled: true },
+    observability: { enabled: true, redact_query_string: true },
     secrets: { required: REQUIRED_SECRETS },
     vars: {
       ENVIRONMENT: manifest.environment,

@@ -200,6 +200,7 @@ What remains still contains saving, sending and every slower network, so the rea
 | `twenty` | 20     | 3    | 30 s quiet, 60 s warm-up, 300 s measured | Yes             |
 
 - Everybody sends 5 edits per second. The worst run decides, and runs are never averaged.
+- Since 2026-12-28, cursor positions and requests that Cloudflare answers itself are also measured under load, and listed for each slow part of 5 seconds. Cursors need no new check, so they tell a slow check from a slow network. They never change the verdict.
 - The first delivery of each edit counts. Later ones are reported too.
 - An edit that is lost, closed connections, or a person who joins afterwards and does not get every edit make the run `failed`.
 - If the program sends more than 1 % of its edits over 20 ms late, the run is `invalid`.

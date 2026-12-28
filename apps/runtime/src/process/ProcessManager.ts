@@ -173,6 +173,13 @@ export class ProcessManager implements IProcessManager {
       resolveWait = resolve;
       rejectWait = reject;
     });
+    // A command can be stopped before the caller has it. That must not end the runtime.
+    waitPromise.catch(() => {});
+
+    let exec: Docker.Exec | undefined;
+    let markStarted!: () => void;
+    /** Docker has started the command, or has failed to. */
+    const started = new Promise<void>((resolve) => (markStarted = resolve));
 
     let isCompleted = false;
     let stopping: Promise<boolean> | undefined;
@@ -182,7 +189,14 @@ export class ProcessManager implements IProcessManager {
     const stop = (status: 'killed' | 'timed_out', signal: string): Promise<boolean> => {
       if (isCompleted) return Promise.resolve(internalRecord.status !== 'unconfirmed');
       return (stopping ??= (async () => {
-        const confirmed = await this.killProcessTree(containerId, processId, signal, exec);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const limit = new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, KILL_WAIT_MS);
+        });
+        if (!internalRecord.stream) await Promise.race([started, limit]);
+        clearTimeout(timer);
+        const confirmed =
+          exec !== undefined && (await this.killProcessTree(containerId, processId, signal, exec));
         internalRecord.status = confirmed ? status : 'unconfirmed';
         try {
           (internalRecord.stream as unknown as { destroy?: () => void })?.destroy?.();
@@ -267,7 +281,6 @@ export class ProcessManager implements IProcessManager {
     this.activeProcesses.set(processId, internalRecord);
 
     const container = this.docker.getContainer(containerId);
-    let exec: Docker.Exec;
     try {
       exec = await container.exec({
         Cmd: finalCmd,
@@ -279,19 +292,29 @@ export class ProcessManager implements IProcessManager {
       });
     } catch (err) {
       this.activeProcesses.delete(processId);
+      markStarted();
       throw err;
     }
+    const startedExec = exec;
 
     let stream: NodeJS.ReadableStream;
     try {
-      stream = (await exec.start({
+      stream = (await startedExec.start({
         hijack: true,
         stdin: Boolean(opts?.attachStdin),
       })) as unknown as NodeJS.ReadableStream;
       internalRecord.stream = stream;
     } catch (err) {
       this.activeProcesses.delete(processId);
+      markStarted();
       throw err;
+    }
+    markStarted();
+    if (isCompleted) {
+      // The stop gave up waiting for Docker, and nobody would end this command any more.
+      await this.killProcessTree(containerId, processId, 'SIGKILL', startedExec);
+      (stream as unknown as { destroy?: () => void }).destroy?.();
+      return internalRecord;
     }
 
     const stdoutPass = new PassThrough();
@@ -321,7 +344,7 @@ export class ProcessManager implements IProcessManager {
       });
 
       // The output also ends when Docker or the container goes away. That is no success.
-      const exitCode = await exec.inspect().then(
+      const exitCode = await startedExec.inspect().then(
         (data) => data.ExitCode,
         () => null
       );
@@ -422,7 +445,11 @@ export class ProcessManager implements IProcessManager {
           tree "$child"
         done
       }
-      PID=$(cat "${pidFile}" 2>/dev/null)
+      for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        PID=$(cat "${pidFile}" 2>/dev/null)
+        [ -n "$PID" ] && break
+        sleep 0.1
+      done
       [ -n "$PID" ] && [ -d "/proc/$PID" ] || exit 3
       ALL=$(tree "$PID")
       kill -${sigNum} $ALL 2>/dev/null

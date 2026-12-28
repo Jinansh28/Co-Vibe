@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -392,7 +392,7 @@ describe('OperationGate', () => {
       const cancelled = gate({ processes: killed });
       await expect(cancelled.run(request)).rejects.toThrow('cancelled');
       expect(log.slice(0, 5)).toEqual(['register', 'claim', 'sandbox', 'exec', 'removed']);
-      expect(log.slice(5)).toEqual([expect.stringMatching(/^finish (?:failed|stopped)$/)]);
+      expect(log.slice(5)).toEqual(['finish stopped']);
       expect(saved!.status).not.toBe('succeeded');
       // The run is over, so it cannot even ask for the same command again.
       await expect(cancelled.run(request)).rejects.toThrow('cancelled');
@@ -420,8 +420,10 @@ describe('OperationGate', () => {
 
     it('still ends a cancelled command, by removing its sandbox', async () => {
       const running = gate({ processes: silent }).run(request);
-      setTimeout(() => controller.abort(new Error('The run was cancelled.')), 60);
-      await expect(running).rejects.toThrow('cancelled');
+      const ended = expect(running).rejects.toThrow('cancelled');
+      await vi.waitFor(() => expect(log).toContain('exec'));
+      controller.abort(new Error('The run was cancelled.'));
+      await ended;
       expect(log).toEqual(['register', 'claim', 'sandbox', 'exec', 'removed', 'finish stopped']);
     });
 

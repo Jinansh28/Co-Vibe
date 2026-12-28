@@ -1,3 +1,4 @@
+import { noteWrittenFile } from './writtenFiles.js';
 import { finalAnswer, MAX_STEPS } from './answer.js';
 import { AIProvider, AIMessage, GenerateResponse } from './model/interface.js';
 import { ToolRegistry } from './tools/registry.js';
@@ -156,6 +157,7 @@ export class AgentOrchestrator {
               args,
               this.signal
             );
+            noteWrittenFile(this.workspaceFiles, call.function.name, args, toolResult);
 
             this.sendProgress(
               'EXECUTING',
@@ -223,6 +225,8 @@ export class AgentOrchestrator {
         await this.stateMachine.transition('cancelled');
         throw error;
       }
+      // A failed repair has already said why. Failing twice would replace that reason.
+      if (this.stateMachine.state === 'failed') throw error;
       await this.stateMachine.transition('failed');
       this.sendProgress(
         'FAILED',

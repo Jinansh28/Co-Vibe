@@ -479,14 +479,42 @@ export function setCorsHeaders(res: http.ServerResponse, req?: http.IncomingMess
   return true;
 }
 
-export async function parseJsonBody<T>(req: http.IncomingMessage): Promise<T | null> {
-  return new Promise((resolve) => {
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk.toString();
+/** An error that says which answer the browser gets. */
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message);
+    this.name = 'HttpError';
+  }
+}
+
+const statusOf = (error: unknown) => (error instanceof HttpError ? error.status : 500);
+
+/** Far above a large source file or a request with images. */
+export const MAX_BODY_BYTES = 32 * 1024 * 1024;
+
+/** `null` for a missing or unreadable body. Throws if it is too large. */
+export async function parseJsonBody<T>(
+  req: http.IncomingMessage,
+  maxBytes = MAX_BODY_BYTES
+): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    let chunks: Buffer[] = [];
+    let bytes = 0;
+    req.on('data', (chunk: Buffer) => {
+      bytes += chunk.length;
+      // The rest is still read, but not kept, so that the browser gets the answer.
+      if (bytes > maxBytes) {
+        chunks = [];
+        reject(new HttpError(413, 'The request is too large.'));
+      } else chunks.push(chunk);
     });
     req.on('end', () => {
       try {
+        // One character can lie in two chunks, so they are only read together.
+        const body = Buffer.concat(chunks).toString('utf8');
         resolve(body ? (JSON.parse(body) as T) : null);
       } catch (_e) {
         resolve(null);
@@ -529,7 +557,7 @@ export function createPairingRequestHandler(
   const dockerManager = deps?.dockerManager ?? new DockerManager();
   const processManager = deps?.processManager ?? new ProcessManager(dockerManager);
 
-  return async (req: http.IncomingMessage, res: http.ServerResponse) => {
+  const handle = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const originAllowed = setCorsHeaders(res, req);
     res.setHeader('Content-Type', 'application/json');
 
@@ -545,7 +573,10 @@ export function createPairingRequestHandler(
       return;
     }
 
-    const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+    // Anything on this computer can send any address, also one that cannot be read.
+    const target = req.url?.startsWith('/') ? `http://127.0.0.1${req.url}` : '';
+    if (!URL.canParse(target)) throw new HttpError(400, 'Invalid request address');
+    const url = new URL(target);
     const pathname = url.pathname;
     const method = req.method?.toUpperCase();
 
@@ -778,6 +809,8 @@ export function createPairingRequestHandler(
         return;
       }
 
+      // Starting takes a moment. Nobody is left to see or stop a command of a closed page.
+      if (res.destroyed) return;
       const executionId = crypto.randomUUID();
       const containerCwd = toContainerCwd(workspaceRoot, safeCwd);
       const earlyChunks: string[] = [];
@@ -853,11 +886,13 @@ export function createPairingRequestHandler(
         safeWrite(bufferedLine);
       }
 
-      res.on('close', () => {
+      const stopWithoutPage = () => {
         if (!res.writableEnded && processManager.getProcess(executionId)) {
           processManager.killProcess(executionId, 'SIGKILL').catch(() => {});
         }
-      });
+      };
+      if (res.destroyed) stopWithoutPage();
+      else res.on('close', stopWithoutPage);
 
       proc
         .wait()
@@ -1569,7 +1604,11 @@ export function createPairingRequestHandler(
                   id: itemRelativePath,
                   name: item.name,
                   type: 'folder',
-                  children: await buildTree(path.join(currentPath, item.name), itemRelativePath),
+                  // One folder that cannot be read must not hide all other files.
+                  children: await buildTree(
+                    path.join(currentPath, item.name),
+                    itemRelativePath
+                  ).catch(() => []),
                 });
               } else {
                 result.push({
@@ -1613,6 +1652,11 @@ export function createPairingRequestHandler(
       }
 
       const mutating = method !== 'GET';
+      if (mutating && path.relative(workspaceRoot, safePath) === '') {
+        res.writeHead(400);
+        res.end(JSON.stringify({ ok: false, error: 'A path inside the workspace is required' }));
+        return;
+      }
       if (mutating && applyingWorkspaces.has(workspaceRoot)) {
         res.writeHead(409);
         res.end(
@@ -1639,7 +1683,7 @@ export function createPairingRequestHandler(
             res.writeHead(200);
             res.end(JSON.stringify({ ok: true }));
           } catch (e: any) {
-            res.writeHead(500);
+            res.writeHead(statusOf(e));
             res.end(JSON.stringify({ ok: false, error: e.message }));
           }
           return;
@@ -1654,17 +1698,26 @@ export function createPairingRequestHandler(
               return;
             }
             if (body.type === 'folder') {
-              await fs.mkdir(safePath, { recursive: true });
+              // Without a new folder, it was there already.
+              if (!(await fs.mkdir(safePath, { recursive: true })))
+                throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' });
             } else {
               // Check if directory exists, if not create it
               await fs.mkdir(path.dirname(safePath), { recursive: true });
-              await fs.writeFile(safePath, '', 'utf8');
+              // Never empties a file that exists.
+              await fs.writeFile(safePath, '', { encoding: 'utf8', flag: 'wx' });
             }
             res.writeHead(200);
             res.end(JSON.stringify({ ok: true }));
           } catch (e: any) {
-            res.writeHead(500);
-            res.end(JSON.stringify({ ok: false, error: e.message }));
+            const exists = e.code === 'EEXIST';
+            res.writeHead(exists ? 409 : statusOf(e));
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: exists ? 'A file or folder with this name already exists.' : e.message,
+              })
+            );
           }
           return;
         }
@@ -1692,6 +1745,26 @@ export function createPairingRequestHandler(
 
     res.writeHead(404);
     res.end(JSON.stringify({ ok: false, error: 'Not Found' }));
+  };
+
+  // A failed request must not end the runtime, and with it all runs and terminals.
+  return async (req: http.IncomingMessage, res: http.ServerResponse) => {
+    try {
+      await handle(req, res);
+    } catch (error) {
+      const known = error instanceof HttpError;
+      if (!known)
+        console.error(
+          '[Runtime] A request failed:',
+          redactSecrets(error instanceof Error ? (error.stack ?? error.message) : String(error))
+        );
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.writeHead(statusOf(error), { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: known ? error.message : 'The request failed.' }));
+    }
   };
 }
 

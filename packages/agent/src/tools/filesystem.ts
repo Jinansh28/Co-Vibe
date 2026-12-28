@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ToolDefinition } from './registry.js';
 import * as fs from 'fs/promises';
+import { dirname } from 'node:path';
 import {
   assertModelWorkspacePath,
   isSensitiveWorkspacePath,
@@ -30,7 +31,7 @@ export function createFilesystemTools(workspaceRoot?: string) {
 
   const writeFile: ToolDefinition = {
     name: 'write_file',
-    description: 'Writes content to a file.',
+    description: 'Writes content to a file. Missing folders are created.',
     schema: z.object({
       path: z.string().describe('The path to the file to write'),
       content: z.string().describe('The content to write to the file'),
@@ -39,6 +40,8 @@ export function createFilesystemTools(workspaceRoot?: string) {
     execute: async ({ path, content }) => {
       const safePath = assertModelWorkspacePath(resolveRoot(), path);
       if (redactSecrets(content) !== content) throw new Error('PROTECTED_WORKSPACE_CONTENT');
+      // No other tool can create a folder in the project.
+      await fs.mkdir(dirname(safePath), { recursive: true });
       await fs.writeFile(safePath, content, 'utf8');
       return `Successfully wrote to ${path}`;
     },

@@ -20,7 +20,13 @@ export interface RuntimeStatus {
   runtimeId?: string;
   expiresAt?: number;
   detail?: string;
+  /** Nobody answered in time whether the pairing is still valid. This is not a refusal. */
+  unconfirmed?: true;
 }
+/** The runtime on this computer answers at once, or it is not there. */
+const HEALTH_TIMEOUT_MS = 3000;
+/** The runtime asks the Worker about the pairing and waits up to 10 seconds for the answer. */
+const PAIRING_STATUS_TIMEOUT_MS = 12_000;
 export function forgetRuntimeGrant(workspaceId: string) {
   pendingPairings.get(workspaceId)?.abort();
   pendingPairings.delete(workspaceId);
@@ -44,10 +50,11 @@ export async function readRuntimeStatus(
   if (signal.aborted) cancel();
   else signal.addEventListener('abort', cancel, { once: true });
   let timedOut = false;
-  const timer = setTimeout(() => {
+  const expire = () => {
     timedOut = true;
     controller.abort();
-  }, 3000);
+  };
+  let timer = setTimeout(expire, HEALTH_TIMEOUT_MS);
   try {
     let version: string | undefined;
     try {
@@ -69,6 +76,8 @@ export async function readRuntimeStatus(
           : 'Could not reach the local daemon. Check that it is running and this browser can reach it.',
       };
     }
+    clearTimeout(timer);
+    timer = setTimeout(expire, PAIRING_STATUS_TIMEOUT_MS);
     const grant = workspaceId ? grants.get(workspaceId) : undefined;
     try {
       const response = await fetchRuntime(
@@ -80,6 +89,7 @@ export async function readRuntimeStatus(
         return {
           status: 'unpaired',
           version,
+          unconfirmed: true,
           detail: 'The daemon responded, but its pairing status is unavailable.',
         };
       const data = await response.json();
@@ -105,6 +115,7 @@ export async function readRuntimeStatus(
       return {
         status: 'unpaired',
         version,
+        unconfirmed: true,
         detail: timedOut
           ? 'The daemon pairing status check timed out.'
           : 'The daemon is reachable, but pairing status could not be checked.',

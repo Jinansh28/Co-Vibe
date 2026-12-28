@@ -30,7 +30,12 @@ export async function loadScenario(
         url.searchParams.set('token', people[index].token);
         return url;
       },
-      (text) => console.log(`Run ${results.length + 1} of ${runs}: ${text}`)
+      (text) => console.log(`Run ${results.length + 1} of ${runs}: ${text}`),
+      // Cloudflare answers this address itself, on the way to the Worker.
+      async () => {
+        const signal = AbortSignal.timeout(10_000);
+        await (await fetch(new URL('/cdn-cgi/trace', fixture.api), { signal })).text();
+      }
     );
     await pause(500);
     const reader = await openRoom(fixture, people[0], workspace);
