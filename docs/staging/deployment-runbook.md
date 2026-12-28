@@ -1,6 +1,6 @@
 # Staging deployment runbook
 
-**Latest:** on 2026-12-28 staging got `ba8f260`. Gates 6 to 10 are open for it. The version before, `172490e`, [passed](gate-6k-report.md) all 11 hosted tests on 2026-12-27. For what is next, see the [task list](../task.md#bug-fixes--2026-12-27).
+**Latest:** on 2026-12-28 staging got `ba8f260`. All 12 hosted tests [passed](gate-6l-report.md) on it. Gates 7 to 10 are open. For what is next, see the [task list](../task.md#bug-fixes--2026-12-27).
 
 **Before:** on 2026-12-25 staging got `d6a74e7`, and all hosted tests passed, see the [report](gate-6j-report.md). The status below is older.
 

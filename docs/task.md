@@ -3006,7 +3006,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 ### Bug fixes — 2026-12-27
 
-- **Status:** 37 bugs are fixed, staging pending: BUG-052, BUG-053 and BUG-058 to BUG-092. See [bugs.md](bugs.md#bug-058-to-bug-092--findings-of-2026-12-27).
+- **Status:** 37 bugs are fixed. 7 are verified on staging, the others are staging pending: BUG-052, BUG-053 and BUG-058 to BUG-092. See [bugs.md](bugs.md#bug-058-to-bug-092--findings-of-2026-12-27).
 - **Also:** unused dependencies are removed. `typescript` is a normal dependency of `packages/context`, because it is used while the runtime runs.
 - **Candidate for staging:** `172490e`. CI passed on it, see [testing.md](testing.md#bug-fixes-of-2026-12-27). It has no new database migration.
 - **On staging since 2026-12-27:** the owner published `172490e`, Worker version `a37c2972-d5dd-4fe0-9bb9-d38b5a200ccd`. Checked from outside: health and database are `ok`, all 18 site files match the build, requests without a sign-in get 401, and only the staging site is an allowed origin. The way back is `f8caa8c`. This does not verify any of the bugs.
@@ -3014,5 +3014,6 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Done after gate 6:** BUG-093 (approved by the owner), BUG-094 to BUG-097, a daily limit for wrong collaboration codes, a button for the owner to replace a code, and a clear answer for languages that cannot run (BUG-068). Files: `saveSchedule.ts`, `WorkspaceRoom.ts`, `joinAttempts.ts`, `workerClient.ts`, `TestRunner.ts`, `useFiles.ts`, `AppLayout.tsx`, `MembersDialog.tsx`. No migration is needed.
 - **State of each fix:** see the [verification table](staging/fix-verification-2026-12-27.md).
 - **On staging since 2026-12-28:** the owner published `ba8f260`, Worker version `a39a15a4-3231-4f2c-a791-36c5dc9451e8`. Checked from outside: health and database are `ok`, all 18 site files match the build, requests without a sign-in get 401, and another website is not an allowed origin. The way back is `172490e`. This does not verify any of the bugs.
-- **Next:** repeat gate 6 with `ba8f260`, which now has 12 tests. Then gates 7 to 10 follow, 7 and 9 with two people.
+- **Gate 6 passed on 2026-12-28** with `ba8f260`, 12 of 12 hosted tests ([report](staging/gate-6l-report.md)). BUG-066, BUG-071, BUG-078, BUG-081, BUG-089 and the daily limit for wrong codes of one account are verified directly on staging.
+- **Next:** gate 8, then gates 7 and 9 with two people, then gate 10.
 - **Production:** no update before all of these gates have passed.

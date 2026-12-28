@@ -1486,6 +1486,8 @@ Run on Windows, one file after the other. **Production was not contacted**, and 
 
 ### Bug fixes of 2026-12-27
 
+**Hosted staging, `ba8f260`:** 12 of 12 tests passed on 2026-12-28 ([report](staging/gate-6l-report.md)). `hosted-recent-fixes` checked five of the fixes directly.
+
 **Hosted staging, `172490e`:** 11 of 11 tests passed on 2026-12-27 ([report](staging/gate-6k-report.md)). They do not test the new fixes themselves. The load test of gate 8 was not repeated, see [BUG-093](bugs.md#bug-093--a-busy-room-delivers-text-late). The next run has 12 tests: `hosted-recent-fixes` checks five of the fixes directly.
 
 **Linux CI, commit `48a6b83`:** all jobs passed on 2026-12-27 ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52142525824)), with BUG-093 to BUG-097. The run before it [failed](https://github.com/Jinansh28/Co-Vibe/actions/runs/52140594572): the new limit for collaboration codes also counted right codes, and one simulated room lacked a function that the room now uses. Right codes no longer count.
