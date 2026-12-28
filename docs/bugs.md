@@ -356,7 +356,7 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-049** | Two people can end up in different workspaces of one project                                                                                | S1       | API Worker / Dashboard                     | **VERIFIED ON STAGING**             | 2026-12-25 | Found while following an open remark in BUG-023                       |
 | **BUG-050** | An editor does not see files that only other people have                                                                                    | S2       | Web / Explorer                             | **VERIFIED ON STAGING**             | 2026-12-25 | Found while preparing gate 7 with two people                          |
 | **BUG-051** | The site does not say why files, access or agent commands are missing                                                                       | S2       | Web / Explorer, Runtime / Agent            | **VERIFIED ON STAGING**             | 2026-12-26 | Found while preparing gate 7 with two people                          |
-| **BUG-052** | The site shows a connected runtime after its pairing has ended                                                                              | S3       | Web / Runtime                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found in gate 7                                                       |
+| **BUG-052** | The site shows a connected runtime after its pairing has ended                                                                              | S3       | Web / Runtime                              | **VERIFIED ON STAGING**             | 2026-12-26 | Found in gate 7                                                       |
 | **BUG-053** | A cancelled command is saved as failed                                                                                                      | S3       | Runtime / Agent approval                   | **FIXED LOCALLY — STAGING PENDING** | 2026-12-26 | Found in gate 7                                                       |
 | **BUG-054** | A person who is alone in a room is disconnected and connected again about every 33 seconds                                                  | S2       | API Worker / Collaboration                 | **VERIFIED ON STAGING**             | 2026-12-26 | Found in gate 7                                                       |
 | **BUG-055** | The runtime of a removed member stops without saying why                                                                                    | S3       | Runtime                                    | **VERIFIED ON STAGING**             | 2026-12-26 | Found in gate 7                                                       |
@@ -393,16 +393,17 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-087** | Stopping a command while it starts can end the runtime                                                                                      | S3       | Runtime                                    | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-088** | A person cannot use the site if somebody else had their e-mail address before                                                               | S2       | API Worker                                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-089** | Collaboration codes are short                                                                                                               | S3       | API Worker                                 | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
-| **BUG-090** | Edits land in the wrong place if two people have different line endings                                                                     | S1       | Collaboration                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
+| **BUG-090** | Edits land in the wrong place if two people have different line endings                                                                     | S1       | Collaboration                              | **VERIFIED ON STAGING**             | 2026-12-27 | Internal review                                                       |
 | **BUG-091** | Run of a TypeScript file waits over a minute and fails                                                                                      | S2       | Web / Terminal                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-092** | A refused command shows only an internal code                                                                                               | S3       | Web / Terminal                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
-| **BUG-093** | A busy room delivers text late                                                                                                              | S2       | API Worker / Collaboration                 | **FIXED — SPEED PROVEN ON STAGING** | 2026-12-27 | Internal review                                                       |
+| **BUG-093** | A busy room delivers text late                                                                                                              | S2       | API Worker / Collaboration                 | **VERIFIED ON STAGING**             | 2026-12-27 | Internal review                                                       |
 | **BUG-094** | The runtime sends its token in the address                                                                                                  | S3       | Runtime / Security                         | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-095** | An older file list can replace a newer one                                                                                                  | S3       | Web / Explorer                             | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-096** | A missing test tool costs over a minute and starts a repair                                                                                 | S2       | Runtime / Agent                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-097** | Some failed test runs give the agent no reason                                                                                              | S3       | Runtime / Agent                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-098** | The notice about too much output is repeated                                                                                                | S4       | Runtime / Terminal                         | **VERIFIED ON STAGING**             | 2026-12-28 | Check by hand on staging                                              |
 | **BUG-099** | The runtime is shown as disconnected on a slow connection                                                                                   | S2       | Web / Runtime                              | **VERIFIED ON STAGING**             | 2026-12-28 | Seen by the owner on staging                                          |
+| **BUG-100** | A removed person reads that the file is not shared                                                                                          | S4       | Web / Editor                               | **OPEN**                            | 2026-12-29 | Check by hand on staging                                              |
 
 **Staging, at the end of 2026-12-26.** Staging runs `f8caa8c`. BUG-054 and BUG-055 are verified there. The next paragraph is the state before.
 
@@ -1784,7 +1785,7 @@ The three room tests fail with the former service, because two workspaces are sa
 
 ## BUG-052 — The site shows a connected runtime after its pairing has ended
 
-**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-27.
+**Status:** VERIFIED ON STAGING, 2026-12-29, with `2ca7be2`: after a lost and returned role, the page did not claim a connected runtime, and a new pairing worked. The runtime also said why it was disconnected.
 
 **Fix:** when the Worker ends a connection for good, the runtime also ends the access of the browsers that were paired with it (`revokePairing` in `tokenManager.ts`). The site then asks for a new pairing. Another pairing on the same computer is not touched. Test: `pairing.test.ts`.
 
@@ -1936,7 +1937,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 ## BUG-093 — A busy room delivers text late
 
-**Status:** FIXED, speed verified on staging on 2026-12-28 with 5 and 20 people ([report](staging/gate-8b-report.md)). The owner approved the design. Found by reading the code before gate 8. The first attempt with 20 people did not pass, the second did, without a change of the app. A removed member could not write in [gate 6](staging/gate-6m-report.md), though without an active pause. **Open on staging:** nothing is lost when everybody leaves. It is in the [checklist for gates 7 and 9](staging/gate-7-and-9-checklist.md).
+**Status:** VERIFIED ON STAGING, 2026-12-29. The speed was measured on 2026-12-28 with 5 and 20 people ([report](staging/gate-8b-report.md)). The owner approved the design. Found by reading the code before gate 8. The first attempt with 20 people did not pass, the second did, without a change of the app. A removed member could not write in [gate 6](staging/gate-6m-report.md), though without an active pause. Two people closed the page at the same moment, and their last words were there two minutes later. This was part B of the [checklist for gates 7 and 9](staging/gate-7-and-9-checklist.md).
 
 **Severity:** S2. No text is lost, but the agreed limit of 300 ms (p95, BUG-026) is missed in busy rooms.
 
@@ -1992,3 +1993,15 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 **Security:** this is only the display. The runtime and the Worker check every request as before.
 
 **Tests:** `runtimeConfig.test.ts` and `useRuntimeConnection.test.ts`, with BUG-099 in the name. They failed before the fix.
+
+## BUG-100 — A removed person reads that the file is not shared
+
+**Status:** OPEN, seen on staging on 2026-12-29 with `2ca7be2`.
+
+**Severity:** S4. Access ends at once, as it should. Only the text in the editor gives the wrong reason.
+
+**Seen:** a person was removed from a project while a file was open. The editor said "This file is not currently shared in the collaboration room."
+
+**Cause:** without access, the page is read-only and has no room. `useCollaboration.ts` shows the same text for this as for a viewer who opens a file that nobody shares.
+
+**Proposed fix:** if the room is not allowed, say that the person has no access to the project any more. Not part of the version that is checked now, because it would need a new staging version.

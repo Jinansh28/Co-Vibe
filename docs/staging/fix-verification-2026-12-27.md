@@ -1,6 +1,6 @@
 # Verification of the 37 fixes of 2026-12-27
 
-**Result:** all 37 are verified locally and in Linux CI. **16 are verified on staging**, 7 of them by a direct check and 9 by hand. The other 21 are not verified there.
+**Result:** all 37 are verified locally and in Linux CI. **18 are verified on staging**, 7 of them by a direct check and 11 by hand. The other 19 are not verified there.
 
 - **Local and CI:** the tests of these rows pass locally and in the [CI run of `257d6a9`](https://github.com/Jinansh28/Co-Vibe/actions/runs/52118677114). That is `172490e` with one later change to a workflow file. They passed again with the later fixes in the [run of `48a6b83`](https://github.com/Jinansh28/Co-Vibe/actions/runs/52142525824).
 - **Two rows are different.** BUG-085 had no test of its own at first, only a measurement of the built files. Since then, the build fails if the first page would load the editor. For BUG-086, the tests check only the setting, not the logs.
@@ -10,7 +10,7 @@
 
 | Bug     | How to reproduce                                                                | Commit               | Regression test                                                           | Local  | CI     | Staging                                                | Remaining risk                                     |
 | ------- | ------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------- | ------ | ------ | ------------------------------------------------------ | -------------------------------------------------- |
-| BUG-052 | Take the editor role from a person whose runtime is connected, and give it back | `ffefa28`            | `pairing.test.ts`                                                         | Passed | Passed | Open                                                   | Seen on staging before. Needs two people           |
+| BUG-052 | Take the editor role from a person whose runtime is connected, and give it back | `ffefa28`            | `pairing.test.ts`                                                         | Passed | Passed | **By hand**, 2026-12-29                                | Seen on staging before. Needs two people           |
 | BUG-053 | Cancel a task while an approved command runs                                    | `ffefa28`            | `operationGate.test.ts`, `operations.test.ts`                             | Passed | Passed | Open                                                   | Order of events is simulated                       |
 | BUG-058 | Send the local runtime a request that is not valid                              | `ffefa28`            | `pairing.test.ts`                                                         | Passed | Passed | Open                                                   | None known                                         |
 | BUG-059 | Save a file of 600 KB with Hindi text                                           | `ffefa28`            | `pairing.test.ts`                                                         | Passed | Passed | **By hand**, 2026-12-28                                | A request above 32 MB is refused                   |
@@ -44,7 +44,7 @@
 | BUG-087 | Stop a command that is still starting                                           | `0cf2d66`            | `processManager.test.ts`                                                  | Passed | Passed | **By hand**, 2026-12-28                                | Docker is simulated for this moment                |
 | BUG-088 | Use an e-mail address that belonged to another account                          | `9d83b28`            | `supabaseProjectService.test.ts`                                          | Passed | Passed | Open                                                   | Needs an account whose address changes             |
 | BUG-089 | Create a project and look at its code                                           | `9d83b28`            | `projectMembers.test.ts`                                                  | Passed | Passed | **Direct**, 2026-12-28                                 | Old codes stay valid until the owner replaces them |
-| BUG-090 | Two people with Windows and Linux edit one file                                 | `961ff67`            | `lineEndings.test.ts`                                                     | Passed | Passed | Open                                                   | Needs two systems, or files with both line ends    |
+| BUG-090 | Two people with Windows and Linux edit one file                                 | `961ff67`            | `lineEndings.test.ts`                                                     | Passed | Passed | **By hand**, 2026-12-29                                | Needs two systems, or files with both line ends    |
 | BUG-091 | Press Run on a TypeScript file                                                  | `172490e`            | `AppLayout.test.tsx`, `commandPolicy.test.ts`                             | Passed | Passed | **By hand**, 2026-12-28                                | Tried by hand in a real container                  |
 | BUG-092 | Type a command that is not allowed                                              | `172490e`            | `executeCommand.test.ts`                                                  | Passed | Passed | **By hand**, 2026-12-28                                | None known                                         |
 
@@ -70,4 +70,4 @@ The owner did part A of the [checklist](gate-7-and-9-checklist.md) with the site
 
 ## Checks by hand in gate 7
 
-Still open: BUG-074 needs an account with a name. BUG-052, BUG-088 and BUG-090 need a second account or computer.
+On 2026-12-29, two people checked BUG-052 and BUG-090 with `2ca7be2`, and both passed. Still open: BUG-074 needs an account with a name, and BUG-088 an account that changes its address.

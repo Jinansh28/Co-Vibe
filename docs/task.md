@@ -3006,7 +3006,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 ### Bug fixes — 2026-12-27
 
-- **Status:** 37 bugs are fixed. 16 are verified on staging, the others are staging pending. The fixes are: BUG-052, BUG-053 and BUG-058 to BUG-092. See [bugs.md](bugs.md#bug-058-to-bug-092--findings-of-2026-12-27).
+- **Status:** 37 bugs are fixed. 18 are verified on staging, the others are staging pending. The fixes are: BUG-052, BUG-053 and BUG-058 to BUG-092. See [bugs.md](bugs.md#bug-058-to-bug-092--findings-of-2026-12-27).
 - **Also:** unused dependencies are removed. `typescript` is a normal dependency of `packages/context`, because it is used while the runtime runs.
 - **Candidate for staging:** `172490e`. CI passed on it, see [testing.md](testing.md#bug-fixes-of-2026-12-27). It has no new database migration.
 - **On staging since 2026-12-27:** the owner published `172490e`, Worker version `a37c2972-d5dd-4fe0-9bb9-d38b5a200ccd`. Checked from outside: health and database are `ok`, all 18 site files match the build, requests without a sign-in get 401, and only the staging site is an allowed origin. The way back is `f8caa8c`. This does not verify any of the bugs.
@@ -3022,5 +3022,6 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Found during the checks by hand, 2026-12-28:** [BUG-098](bugs.md#bug-098--the-notice-about-too-much-output-is-repeated) and [BUG-099](bugs.md#bug-099--the-runtime-is-shown-as-disconnected-on-a-slow-connection), both fixed in `2ca7be2`, which passed Linux CI ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52348407278)). Both are verified on staging with `2ca7be2` by the owner.
 - **Staging runs `2ca7be2` since 2026-12-28**, Worker version `1d6df0b7-30dd-4b6e-860a-397872916b64`. Checked from outside: health and database are `ok`, all 18 site files match the build, requests without a sign-in get 401, and another website is not an allowed origin. The way back is `fbfd77e`.
 - **Gate 6 passed with `2ca7be2` on 2026-12-29**, 12 of 12 hosted tests ([report](staging/gate-6m-report.md)).
+- **Gate 7, part B on 2026-12-29:** seven of eight checks passed with two people. B6 needs one more answer. BUG-100 (S4) was found.
 - **Next:** the [checklist](staging/gate-7-and-9-checklist.md): gates 7 and 9 with two people, then gate 10. The checks for one person passed on 2026-12-28.
 - **Production:** no update before all of these gates have passed.
