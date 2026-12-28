@@ -256,6 +256,7 @@ export async function startFakeSupabase() {
           remove('users', row.id);
         return reply(200, {});
       }
+      if (method === 'PUT' && body.email) account.email = body.email;
       return reply(200, { ...account, password: undefined });
     }
     if (url.pathname === '/auth/v1/token') {

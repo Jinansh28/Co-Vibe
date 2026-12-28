@@ -166,6 +166,10 @@ async function startRuntime(fixture: Fixture, base: string, modelUrl: string): P
       RUNTIME_SERVER_URL: fixture.api,
       OLLAMA_BASE_URL: modelUrl,
       TSX_TSCONFIG_PATH: path.join(rootDir, 'apps/runtime/tsconfig.json'),
+      // Staging names the approved image by its digest. Without a value, the default one is used.
+      ...(process.env.SANDBOX_DOCKER_IMAGE && {
+        SANDBOX_DOCKER_IMAGE: process.env.SANDBOX_DOCKER_IMAGE,
+      }),
     }),
     stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
   });
