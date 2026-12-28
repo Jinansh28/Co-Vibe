@@ -3006,7 +3006,7 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 
 ### Bug fixes — 2026-12-27
 
-- **Status:** 37 bugs are fixed. 18 are verified on staging, the others are staging pending. The fixes are: BUG-052, BUG-053 and BUG-058 to BUG-092. See [bugs.md](bugs.md#bug-058-to-bug-092--findings-of-2026-12-27).
+- **Status:** 37 bugs are fixed. 19 are verified on staging, the others are staging pending. The fixes are: BUG-052, BUG-053 and BUG-058 to BUG-092. See [bugs.md](bugs.md#bug-058-to-bug-092--findings-of-2026-12-27).
 - **Also:** unused dependencies are removed. `typescript` is a normal dependency of `packages/context`, because it is used while the runtime runs.
 - **Candidate for staging:** `172490e`. CI passed on it, see [testing.md](testing.md#bug-fixes-of-2026-12-27). It has no new database migration.
 - **On staging since 2026-12-27:** the owner published `172490e`, Worker version `a37c2972-d5dd-4fe0-9bb9-d38b5a200ccd`. Checked from outside: health and database are `ok`, all 18 site files match the build, requests without a sign-in get 401, and only the staging site is an allowed origin. The way back is `f8caa8c`. This does not verify any of the bugs.
@@ -3025,5 +3025,5 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Gate 7, part B on 2026-12-29:** all eight checks passed with two people. BUG-100 (S4) was found.
 - **Gate 9 passed on 2026-12-29** with two simulated people on one computer: 120 lines, none lost ([report](staging/gate-9b-report.md)). The Worker version is now `527bdac9-6f64-42a5-a826-3efeb1a07fe3`, still `2ca7be2`.
 - **Gate 10 has started:** the test data is gone, and the [final report](staging/gate-10b-report.md) is written. NO-GO for production until its conditions are met.
-- **Next:** the owner looks at the logs of the staging Worker (BUG-086) and revokes the test key.
+- **Next:** the owner revokes the test key. The logs of the staging Worker were checked, and BUG-086 is verified there.
 - **Production:** no update before all of these gates have passed.

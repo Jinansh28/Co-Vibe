@@ -185,9 +185,9 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 
 **The recommendation is NO-GO for updating production** with the fixes BUG-052, BUG-053 and BUG-058 to BUG-097. Production is unchanged.
 
-- Staging runs `2ca7be2` since 2026-12-28. Gate 6 passed with it, 12 of 12 tests ([report](staging/gate-6m-report.md)). Of the 37 fixes of 2026-12-27, 18 are verified on staging, see the [table](staging/fix-verification-2026-12-27.md).
+- Staging runs `2ca7be2` since 2026-12-28. Gate 6 passed with it, 12 of 12 tests ([report](staging/gate-6m-report.md)). Of the 37 fixes of 2026-12-27, 19 are verified on staging, see the [table](staging/fix-verification-2026-12-27.md).
 - BUG-093 to BUG-097 are fixed and pass in Linux CI. They are on staging. Only the speed of BUG-093 is verified there.
 - Gate 8 passed on 2026-12-28 with 5 and 20 people. With 20 people, the first attempt did not pass and the second did, without a change of the app ([report](staging/gate-8b-report.md)). **Risk:** the delays of the first attempt have no proven cause and can return.
 - Two bugs were found by hand on staging: BUG-098 (S4) and BUG-099 (S2, also in production). Both are fixed in `2ca7be2` and verified on staging by the owner.
 - Gate 7 passed with two people ([checklist](staging/gate-7-and-9-checklist.md)), and gate 9 with two simulated people on one computer ([report](staging/gate-9b-report.md)), both on 2026-12-29.
-- Gate 10 is open in two steps of the owner. The [final report](staging/gate-10b-report.md) has the conditions for production.
+- Gate 10 is open in one step of the owner, the test key. The [final report](staging/gate-10b-report.md) has the conditions for production.

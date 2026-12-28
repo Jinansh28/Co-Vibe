@@ -1,6 +1,6 @@
 # Gate 10 and final report for `2ca7be2`
 
-**Result, 2026-12-29:** gates 6 to 9 passed with this version or with the same Worker code. Gate 10 is **not finished**: two steps of the owner are open, see section 5. **Recommendation: NO-GO for production until the conditions in section 6 are met.** Production runs `a949efd` and was not changed.
+**Result, 2026-12-29:** gates 6 to 9 passed with this version or with the same Worker code. Gate 10 is **not finished**: one step of the owner is open, see section 5. **Recommendation: NO-GO for production until the conditions in section 6 are met.** Production runs `a949efd` and was not changed.
 
 ## 1. Gates
 
@@ -14,7 +14,7 @@
 
 ## 2. The fixes of 2026-12-27
 
-- **37 fixes (BUG-052 to BUG-092):** all pass locally and in Linux CI. 18 are verified on staging, 7 by a direct check and 11 by hand. 19 are not, see the [table](fix-verification-2026-12-27.md).
+- **37 fixes (BUG-052 to BUG-092):** all pass locally and in Linux CI. 19 are verified on staging, 7 by a direct check and 12 by hand. 18 are not, see the [table](fix-verification-2026-12-27.md).
 - **BUG-093, BUG-098 and BUG-099** are verified on staging. BUG-094 to BUG-097 pass locally and in CI only.
 
 ## 3. Open bug
@@ -30,23 +30,23 @@
 
 ## 5. Clean-up
 
-| Step                                                       | State                                                                 |
-| ---------------------------------------------------------- | --------------------------------------------------------------------- |
-| Data of the automatic tests                                | Done. The comparison with the staging project found nothing left over |
-| Accounts made by hand, with their projects                 | Done. The owner deleted them and reported an empty list               |
-| Runtime and sandboxes of these gates                       | Done. The runtime is closed, and no sandbox of staging is left        |
-| Look at the logs of the staging Worker (BUG-086)           | **Open, owner**                                                       |
-| Revoke the test key and the staging key of the AI provider | **Open, owner**                                                       |
+| Step                                                       | State                                                                      |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Data of the automatic tests                                | Done. The comparison with the staging project found nothing left over      |
+| Accounts made by hand, with their projects                 | Done. The owner deleted them and reported an empty list                    |
+| Runtime and sandboxes of these gates                       | Done. The runtime is closed, and no sandbox of staging is left             |
+| Look at the logs of the staging Worker (BUG-086)           | Done on 2026-12-29. No entry of the last 24 hours contains a sign-in token |
+| Revoke the test key and the staging key of the AI provider | **Open, owner**                                                            |
 
 ## 6. Conditions for production
 
-1. The logs of the staging Worker show no sign-in token.
+1. Met: the logs of the staging Worker show no sign-in token.
 2. The test key is revoked.
 3. A new backup of production exists and was restored and compared.
 4. The owner approves the update. A merge to `main` and a deployment are two separate approvals.
 
 **Risks that stay, and that the owner has to accept:**
 
-- 19 of the 37 fixes were never seen working on staging. BUG-058 and BUG-063 among them are S1.
+- 18 of the 37 fixes were never seen working on staging. BUG-058 and BUG-063 among them are S1.
 - The delays in the first load test with 20 people have no proven cause and can return.
 - Not verified: a real outage of the hosted database, a runtime on a real Linux computer connected to staging, and macOS.
