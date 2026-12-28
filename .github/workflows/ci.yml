@@ -95,5 +95,6 @@ jobs:
         run: |
           pnpm --filter @co-vibe/web exec vite --port 5173 --strictPort &
           timeout 60 sh -c 'until curl -fsS -o /dev/null http://localhost:5173/; do sleep 1; done'
-          pnpm exec playwright test -c tests/e2e/playwright.config.ts --reporter=list \
-            auth-layout workspace-shell terminal-experience editor-experience collaboration-presence
+          pnpm exec playwright test -c tests/e2e/playwright.config.ts --reporter=list,github \
+            auth-layout workspace-shell terminal-experience editor-experience collaboration-presence \
+            failure-handling
