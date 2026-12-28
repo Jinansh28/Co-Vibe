@@ -1,6 +1,6 @@
 # Staging deployment runbook
 
-**Latest:** on 2026-12-28 staging got `2ca7be2`, with BUG-098 and BUG-099 fixed. Gate 6 has to be repeated with it. Before, it ran `fbfd77e`, with the same app as `ba8f260`. All 12 hosted tests [passed](gate-6l-report.md) on `ba8f260`, and gate 8 [passed](gate-8b-report.md). Gates 7, 9 and 10 are open. For what is next, see the [task list](../task.md#bug-fixes--2026-12-27).
+**Latest:** on 2026-12-28 staging got `2ca7be2`, with BUG-098 and BUG-099 fixed. Gate 6 [passed](gate-6m-report.md) with it. Before, it ran `fbfd77e`, with the same app as `ba8f260`. All 12 hosted tests [passed](gate-6l-report.md) on `ba8f260`, and gate 8 [passed](gate-8b-report.md). Gates 7, 9 and 10 are open. For what is next, see the [task list](../task.md#bug-fixes--2026-12-27).
 
 **Before:** on 2026-12-25 staging got `d6a74e7`, and all hosted tests passed, see the [report](gate-6j-report.md). The status below is older.
 

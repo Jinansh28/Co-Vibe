@@ -1,6 +1,6 @@
 # Checklist for gates 7 and 9
 
-**Status:** part A was done on 2026-12-28 with `fbfd77e`: A1 to A8 and A10 passed, A9 is blocked ([details](fix-verification-2026-12-27.md#checks-by-hand-on-2026-12-28)). **Parts B and C have not been run.** They need the version with BUG-099 fixed. Gate 7 [passed](gate-7-report.md) with `f8caa8c` and gate 9 [passed](gate-9-report.md) with `13e1d90`. This list repeats what the changes since then can affect, and tries fixes that were never tried on staging. The full rows are in the [plan](gate-7-to-10-plan.md). Leaving out the others is a proposal, and the owner decides.
+**Status:** part A was done on 2026-12-28 with `fbfd77e`: A1 to A8 and A10 passed, A9 is blocked ([details](fix-verification-2026-12-27.md#checks-by-hand-on-2026-12-28)). **Parts B and C have not been run.** Staging has the version for them, `2ca7be2`, and gate 6 [passed](gate-6m-report.md) with it. Gate 7 [passed](gate-7-report.md) with `f8caa8c` and gate 9 [passed](gate-9-report.md) with `13e1d90`. This list repeats what the changes since then can affect, and tries fixes that were never tried on staging. The full rows are in the [plan](gate-7-to-10-plan.md). Leaving out the others is a proposal, and the owner decides.
 
 - Use a new project without private files, and test accounts on **staging** only.
 - Write down PASS, FAIL or BLOCKED for each row. A failed row stays failed: do not repeat it before the cause is known.
@@ -69,29 +69,36 @@ if (step === 'make') {
 
 ## Part B: gate 7, two people, about 30 minutes
 
-**Preparation:** A and B use different accounts and, for B1, different networks. A owns a new project and gives B the code. Both open it.
+**Preparation:** A is the owner of staging, with the runtime. B needs only a browser and the second account, on another computer and in another network. A creates a new project and gives B the code. Both open it at the same moment, which is B1.
 
-| #   | Row, bug        | Steps                                                                                                                            | Passes when                                                                   |
-| --- | --------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| B1  | Rows 5 and 17   | Both open the new project at the same moment and type                                                                            | Both are in one room and see each other's text at once                        |
-| B2  | Row 18          | Only A has a runtime. B opens A's file under "Shared, not on this computer". Both type                                           | Both see each other's text                                                    |
-| B3  | BUG-090         | A types `node check.js ends` and opens `ends.txt`. B opens it too. A writes at the end of line 2, B at the end of line 5. Reload | Both words are at the right place, and both texts are equal                   |
-| B4  | Row 4, BUG-093  | While B types, A makes B a viewer in "Members"                                                                                   | B's later edits reach nobody, also not after both reload                      |
-| B5  | BUG-052         | Before B4, connect a runtime for B as an editor. After B4, A makes B an editor again                                             | B's page does not claim a connected runtime. After a new pairing it works     |
-| B6  | Row 4           | A removes B. B tries the old code, then the new one                                                                              | B loses access at once. The old code is refused, the new one works            |
-| B7  | Row 7           | Turn A's network off for two minutes, then on. Both type meanwhile                                                               | Both texts are equal and complete, and A's runtime answers again without help |
-| B8  | BUG-093, saving | Both type. Both close the page at the same moment, wait two minutes and open it again                                            | The last words of both are there                                              |
+| #   | Row, bug        | Steps                                                                                                                                                                               | Passes when                                                                             |
+| --- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| B1  | Rows 5 and 17   | Both open the new project at the same moment and type                                                                                                                               | Both are in one room and see each other's text at once                                  |
+| B2  | Row 18          | Only A has a runtime. B opens A's file under "Shared, not on this computer". Both type                                                                                              | Both see each other's text                                                              |
+| B3  | BUG-090         | A types `node check.js ends` and opens `ends.txt`. B opens it too. A writes at the end of line 2, B at the end of line 5. Reload                                                    | Both words are at the right place, and both texts are equal                             |
+| B4  | Row 4, BUG-093  | While B types, A makes B a viewer in "Members"                                                                                                                                      | B's later edits reach nobody, also not after both reload                                |
+| B5  | BUG-052         | Swapped roles: B creates a second project and gives A the code. A joins, connects the runtime and runs `node -v`. B makes A a viewer, waits 20 seconds, and makes A an editor again | A's page does not claim a connected runtime. After a new pairing, `node -v` works again |
+| B6  | Row 4           | A removes B. B tries the old code, then the new one                                                                                                                                 | B loses access at once. The old code is refused, the new one works                      |
+| B7  | Row 7           | Turn A's network off for two minutes, then on. Both type meanwhile                                                                                                                  | Both texts are equal and complete, and A's runtime answers again without help           |
+| B8  | BUG-093, saving | Both type. Both close the page at the same moment, wait two minutes and open it again                                                                                               | The last words of both are there                                                        |
 
 BUG-088 needs an account that changes its e-mail address, and is not in this list.
 
 ## Part C: gate 9, recovery drill, about 15 minutes
 
-Two people and the owner's Cloudflare token are needed. Follow the [steps of the plan](gate-7-to-10-plan.md#gate-9-recovery-drill).
+Do this only if part B passed. The owner needs the Cloudflare token `co-vibe-staging-deploy` twice. Only the Worker goes back. The site, the database and the runtime stay.
 
-- **Older version:** `172490e`. The version directly before the candidate has the same app, so going back to it would show nothing.
-- There is no new database migration or storage migration between them.
-- With `172490e`, text can arrive late in a busy project (BUG-093). That is expected during the drill.
-- The commands are prepared when parts A and B have passed.
+1. Both open one shared file in the project of part B. A types at its start and B at its end, one numbered line every few seconds: A1, A2, ... and B1, B2, ...
+2. A runs the step `drill-back` of the staging helper. It publishes `172490e` after the owner typed the name of the Worker. Both keep typing.
+3. When it is complete, write down the time and the last two numbers. Both keep typing for two more minutes.
+4. A runs the step `drill-return`. It publishes `2ca7be2` again. Both keep typing until it is complete, and one minute longer.
+5. Both stop, wait 10 seconds, reload the page and compare all numbers.
+
+**Passes when** both are connected again without help, no number is missing or doubled for either person, and health reports `2ca7be2` with `ok`. If `drill-return` fails, stop typing and leave both pages open: they still have the text.
+
+- **Why `172490e`:** the version directly before the candidate has the same Worker, so going back to it would show nothing. There is no database or storage migration in between.
+- **Expected during the drill:** with `172490e`, text can arrive late in a busy project (BUG-093), and the page may say longer that text is not saved yet.
+- **Prepared:** both Workers were bundled without uploading on 2026-12-29. The two steps themselves have never been run.
 
 ## Not verified on staging after this list
 

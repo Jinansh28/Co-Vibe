@@ -1936,7 +1936,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 ## BUG-093 — A busy room delivers text late
 
-**Status:** FIXED, speed verified on staging on 2026-12-28 with 5 and 20 people ([report](staging/gate-8b-report.md)). The owner approved the design. Found by reading the code before gate 8. The first attempt with 20 people did not pass, the second did, without a change of the app. **Open on staging:** a removed member cannot write, and nothing is lost when the room stops. Both are in the [checklist for gates 7 and 9](staging/gate-7-and-9-checklist.md).
+**Status:** FIXED, speed verified on staging on 2026-12-28 with 5 and 20 people ([report](staging/gate-8b-report.md)). The owner approved the design. Found by reading the code before gate 8. The first attempt with 20 people did not pass, the second did, without a change of the app. A removed member could not write in [gate 6](staging/gate-6m-report.md), though without an active pause. **Open on staging:** nothing is lost when everybody leaves. It is in the [checklist for gates 7 and 9](staging/gate-7-and-9-checklist.md).
 
 **Severity:** S2. No text is lost, but the agreed limit of 300 ms (p95, BUG-026) is missed in busy rooms.
 
