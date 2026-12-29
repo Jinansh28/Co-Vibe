@@ -15,7 +15,10 @@ import type {
   CollaborationSnapshot,
   CollaborationState,
 } from '../../features/collaboration/presence.js';
-import type { WorkspaceRole } from '../../features/collaboration/useWorkspaceAccess.js';
+import type {
+  AccessState,
+  WorkspaceRole,
+} from '../../features/collaboration/useWorkspaceAccess.js';
 import { useCollaboration } from '../../features/collaboration/useCollaboration.js';
 import { useFiles } from '../../features/editor/useFiles.js';
 import { InlineActionBubble } from '../../features/editor/InlineActionBubble.js';
@@ -36,6 +39,7 @@ export interface EditorPaneProps {
   role?: WorkspaceRole;
   connectionState?: CollaborationState;
   roomAllowed?: boolean;
+  accessState?: AccessState;
   reconnect?: number;
   onRetryCollaboration?: () => void;
   runtimeStatus?: string;
@@ -59,6 +63,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
   role,
   connectionState,
   roomAllowed = true,
+  accessState,
   reconnect,
   onRetryCollaboration,
   runtimeStatus,
@@ -155,7 +160,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
     onPresence,
     editorModel,
     retry,
-    { roomAllowed, readOnly, reconnect }
+    { roomAllowed, readOnly, reconnect, accessState }
   );
 
   const { saveFileContent } = useFiles(workspaceId);

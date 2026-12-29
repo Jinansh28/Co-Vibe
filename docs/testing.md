@@ -1486,6 +1486,10 @@ Run on Windows, one file after the other. **Production was not contacted**, and 
 
 ### Bug fixes of 2026-12-27
 
+**Production, `72d9a9f`:** all 11 smoke tests passed on 2026-12-29 ([report](production-release-2026-12-29.md)).
+
+**Hosted staging, `d13484f`:** 14 of 14 tests passed on 2026-12-29 ([report](staging/final-check-report.md)).
+
 **Hosted staging, `2ca7be2`:** 12 of 12 tests passed on 2026-12-29 ([report](staging/gate-6m-report.md)).
 
 **Hosted load test, 2026-12-28:** `five` passed with `ba8f260`. `twenty` did not pass with `ba8f260` and passed with `fbfd77e`, which has the same app ([report](staging/gate-8b-report.md)).

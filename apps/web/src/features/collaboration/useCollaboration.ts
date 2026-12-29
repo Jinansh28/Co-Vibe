@@ -12,6 +12,7 @@ import {
 } from '@co-vibe/protocol';
 import type { editor } from 'monaco-editor';
 import { useAuth } from '../auth/useAuth.js';
+import type { AccessState } from './useWorkspaceAccess.js';
 import { fetchRuntime } from '../../lib/runtimeConfig.js';
 import { getWsBaseUrl } from '../../lib/apiConfig.js';
 import { useEditorStore } from '../editor/useEditorStore.js';
@@ -51,9 +52,14 @@ export function useCollaboration(
   onPresence?: (snapshot: CollaborationSnapshot) => void,
   model?: editor.ITextModel | null,
   retry = 0,
-  options: { roomAllowed?: boolean; readOnly?: boolean; reconnect?: number } = {}
+  options: {
+    roomAllowed?: boolean;
+    readOnly?: boolean;
+    reconnect?: number;
+    accessState?: AccessState;
+  } = {}
 ) {
-  const { roomAllowed = true, readOnly = false, reconnect = 0 } = options;
+  const { roomAllowed = true, readOnly = false, reconnect = 0, accessState } = options;
   const docRef = useRef<Y.Doc | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
   const bindingRef = useRef<YjsMonacoAdapter | null>(null);
@@ -456,7 +462,12 @@ export function useCollaboration(
         if (!yText || !awareness) {
           store().setFileStatus(path, {
             state: 'error',
-            error: 'This file is not currently shared in the collaboration room.',
+            error:
+              accessState === 'denied'
+                ? 'You do not have access to this project any more.'
+                : accessState === 'unavailable'
+                  ? 'Your access to this project could not be checked. Retry the connection.'
+                  : 'This file is not currently shared in the collaboration room.',
           });
           return;
         }
@@ -582,6 +593,7 @@ export function useCollaboration(
     retry,
     readOnly,
     roomAllowed,
+    accessState,
     roomReturned,
   ]);
 

@@ -75,7 +75,27 @@ describe('ProjectsPage Component', () => {
     await act(async () =>
       fireEvent.click(screen.getByRole('button', { name: 'Sign Out', hidden: true }))
     );
+    // Nothing was removed here, so it must not claim that the person is signed out.
     expect(screen.getByText('Could not sign out: The connection was lost')).toBeTruthy();
+  });
+
+  it('says that only other devices may still be signed in, if this browser is signed out (BUG-102)', async () => {
+    vi.mocked(supabase.auth.signOut).mockImplementationOnce(async () => {
+      // The library forgets the session here before it returns the error.
+      for (const [listener] of vi.mocked(supabase.auth.onAuthStateChange).mock.calls)
+        void listener('SIGNED_OUT', null);
+      return { error: new AuthError('The connection was lost') };
+    });
+    await act(async () => {
+      renderWithProviders(<ProjectsPage initialProjects={initialProjects} />);
+    });
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Sign Out', hidden: true }))
+    );
+    expect(
+      screen.getByText(/^You are signed out in this browser.*The connection was lost$/)
+    ).toBeTruthy();
+    expect(screen.queryByText(/Could not sign out/)).toBeNull();
   });
 
   it('renders dashboard header and project cards', async () => {

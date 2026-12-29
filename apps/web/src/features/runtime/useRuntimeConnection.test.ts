@@ -60,3 +60,11 @@ describe('BUG-099: the shown runtime connection', () => {
     expect(page.state()).toBe('disconnected');
   });
 });
+
+it('BUG-103: shows the reason why the runtime cannot be reached, also if it names the network', async () => {
+  const detail = 'Allow local network access, then reload the page.';
+  read.mockResolvedValue({ status: 'offline', detail });
+  const { result } = renderHook(() => useRuntimeConnection('ws-1', 'token', 'user-1', 15_000));
+  await act(() => result.current.connect());
+  expect(result.current).toMatchObject({ state: 'error', error: detail });
+});

@@ -133,15 +133,15 @@ test('unsaved text survives a full browser storage and a reload (BUG-067)', asyn
   await expect(await openFile(page)).toContainText('typed while nothing saves');
 });
 
-test('a failed sign-out says so, and still ends the session of this browser (BUG-076)', async ({
+test('a failed sign-out ends the session of this browser and says what is left (BUG-076, BUG-102)', async ({
   page,
 }) => {
   const server = await open(page);
   server.canSignOut = false;
   await page.getByLabel(/^Account for /).click();
   await page.getByRole('button', { name: 'Sign Out' }).click();
-  await expect(page.getByText('Could not sign out')).toBeVisible();
-  // The text is misleading, because the library forgets the session here in any case (BUG-102).
+  await expect(page.getByText(/^You are signed out in this browser/)).toBeVisible();
+  await expect(page.getByText('Could not sign out')).toHaveCount(0);
   await expect(page.locator('#password')).toBeVisible();
   await page.reload();
   await expect(page.locator('#password')).toBeVisible();

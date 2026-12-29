@@ -1,6 +1,6 @@
 # Checklist for the next production update
 
-**Status:** prepared on 2026-12-29, not started. Each publication needs the approval of the owner for the exact commit.
+**Status:** used on 2026-12-29 for `72d9a9f`, see the [release report](production-release-2026-12-29.md). Update the versions below before the next use. Each publication needs the approval of the owner for the exact commit.
 
 |                      | Now                                                         | After the update                             |
 | -------------------- | ----------------------------------------------------------- | -------------------------------------------- |
@@ -31,19 +31,19 @@ A rollback puts the site on `a949efd`, one step before `5667581`. In the app, on
 
 Use two accounts of the owner and a new project. Do not use data of other people, and delete the project at the end.
 
-| #   | Check                                                      | Expected                                                       |
-| --- | ---------------------------------------------------------- | -------------------------------------------------------------- |
-| 1   | Open `/health` of the Worker                               | `ok`, `production`, and the approved commit                    |
-| 2   | Open the site in a private window, sign in, sign out       | Works, no error in the console                                 |
-| 3   | Open a project that existed before the update              | Its files and shared text are complete                         |
-| 4   | Create a project, let the second account join it           | The code works once, the second person appears                 |
-| 5   | Pair the runtime and wait five minutes                     | It stays connected                                             |
-| 6   | Both type in one file, also at the same time               | Both see all text at once. After a reload, nothing is missing  |
-| 7   | Run a JavaScript file, then stop a long command            | Output appears, and the command ends                           |
-| 8   | Give the agent a small task, refuse one command, allow one | Nothing runs without the approval. The change can be reviewed  |
-| 9   | Commit in the Git panel                                    | The commit appears                                             |
-| 10  | Remove the second account while its page is open           | It loses access at once                                        |
-| 11  | Search the new log entries of the Worker for `token=`      | None. Older entries are from before the update and expire soon |
+| #   | Check                                                                                          | Expected                                                             |
+| --- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 1   | Open `/health` of the Worker                                                                   | `ok`, `production`, and the approved commit                          |
+| 2   | Open the site in a private window, sign in, sign out                                           | Works, no error in the console                                       |
+| 3   | Open a project that existed before the update                                                  | Its files and shared text are complete                               |
+| 4   | Create a project, let the second account join it                                               | The code works once, the second person appears                       |
+| 5   | Allow local network access for the site in the browser, pair the runtime and wait five minutes | It stays connected                                                   |
+| 6   | Both type in one file, also at the same time                                                   | Both see all text at once. After a reload, nothing is missing        |
+| 7   | Run a JavaScript file, then stop a long command before its limit of 60 seconds                 | Output appears, and the command ends                                 |
+| 8   | In a project with one Git commit, tell the agent to run a command. Refuse it, then allow it    | Nothing runs without the approval. The change can be reviewed        |
+| 9   | Open the Git panel of a project with a repository                                              | It shows whether there are changes. The site has no button to commit |
+| 10  | Remove the second account while its page is open                                               | It loses access at once                                              |
+| 11  | Search the new log entries of the Worker for `token=`                                          | None. Older entries are from before the update and expire soon       |
 
 ## 4. Watch
 

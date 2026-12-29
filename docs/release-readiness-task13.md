@@ -200,3 +200,7 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 - Still due on staging with the new version: the hosted tests, the way back to `a949efd` and forward again, and the load test with 20 people. See the [final report](staging/gate-10b-report.md#7-after-this-report-2026-12-29) and the [update checklist](production-update-checklist.md).
 
 **Later that day:** gate 6 (14 of 14) and the way back to `a949efd` passed on staging with `d13484f`. The repeated load test did not finish because of heat, see the [report](staging/final-check-report.md). What is left: the owner's decision about the load test, the clean-up of its accounts, the merge to `main` with green CI, and the approval of the update.
+
+## Released, 2026-12-29
+
+**All conditions were met or accepted by the owner, and `72d9a9f` was published to production.** The owner accepted the load test of `fbfd77e` instead of a repetition. All 11 smoke tests passed, see the [release report](production-release-2026-12-29.md). This decision covers only this commit.

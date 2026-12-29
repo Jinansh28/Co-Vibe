@@ -935,6 +935,7 @@ const WorkspaceLayout: React.FC<AppLayoutProps & { ownerId?: string }> = ({
           connectionState={shownCollaboration.state}
           role={access.role}
           roomAllowed={access.roomAllowed}
+          accessState={access.state}
           reconnect={reconnect}
           readOnly={readOnly}
           onRetryCollaboration={retryCollaboration}

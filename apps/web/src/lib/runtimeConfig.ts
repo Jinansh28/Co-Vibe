@@ -27,6 +27,20 @@ export interface RuntimeStatus {
 const HEALTH_TIMEOUT_MS = 3000;
 /** The runtime asks the Worker about the pairing and waits up to 10 seconds for the answer. */
 const PAIRING_STATUS_TIMEOUT_MS = 12_000;
+
+/** Browsers can block a site from reaching this computer. The name of that permission differs. */
+async function browserBlocksRuntime(): Promise<boolean> {
+  for (const name of ['loopback-network', 'local-network-access']) {
+    try {
+      const permission = await navigator.permissions.query({ name: name as PermissionName });
+      if (permission.state === 'denied') return true;
+    } catch {
+      // This browser does not know the permission, so it says nothing about it.
+    }
+  }
+  return false;
+}
+
 export function forgetRuntimeGrant(workspaceId: string) {
   pendingPairings.get(workspaceId)?.abort();
   pendingPairings.delete(workspaceId);
@@ -73,7 +87,9 @@ export async function readRuntimeStatus(
         status: 'offline',
         detail: timedOut
           ? 'The daemon health check timed out. Retry when it is running.'
-          : 'Could not reach the local daemon. Check that it is running and this browser can reach it.',
+          : (await browserBlocksRuntime())
+            ? 'This browser blocks the connection to your computer. Open the site settings next to the address, allow local network access, then reload the page.'
+            : 'Could not reach the local daemon. Check that it is running, and that this browser allows the site to access the local network.',
       };
     }
     clearTimeout(timer);

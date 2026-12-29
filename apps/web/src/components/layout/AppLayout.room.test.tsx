@@ -15,6 +15,7 @@ const editor = vi.hoisted(() => ({
     workspaceId?: string;
     readOnly?: boolean;
     roomAllowed?: boolean;
+    accessState?: string;
     onPresence?: (snapshot: unknown) => void;
   },
 }));
@@ -64,8 +65,8 @@ describe('workspace room in the IDE shell', () => {
   });
 
   it.each([
-    ['viewer', { readOnly: true, roomAllowed: true }],
-    [undefined, { readOnly: true, roomAllowed: false }],
+    ['viewer', { readOnly: true, roomAllowed: true, accessState: 'verified' }],
+    [undefined, { readOnly: true, roomAllowed: false, accessState: 'denied' }],
   ])('reads the role again when the room denies access (now %s)', async (next, expected) => {
     const projectId = '22222222-2222-4222-8222-222222222222';
     let role: string | undefined = 'editor';

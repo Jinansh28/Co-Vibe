@@ -3032,4 +3032,6 @@ Generated from the comprehensive 2026-11-26 engineering audit ([docs/audit.md](f
 - **Gate 6 did not pass with `35c8317` on 2026-12-29:** 13 of 14 hosted tests ([report](staging/gate-6n-report.md)). The other one had a fault in the test, which is fixed. BUG-088 is verified on staging. The next candidate has the same product code.
 - **Last checks on staging, 2026-12-29, `d13484f`:** all 14 hosted tests and the way back to `a949efd` passed. The repeated load test was stopped by heat, and the result of the same Worker code from 2026-12-28 still applies ([report](staging/final-check-report.md)). 27 of the 37 fixes are now verified on staging.
 - **Before that, planned:** the last checks on staging with the next candidate, see the [final report](staging/gate-10b-report.md#7-after-this-report-2026-12-29). After that, a merge to `main` and the [update of production](production-update-checklist.md), each with its own approval.
+- **Released on 2026-12-29:** production runs `72d9a9f`, and all 11 smoke tests passed ([report](production-release-2026-12-29.md)). BUG-100 and BUG-102 stay open.
+- **After the release:** BUG-100, BUG-102 and the new BUG-103 (all S4, only texts) are fixed on the integration branch in `6f535ff`, and CI passed. Staging and production do not have these fixes yet.
 - **Production:** no update before all of these gates have passed.

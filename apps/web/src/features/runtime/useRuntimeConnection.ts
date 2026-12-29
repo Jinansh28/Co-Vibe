@@ -107,8 +107,11 @@ export function useRuntimeConnection(
       if (!active()) return;
       publish(before);
       if (before.status === 'paired') return;
-      if (before.status === 'offline' || !before.runtimeId)
-        throw new Error(before.detail || 'Start the local runtime and try again.');
+      if (before.status === 'offline' || !before.runtimeId) {
+        // Shown as it is. The check below would take a text about the "network" for a failed request.
+        setError(before.detail || 'Start the local runtime and try again.');
+        return;
+      }
       await pairWithRuntime(
         workspaceId,
         accessToken,

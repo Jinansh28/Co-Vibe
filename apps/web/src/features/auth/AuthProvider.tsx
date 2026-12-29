@@ -29,7 +29,8 @@ export interface AuthContextType {
     error: Error | null;
     needsEmailConfirmation?: boolean;
   }>;
-  signOut: () => Promise<{ error: Error | null }>;
+  /** After an error, `signedOut` says whether this browser forgot the session anyway. */
+  signOut: () => Promise<{ error: Error | null; signedOut?: boolean }>;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -158,7 +159,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, initialSes
     const revision = authRevision.current;
     try {
       const { error } = await supabase.auth.signOut();
-      if (error) return { error };
+      if (error) return { error, signedOut: !currentUserId.current };
       if (revision === authRevision.current || !currentUserId.current) updateSession(null);
       return { error: null };
     } catch (err: any) {

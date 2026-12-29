@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Doc } from 'yjs';
 import { useEditorStore } from '../editor/useEditorStore.js';
 import { useCollaboration } from './useCollaboration.js';
+import type { AccessState } from './useWorkspaceAccess.js';
 
 const rooms = vi.hoisted(() => [] as Array<{ doc: Doc; sync: () => void }>);
 
@@ -110,6 +111,40 @@ it('opens and edits a shared file that is not on this computer, without a runtim
   expect(snapshots.mock.lastCall![0].sharedFiles).toEqual([path]);
   // It was never saved on this computer, and the editor says so.
   expect(useEditorStore.getState().files[path]).toMatchObject({ state: 'ready', dirty: true });
+  view.unmount();
+  model.dispose();
+});
+
+it('says why a file is not shown: no access, access not checked, or not shared (BUG-100)', async () => {
+  const path = 'src/closed.ts';
+  const model = monaco.editor.createModel('', 'typescript', monaco.Uri.parse(path));
+  const nothing = () => ({ dispose() {} });
+  const editor = {
+    getModel: () => model,
+    getSelection: () => null,
+    onDidChangeCursorSelection: nothing,
+    createDecorationsCollection: () => ({ set() {}, clear() {} }),
+  } as unknown as monaco.editor.IStandaloneCodeEditor;
+  useEditorStore.setState({ files: {}, openFiles: [path], activeFilePath: path });
+  const user = { name: 'Dev', color: 'blue' };
+  const shownError = () => useEditorStore.getState().files[path]?.error;
+  // A viewer keeps the room. The two others lose it.
+  const view = renderHook(
+    ({ accessState }: { accessState: AccessState }) =>
+      useCollaboration('workspace', path, editor, user, undefined, model, 0, {
+        readOnly: true,
+        roomAllowed: accessState === 'verified',
+        accessState,
+      }),
+    { initialProps: { accessState: 'verified' as AccessState } }
+  );
+  await waitFor(() => expect(shownError()).toMatch(/not currently shared/));
+  view.rerender({ accessState: 'denied' });
+  await waitFor(() =>
+    expect(shownError()).toBe('You do not have access to this project any more.')
+  );
+  view.rerender({ accessState: 'unavailable' });
+  await waitFor(() => expect(shownError()).toMatch(/could not be checked/));
   view.unmount();
   model.dispose();
 });

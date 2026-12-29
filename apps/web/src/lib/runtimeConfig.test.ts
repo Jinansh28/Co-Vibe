@@ -94,6 +94,28 @@ describe('Runtime browser pairing', () => {
     forgetRuntimeGrant(workspaceId);
     expect(await readRuntimeStatus(workspaceId, signal)).toMatchObject({ status: 'unpaired' });
   });
+  it('BUG-103: says when the browser blocks the connection, and only then', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    const read = async (query?: (descriptor: { name: string }) => Promise<{ state: string }>) => {
+      vi.stubGlobal('navigator', query ? { permissions: { query } } : {});
+      return (await readRuntimeStatus(workspaceId, new AbortController().signal)).detail;
+    };
+    try {
+      expect(await read(async () => ({ state: 'denied' }))).toMatch(
+        /browser blocks the connection/
+      );
+      // An older browser knows only one of the names, and throws for the other one.
+      const oneName = async ({ name }: { name: string }) => {
+        if (name !== 'local-network-access') throw new TypeError('Unknown permission');
+        return { state: 'denied' };
+      };
+      expect(await read(oneName)).toMatch(/browser blocks the connection/);
+      expect(await read(async () => ({ state: 'granted' }))).toMatch(/Check that it is running/);
+      expect(await read()).toMatch(/Check that it is running/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('BUG-099: waits for a slow confirmation, and never calls a missing one a refusal', async () => {
     const mock = mockPairing();
     await pairWithRuntime(workspaceId, 'user-session', vi.fn(), new AbortController().signal);

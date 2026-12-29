@@ -403,9 +403,10 @@ The quality engineering manager monitors basic bug health metrics per release cy
 | **BUG-097** | Some failed test runs give the agent no reason                                                                                              | S3       | Runtime / Agent                            | **FIXED LOCALLY — STAGING PENDING** | 2026-12-27 | Internal review                                                       |
 | **BUG-098** | The notice about too much output is repeated                                                                                                | S4       | Runtime / Terminal                         | **VERIFIED ON STAGING**             | 2026-12-28 | Check by hand on staging                                              |
 | **BUG-099** | The runtime is shown as disconnected on a slow connection                                                                                   | S2       | Web / Runtime                              | **VERIFIED ON STAGING**             | 2026-12-28 | Seen by the owner on staging                                          |
-| **BUG-100** | A removed person reads that the file is not shared                                                                                          | S4       | Web / Editor                               | **OPEN**                            | 2026-12-29 | Check by hand on staging                                              |
+| **BUG-100** | A removed person reads that the file is not shared                                                                                          | S4       | Web / Editor                               | **FIXED LOCALLY — STAGING PENDING** | 2026-12-29 | Check by hand on staging                                              |
 | **BUG-101** | Only one kind of GitHub token is hidden in output                                                                                           | S3       | Security / Runtime                         | **FIXED LOCALLY — STAGING PENDING** | 2026-12-29 | Internal review                                                       |
-| **BUG-102** | A failed sign-out sounds as if the person were still signed in                                                                              | S4       | Web / Sign-in                              | **OPEN**                            | 2026-12-29 | Browser test                                                          |
+| **BUG-102** | A failed sign-out sounds as if the person were still signed in                                                                              | S4       | Web / Sign-in                              | **FIXED LOCALLY — STAGING PENDING** | 2026-12-29 | Browser test                                                          |
+| **BUG-103** | A browser that blocks the local network looks like a stopped runtime                                                                        | S4       | Web / Runtime connection                   | **FIXED LOCALLY — STAGING PENDING** | 2026-12-29 | Smoke test in production                                              |
 
 **Staging, at the end of 2026-12-26.** Staging runs `f8caa8c`. BUG-054 and BUG-055 are verified there. The next paragraph is the state before.
 
@@ -1425,7 +1426,7 @@ Git starts programs that the settings of a repository name. The sandbox mounted 
 
 ### Changed behaviour
 
-- A command in the Co-Vibe terminal can read Git data but can no longer commit or change settings. Use the Git panel.
+- A command in the Co-Vibe terminal can read Git data but can no longer commit or change settings. Commit in a terminal of the own computer, because the site has no button for it.
 - Commits from Co-Vibe are not signed, and hooks such as `pre-commit` do not run for them.
 - Files that need a filter, for example Git LFS, stay pointers in a clone and in an agent's copy. Co-Vibe refuses to commit or patch such a file instead of storing the wrong content.
 - A change that needs a custom merge program is reported as a conflict.
@@ -2000,7 +2001,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 ## BUG-100 — A removed person reads that the file is not shared
 
-**Status:** OPEN, seen on staging on 2026-12-29 with `2ca7be2`.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-29. Fixed in `6f535ff`, Linux CI passed ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52559156851)). Seen on staging with `2ca7be2`.
 
 **Severity:** S4. Access ends at once, as it should. Only the text in the editor gives the wrong reason.
 
@@ -2008,7 +2009,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 **Cause:** without access, the page is read-only and has no room. `useCollaboration.ts` shows the same text for this as for a viewer who opens a file that nobody shares.
 
-**Proposed fix:** if the room is not allowed, say that the person has no access to the project any more. Not part of the version that is checked now, because it would need a new staging version.
+**Fix:** the editor gets the state of the access check. It says that there is no access any more, or that the access could not be checked. A viewer still reads that the file is not shared. Tests: `reload.test.ts`, `AppLayout.room.test.tsx`.
 
 ## BUG-084, second part — The fix did not work in the shipped runtime
 
@@ -2036,7 +2037,7 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 ## BUG-102 — A failed sign-out sounds as if the person were still signed in
 
-**Status:** OPEN, seen on 2026-12-29 in a browser test with a simulated service.
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-29. Fixed in `6f535ff`, Linux CI passed ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52559156851)). Seen in a browser test with a simulated service.
 
 **Severity:** S4. This browser forgets the session, as it should. Only the text is misleading.
 
@@ -2044,4 +2045,18 @@ A lost connection and a normal stop write nothing. The text never contains anyth
 
 **Cause:** `signOut` of `@supabase/auth-js` 2.116.0 removes the session of the browser also if its request fails, and returns the error. The page shows that error as if nothing had happened. What did not happen is the end of the sessions on other devices.
 
-**Proposed fix:** say that the person is signed out here, but that other devices may still be signed in. Not part of the version that is checked now.
+**Fix:** if this browser forgot the session, the page says so, and that other devices may still be signed in. If the session is still there, it says "Could not sign out" as before. Tests: `ProjectsPage.test.tsx`, and `failure-handling.spec.ts` in a real browser.
+
+## BUG-103 — A browser that blocks the local network looks like a stopped runtime
+
+**Status:** FIXED LOCALLY — STAGING PENDING, 2026-12-29. Fixed in `6f535ff`, Linux CI passed ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52559156851)).
+
+**Severity:** S4. Nothing is lost, but the person looks for the fault in the wrong place.
+
+**Seen:** in the smoke test of production, pairing failed with "Could not reach the local daemon", although the runtime was running. The browser had not allowed the site to access the local network. Browsers keep this permission for each site.
+
+**Cause:** a blocked request and a stopped runtime look the same to the page. The dialog also replaced every reason that contains the word "network" with another text.
+
+**Fix:** the page asks the browser for the state of the permission. If it is denied, the text names the setting. If the browser does not tell, the general text mentions the permission too. The dialog shows the reason unchanged. Tests: `runtimeConfig.test.ts`, `useRuntimeConnection.test.ts`.
+
+**Not checked:** which state Brave, Firefox and Safari report. The tests use a simulated answer of the browser.

@@ -398,8 +398,13 @@ function AccountProjectsPage({
         onOpen={handleOpen}
         onShowMembers={setMembersOf}
         onSignOut={async () => {
-          const { error } = await signOut();
-          if (error) showNotification('Could not sign out: ' + error.message, 'error');
+          const { error, signedOut } = await signOut();
+          if (error && signedOut)
+            showNotification(
+              `You are signed out in this browser, but other devices may still be signed in. The sign-in service did not confirm it: ${error.message}`,
+              'warning'
+            );
+          else if (error) showNotification('Could not sign out: ' + error.message, 'error');
         }}
       />
       {/* Create Project Modal */}
