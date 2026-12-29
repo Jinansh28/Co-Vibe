@@ -49,3 +49,13 @@
 - 18 of the 37 fixes were never seen working on staging. BUG-058 and BUG-063 among them are S1.
 - The delays in the first load test with 20 people have no proven cause and can return.
 - Not verified: a real outage of the hosted database, a runtime on a real Linux computer connected to staging, and macOS.
+
+## 7. After this report, 2026-12-29
+
+- **Two bugs were fixed after `2ca7be2`:** the second part of [BUG-084](../bugs.md#bug-084-second-part--the-fix-did-not-work-in-the-shipped-runtime) (S2) and [BUG-101](../bugs.md#bug-101--only-one-kind-of-github-token-is-hidden-in-output) (S3). Both change the local runtime only, not the Worker or the site.
+- **Open:** BUG-100 and [BUG-102](../bugs.md#bug-102--a-failed-sign-out-sounds-as-if-the-person-were-still-signed-in), both S4 and only wrong texts.
+- **The 18 fixes** without a check on staging have new tests of the whole scenario, except BUG-074 and BUG-077 ([table](fix-verification-2026-12-27.md#the-18-open-fixes-2026-12-29)).
+- **The slow load test** lost its time inside the Worker or in what it waited for ([report](gate-8b-report.md#where-the-slow-run-of-the-first-attempt-lost-its-time)). The load test was not repeated since.
+- **Going back to `a949efd`** was tried in a simulation on one computer, not on staging.
+- **Still due on staging:** publish the new version, the hosted tests, the way back to `a949efd` and forward again, and 20 people. These need the keys of the owner.
+- The steps for production are in the [update checklist](../production-update-checklist.md). **The recommendation stays NO-GO until the checks on staging have passed.**

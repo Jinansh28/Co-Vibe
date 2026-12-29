@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import net, { type AddressInfo, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { Transform } from 'node:stream';
 import { rootDir } from '../../../scripts/lib/guard.ts';
 import type { AcceptanceTarget } from '../fixture.ts';
 import {
@@ -19,6 +20,10 @@ export interface LocalOptions {
   valueLimit?: number;
   /** Also runs a second Worker instance. It shares the rooms, and nothing in memory. */
   secondInstance?: boolean;
+  /** Folder with the source of the Worker to start with. Without it, this repository. */
+  source?: string;
+  /** Added to each direction of every connection, like the way to a hosted Worker. */
+  delayMs?: number;
 }
 const MAIN = 'local-acceptance';
 const SECOND = 'local-second-instance';
@@ -47,18 +52,31 @@ const localTarget = (supabase: string, api: string, dir: string): AcceptanceTarg
   journalDir: path.join(dir, 'journal'),
 });
 
+/** Passes everything on later, in the same order and without slowing down what follows. */
+const late = (ms: number) => {
+  const stream: Transform = new Transform({
+    transform(chunk, _encoding, done) {
+      setTimeout(() => stream.destroyed || stream.push(chunk), ms);
+      done();
+    },
+    flush: (done) => void setTimeout(done, ms),
+  });
+  return stream;
+};
+
 /**
  * Keeps one address for the whole test and passes each connection on to the current engine. An
  * engine that is started again on its old port can find it taken, because the port was free for
  * a moment. Windows reports that as error 10013.
  */
-async function startFrontDoor() {
+async function startFrontDoor(delayMs: number) {
   const options = { allowHalfOpen: true, noDelay: true };
   const sockets = new Set<Socket>();
   let enginePort: number | undefined;
   const link = (from: Socket, to: Socket) => {
     sockets.add(from);
-    from.pipe(to);
+    if (delayMs) from.pipe(late(delayMs)).pipe(to);
+    else from.pipe(to);
     from.on('error', () => to.destroy());
     from.on('close', () => sockets.delete(from));
   };
@@ -99,6 +117,8 @@ export async function startLocalWorker({
   storage = 'sqlite',
   valueLimit,
   secondInstance = false,
+  source = rootDir,
+  delayMs = 0,
 }: LocalOptions = {}) {
   const apiRequire = createRequire(path.join(rootDir, 'apps/api/package.json'));
   const wranglerRequire = createRequire(apiRequire.resolve('wrangler/package.json'));
@@ -107,18 +127,35 @@ export async function startLocalWorker({
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'covibe-acceptance-'));
   const supabase = await startFakeSupabase();
-  const bundle = await build({
-    entryPoints: [path.join(rootDir, 'tests/acceptance/local/workerEntry.ts')],
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    mainFields: ['module', 'main'],
-    conditions: ['workerd', 'worker', 'import'],
-    target: 'es2022',
-    external: ['node:*', 'cloudflare:*'],
-    write: false,
-    logLevel: 'error',
-  });
+  const bundleOf = async (root: string): Promise<string> => {
+    const shared = ['protocol', 'shared', 'security'];
+    const result = await build({
+      entryPoints: [path.join(root, 'tests/acceptance/local/workerEntry.ts')],
+      // Another version brings its own packages. Only what it installs comes from this repository.
+      ...(root !== rootDir && {
+        alias: Object.fromEntries(
+          shared.map((name) => [
+            `@co-vibe/${name}`,
+            path.join(root, `packages/${name}/src/index.ts`),
+          ])
+        ),
+        nodePaths: ['apps/api', ...shared.map((name) => `packages/${name}`)].map((folder) =>
+          path.join(rootDir, folder, 'node_modules')
+        ),
+      }),
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      mainFields: ['module', 'main'],
+      conditions: ['workerd', 'worker', 'import'],
+      target: 'es2022',
+      external: ['node:*', 'cloudflare:*'],
+      write: false,
+      logLevel: 'error',
+    });
+    return result.outputFiles[0].text;
+  };
+  let code = await bundleOf(source);
   const settings: Record<string, string> = {
     ...workerBindings(supabase.url),
     ...(valueLimit ? { SIMULATED_VALUE_LIMIT: String(valueLimit) } : {}),
@@ -131,7 +168,7 @@ export async function startLocalWorker({
     manifest: {
       mainModule: 'worker.mjs',
       modulesRoot: dir,
-      modules: { 'worker.mjs': { type: 'esm', contents: bundle.outputFiles[0].text } },
+      modules: { 'worker.mjs': { type: 'esm', contents: code } },
     },
     env: {
       WORKSPACE_ROOM: { type: 'durable-object', worker: MAIN, exportName: 'WorkspaceRoom' },
@@ -161,7 +198,7 @@ export async function startLocalWorker({
         ...(secondInstance ? [{ config: instance(SECOND) }] : []),
       ],
     });
-  const door = await startFrontDoor();
+  const door = await startFrontDoor(delayMs);
   /**
    * The front door knows the port before the engine is ready, so connections are refused until the
    * engine listens and pass from then on, as without the door. No test sees this port, so another
@@ -193,9 +230,10 @@ export async function startLocalWorker({
     /**
      * Ends the process that holds every room and connection. Only what was saved survives. The
      * address stays the same, as it does when a Worker is deployed again. The outage lasts at
-     * least `outageMs`.
+     * least `outageMs`. With `version`, the source in that folder runs from then on.
      */
-    async restart(outageMs = 0) {
+    async restart(outageMs = 0, version?: string) {
+      if (version) code = await bundleOf(version);
       await engine.dispose();
       door.shut();
       await new Promise((resolve) => setTimeout(resolve, outageMs));

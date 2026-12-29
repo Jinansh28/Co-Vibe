@@ -83,3 +83,13 @@ The limit of 300 ms is for the permission wait. The whole delivery, with the net
 - The test does not record when the pause was active. That it was active follows from the length of the runs and the number of edits, not from a measurement.
 - The speed is about the same as in the [first report](gate-8-report.md#results), before the pause existed.
 - It says nothing about real people in different networks.
+
+## Where the slow run of the first attempt lost its time
+
+Read on 2026-12-29 from the logs that Cloudflare kept of the staging Worker. Nothing was changed.
+
+- **Second run of `ba8f260`, 09:16 to 09:22 UTC:** the time that the room needed for a message rose for about 30 seconds in the middle of the run, around 09:18:40. The highest value of p99 was about 280 ms, instead of about 30 ms.
+- **All three runs of `fbfd77e`, 09:57 to 10:20 UTC:** p99 rose only while the people joined, never in the middle of a run.
+- **So** the delay was inside the Worker or in what it waited for, not only in the network of the computer. In this time a message mostly waits for the permission query. That the database or the way to it was slow is likely, but not proven: its own logs were not read.
+- **Not a cold start:** the first 60 seconds of each run are not measured.
+- **No text was lost**, and no connection was closed. All edits were saved in all six runs.

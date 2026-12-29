@@ -11,7 +11,7 @@ export function noteWrittenFile(
   args: unknown,
   result: string
 ): void {
-  if (tool.split(':').pop() !== 'write_file' || !result.startsWith('Successfully wrote')) return;
+  if (tool.split(':').pop() !== 'write_file' || result.startsWith('Error:')) return;
   const { path: name, content } = args as { path?: unknown; content?: unknown };
   if (typeof name !== 'string' || typeof content !== 'string' || path.isAbsolute(name)) return;
   files.set(path.posix.normalize(name.replace(/\\/g, '/')), redactSecrets(content));

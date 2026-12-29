@@ -8,6 +8,14 @@ describe('redactSecrets', () => {
     expect(redactSecrets(input)).toBe(expected);
   });
 
+  it.each(['ghp', 'gho', 'ghu', 'ghs', 'ghr'])('hides a %s_ token of GitHub (BUG-101)', (kind) => {
+    for (const length of [36, 60])
+      expect(redactSecrets(`a ${kind}_${'a1B2'.repeat(length / 4)} b`)).toBe(
+        'a [REDACTED_SECRET] b'
+      );
+    expect(redactSecrets(`${kind}_short`)).toBe(`${kind}_short`);
+  });
+
   it('should redact fine-grained GitHub PATs (github_pat_...)', () => {
     const input = 'Using PAT github_pat_11ABCDEFG0123456789_xyzABCDEFGHIJKLMNOPQRSTUV for clone.';
     const expected = 'Using PAT [REDACTED_SECRET] for clone.';

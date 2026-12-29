@@ -29,7 +29,7 @@ describe('StreamBuffer', () => {
   it('hides a secret at every place where it can be cut (BUG-063)', () => {
     const secrets = [
       `key ${KEY} end\n`,
-      `ghp_${'a'.repeat(36)}\n`,
+      ...['ghp', 'gho', 'ghu', 'ghs', 'ghr'].map((kind) => `${kind}_${'a'.repeat(36)}\n`),
       `github_pat_${'b'.repeat(30)}\n`,
       `eyJabc.eyJdef.sig-nature\n`,
       `MY_SERVICE_PASSWORD="two words"\n`,

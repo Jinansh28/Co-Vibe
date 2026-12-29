@@ -36,6 +36,7 @@ const PARENTS: Record<string, Array<[string, string]>> = {
     ['run_id', 'agent_runs'],
   ],
   audit_logs: [],
+  github_oauth_tokens: [['user_id', 'users']],
   users: [],
 };
 /** The CHECK constraints that a request can violate. */
@@ -64,10 +65,10 @@ const PERSON: Record<string, string> = { agent_runs: 'started_by', change_sets: 
 /** As in migration 012, a run has one open operation. The triggers of 012 are not simulated. */
 const OPEN = ['pending', 'approved', 'executing'];
 
-/** Two requests of one person race to create this row. The database refuses the second. */
-const UNIQUE: Record<string, string[]> = {
-  users: ['auth_user_id'],
-  project_members: ['project_id', 'user_id'],
+/** The database refuses a second row with the same values, also if two requests race. */
+const UNIQUE: Record<string, string[][]> = {
+  users: [['auth_user_id'], ['email']],
+  project_members: [['project_id', 'user_id']],
 };
 
 /** Times as PostgreSQL returns them. A filter with a time matches in either notation. */
@@ -256,6 +257,7 @@ export async function startFakeSupabase() {
           remove('users', row.id);
         return reply(200, {});
       }
+      if (method === 'PUT' && body.email) account.email = body.email;
       return reply(200, { ...account, password: undefined });
     }
     if (url.pathname === '/auth/v1/token') {
@@ -331,10 +333,9 @@ export async function startFakeSupabase() {
       for (const input of [body].flat()) {
         const problem = violation(table, input);
         if (problem) return reply(problem.code === '23503' ? 409 : 400, problem);
-        const key = UNIQUE[table];
         const taken = (row: Row) =>
           row.id === input.id ||
-          key?.every((column) => row[column] === input[column]) ||
+          UNIQUE[table]?.some((key) => key.every((column) => row[column] === input[column])) ||
           (table === 'agent_operations' &&
             row.run_id === input.run_id &&
             [row, input].every(({ status }) => OPEN.includes(status)));
