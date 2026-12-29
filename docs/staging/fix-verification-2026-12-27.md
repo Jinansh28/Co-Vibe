@@ -74,28 +74,28 @@ On 2026-12-29, two people checked BUG-052 and BUG-090 with `2ca7be2`, and both p
 
 ## The 18 open fixes, 2026-12-29
 
-These tests try the scenario of the bug from outside, not only one function. "Real" means the shipped program. "Prepared" means that `hosted-runtime-fixes` tries it on staging as soon as the owner starts the hosted tests. BUG-064, BUG-079 and BUG-084 are not in it: they need a model that fails on purpose, and staging uses a real one. All of them passed in Linux CI with `35c8317` ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52400289208)). **None of these is verified on staging yet.**
+These tests try the scenario of the bug from outside, not only one function. "Real" means the shipped program. "Prepared" means that `hosted-runtime-fixes` tries it on staging as soon as the owner starts the hosted tests. BUG-064, BUG-079 and BUG-084 are not in it: they need a model that fails on purpose, and staging uses a real one. All of them passed in Linux CI with `35c8317` ([run](https://github.com/Jinansh28/Co-Vibe/actions/runs/52400289208)). **Only BUG-088 is verified on staging so far**, see the [last run](gate-6n-report.md).
 
-| Bug     | Test of the scenario                                    | On staging   | What stays open                                                |
-| ------- | ------------------------------------------------------- | ------------ | -------------------------------------------------------------- |
-| BUG-053 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared     | The AI is scripted                                             |
-| BUG-058 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared     | None known                                                     |
-| BUG-061 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared     | None known                                                     |
-| BUG-063 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared     | Unusual timing of the output                                   |
-| BUG-064 | `runtimeFixes.test.ts`, real runtime and Docker         | No           | The AI is scripted                                             |
-| BUG-065 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared     | None known                                                     |
-| BUG-067 | `failure-handling.spec.ts`, real browser                | No           | The service is simulated                                       |
-| BUG-069 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared     | None known                                                     |
-| BUG-070 | `failure-handling.spec.ts`, real browser                | No           | The service is simulated                                       |
-| BUG-072 | `faults.test.ts`, real Worker, simulated database       | Not possible | A failure of the hosted database is not caused on purpose      |
-| BUG-073 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared     | None known                                                     |
-| BUG-074 | Component test only                                     | No           | Appearance only. Needs an account with two names               |
-| BUG-076 | `failure-handling.spec.ts`, real browser                | No           | The text is misleading, see BUG-102                            |
-| BUG-077 | Unit test only                                          | No           | The problem was never reproduced                               |
-| BUG-079 | `runtimeFixes.test.ts`, real runtime and Docker         | No           | A scripted model with the protocol of Ollama, not a real one   |
-| BUG-080 | `faults.test.ts`, real Worker                           | No           | Counted in the local room, not visible from outside on staging |
-| BUG-084 | `runtimeFixes.test.ts`, real runtime and Docker         | No           | The first fix did not work here. Fixed again in `2e2290e`      |
-| BUG-088 | `runtimeFixes.test.ts`, real Worker, simulated database | Prepared     | None known                                                     |
+| Bug     | Test of the scenario                                    | On staging             | What stays open                                                |
+| ------- | ------------------------------------------------------- | ---------------------- | -------------------------------------------------------------- |
+| BUG-053 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared               | The AI is scripted                                             |
+| BUG-058 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared               | None known                                                     |
+| BUG-061 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared               | None known                                                     |
+| BUG-063 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared               | Unusual timing of the output                                   |
+| BUG-064 | `runtimeFixes.test.ts`, real runtime and Docker         | No                     | The AI is scripted                                             |
+| BUG-065 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared               | None known                                                     |
+| BUG-067 | `failure-handling.spec.ts`, real browser                | No                     | The service is simulated                                       |
+| BUG-069 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared               | None known                                                     |
+| BUG-070 | `failure-handling.spec.ts`, real browser                | No                     | The service is simulated                                       |
+| BUG-072 | `faults.test.ts`, real Worker, simulated database       | Not possible           | A failure of the hosted database is not caused on purpose      |
+| BUG-073 | `runtimeFixes.test.ts`, real runtime and Docker         | Prepared               | None known                                                     |
+| BUG-074 | Component test only                                     | No                     | Appearance only. Needs an account with two names               |
+| BUG-076 | `failure-handling.spec.ts`, real browser                | No                     | The text is misleading, see BUG-102                            |
+| BUG-077 | Unit test only                                          | No                     | The problem was never reproduced                               |
+| BUG-079 | `runtimeFixes.test.ts`, real runtime and Docker         | No                     | A scripted model with the protocol of Ollama, not a real one   |
+| BUG-080 | `faults.test.ts`, real Worker                           | No                     | Counted in the local room, not visible from outside on staging |
+| BUG-084 | `runtimeFixes.test.ts`, real runtime and Docker         | No                     | The first fix did not work here. Fixed again in `2e2290e`      |
+| BUG-088 | `runtimeFixes.test.ts`, real Worker, simulated database | **Direct**, 2026-12-29 | None known                                                     |
 
 - **BUG-084 was not fixed in the product.** Only this kind of test could show it, see [bugs.md](../bugs.md#bug-084-second-part--the-fix-did-not-work-in-the-shipped-runtime).
 - **BUG-074 and BUG-077** affect the appearance and very large projects only. They do not stop a release.

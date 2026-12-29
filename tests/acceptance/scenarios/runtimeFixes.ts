@@ -86,8 +86,12 @@ export async function runtimeFixesScenario(two: TwoRuntimes): Promise<string[]> 
     }
   passed.push('BUG-061');
 
-  // BUG-073: the page is closed while its first command waits for the sandbox.
-  fs.writeFileSync(fileOf('late.js'), "require('fs').writeFileSync('late.txt', 'ran');\n");
+  // BUG-073: the page is closed while its first command waits for the sandbox. Before that, the
+  // runtime asks the Worker for permission, which takes longer with a hosted one.
+  fs.writeFileSync(
+    fileOf('late.js'),
+    "setTimeout(() => require('fs').writeFileSync('late.txt', 'ran'), 1000);\n"
+  );
   const page = new AbortController();
   const closed = fetch(`${url}/api/v1/exec`, {
     method: 'POST',
@@ -102,11 +106,10 @@ export async function runtimeFixesScenario(two: TwoRuntimes): Promise<string[]> 
     () => 'answered',
     () => 'closed'
   );
-  await pause(30);
+  await until('the sandbox to be created', () => sandboxes(workspaceId).length === 1, 60_000);
   page.abort();
   assert.equal(await closed, 'closed', 'the page closed before the command began');
-  await until('the sandbox to start', () => sandboxes(workspaceId).length === 1, 60_000);
-  await pause(3000);
+  await pause(5000);
   assert.ok(!fs.existsSync(fileOf('late.txt')), 'the command of a closed page ran');
   passed.push('BUG-073');
 

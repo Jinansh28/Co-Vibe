@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import net, { type AddressInfo, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { Transform } from 'node:stream';
 import { rootDir } from '../../../scripts/lib/guard.ts';
 import type { AcceptanceTarget } from '../fixture.ts';
 import {
@@ -21,6 +22,8 @@ export interface LocalOptions {
   secondInstance?: boolean;
   /** Folder with the source of the Worker to start with. Without it, this repository. */
   source?: string;
+  /** Added to each direction of every connection, like the way to a hosted Worker. */
+  delayMs?: number;
 }
 const MAIN = 'local-acceptance';
 const SECOND = 'local-second-instance';
@@ -49,18 +52,31 @@ const localTarget = (supabase: string, api: string, dir: string): AcceptanceTarg
   journalDir: path.join(dir, 'journal'),
 });
 
+/** Passes everything on later, in the same order and without slowing down what follows. */
+const late = (ms: number) => {
+  const stream: Transform = new Transform({
+    transform(chunk, _encoding, done) {
+      setTimeout(() => stream.destroyed || stream.push(chunk), ms);
+      done();
+    },
+    flush: (done) => void setTimeout(done, ms),
+  });
+  return stream;
+};
+
 /**
  * Keeps one address for the whole test and passes each connection on to the current engine. An
  * engine that is started again on its old port can find it taken, because the port was free for
  * a moment. Windows reports that as error 10013.
  */
-async function startFrontDoor() {
+async function startFrontDoor(delayMs: number) {
   const options = { allowHalfOpen: true, noDelay: true };
   const sockets = new Set<Socket>();
   let enginePort: number | undefined;
   const link = (from: Socket, to: Socket) => {
     sockets.add(from);
-    from.pipe(to);
+    if (delayMs) from.pipe(late(delayMs)).pipe(to);
+    else from.pipe(to);
     from.on('error', () => to.destroy());
     from.on('close', () => sockets.delete(from));
   };
@@ -102,6 +118,7 @@ export async function startLocalWorker({
   valueLimit,
   secondInstance = false,
   source = rootDir,
+  delayMs = 0,
 }: LocalOptions = {}) {
   const apiRequire = createRequire(path.join(rootDir, 'apps/api/package.json'));
   const wranglerRequire = createRequire(apiRequire.resolve('wrangler/package.json'));
@@ -181,7 +198,7 @@ export async function startLocalWorker({
         ...(secondInstance ? [{ config: instance(SECOND) }] : []),
       ],
     });
-  const door = await startFrontDoor();
+  const door = await startFrontDoor(delayMs);
   /**
    * The front door knows the port before the engine is ready, so connections are refused until the
    * engine listens and pass from then on, as without the door. No test sees this port, so another
