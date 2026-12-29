@@ -37,4 +37,5 @@ The result was the same after both reloaded the page. A person who became a view
 - **This repetition does not count as passed.** Three valid runs are needed.
 - In the slowest moments of run 1, cursors and the plain network were slow too, up to 2.4 and 1.2 seconds. So these delays came from the laptop or its connection, not from the permission check.
 - **The result of `fbfd77e` still applies:** [three of three runs passed](gate-8b-report.md#second-attempt-fbfd77e-passed), and no file of the Worker or of its packages has changed since.
+- **Decision of the owner, 2026-12-29:** the earlier result is accepted, and the test is not repeated on this laptop. The risk that stays: short delays like those of the first attempt can return.
 - The stop left 20 test accounts and one project on staging. The owner deletes them with the guarded cleanup command.
