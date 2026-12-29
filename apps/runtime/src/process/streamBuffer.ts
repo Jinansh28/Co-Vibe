@@ -41,7 +41,7 @@ const UNFINISHED_SECRETS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?!-----END [A-Z ]*PRIVATE KEY-----)[\s\S])*$/,
   /(?<!-)-{1,4}$/,
   /(?<!KEY)-----(?:B(?:E(?:G(?:I(?:N(?: [A-Z ]*-{0,4})?)?)?)?)?)?$/,
-  /(?<![A-Za-z0-9_])(?:g|gh|ghp|ghp_\w*|gi|git|gith|githu|github|github_\w*)$/,
+  /(?<![A-Za-z0-9_])(?:g|gh|gh[opsur]|gh[opsur]_\w*|gi|git|gith|githu|github|github_\w*)$/,
   /(?<![A-Za-z0-9_])(?:A|AI|AIz|AIza[\w-]*)$/,
   /(?<![A-Za-z0-9_])(?:e|ey|eyJ[\w.-]*)$/,
   /(?<=^|\n)[ \t]*(?:export[ \t]+)?[A-Z0-9]*_[A-Z0-9_]*$/,

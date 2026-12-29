@@ -38,6 +38,7 @@ export const HOSTED_FILES: Record<string, number> = {
   'hosted-first-workspace': 1,
   'hosted-unfinished-answers': 1,
   'hosted-recent-fixes': 1,
+  'hosted-runtime-fixes': 2,
 };
 export const HOSTED_TESTS = Object.values(HOSTED_FILES).reduce((sum, count) => sum + count, 0);
 

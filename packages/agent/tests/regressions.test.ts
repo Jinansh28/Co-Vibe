@@ -34,9 +34,12 @@ const call = (name: string, args: object) => ({
 });
 const done = { finishReason: 'stop', message: { role: 'assistant', content: 'Done.' } };
 
-function agent(generate: ReturnType<typeof vi.fn>, validateTask: () => Promise<any>) {
+function agent(
+  generate: ReturnType<typeof vi.fn>,
+  validateTask: () => Promise<any>,
+  { writeFileTool } = createFilesystemTools(root)
+) {
   const toolRegistry = new ToolRegistry();
-  const { writeFileTool } = createFilesystemTools(root);
   toolRegistry.register(writeFileTool);
   return new AgentOrchestrator({
     stateMachine: new AgentStateMachine(),
@@ -56,7 +59,14 @@ describe('agent regressions', () => {
     expect((error as Error).message).toContain('sum: expected 1 to be 2');
   });
 
-  it('shows a repair the files as the agent left them (BUG-084)', async () => {
+  it.each([
+    // The runtime has its own tool, which asks for a review and answers something else.
+    ['the tool of the runtime', async () => 'File modification staged for sum.ts.', 'after'],
+    ['the tool of this package', undefined, 'after'],
+    ['a tool that failed', async () => Promise.reject(new Error('refused')), 'before'],
+  ])('shows a repair the files as they are after %s (BUG-084)', async (_name, execute, shown) => {
+    const tools = createFilesystemTools(root);
+    if (execute) tools.writeFileTool = { ...tools.writeFileTool, execute };
     const generate = vi
       .fn()
       .mockResolvedValueOnce(
@@ -67,11 +77,11 @@ describe('agent regressions', () => {
       )
       .mockResolvedValue(done);
     const results = [failing, { passed: true, failedSpecs: [] }];
-    await agent(generate, async () => results.shift()).executeTask('fix sum');
+    await agent(generate, async () => results.shift(), tools).executeTask('fix sum');
     const messages = JSON.stringify(generate.mock.calls.at(-1)![0].messages);
     const repair = messages.slice(messages.indexOf('Updated Context for Repair'));
-    expect(repair).toContain('after');
-    expect(repair).not.toContain('before');
+    expect(repair).toContain(shown);
+    expect(repair).not.toContain(shown === 'after' ? 'before' : 'after');
   });
 
   it('can create a file in a new folder, but not outside the project (BUG-083)', async () => {

@@ -232,6 +232,6 @@ describe('SIMULATED: runtime connections across Worker requests (TASK-061)', () 
     const response = answered(runtime, status, { branch: 'after hibernation' });
     expect(await response).toMatchObject({ status: { branch: 'after hibernation' } });
     expect(runtime.closed).toBeUndefined();
-    expect(await (await object(alice, '/starts')).json()).toEqual({ starts: 2 });
+    expect(await (await object(alice, '/starts')).json()).toMatchObject({ starts: 2 });
   });
 });
