@@ -198,3 +198,5 @@ The hosted tests ran for the first time: 5 of 9 passed, 4 failed while pairing a
 
 - Two bugs were fixed since: BUG-084, second part (S2), and BUG-101 (S3). Two texts are wrong and stay open: BUG-100 and BUG-102 (S4).
 - Still due on staging with the new version: the hosted tests, the way back to `a949efd` and forward again, and the load test with 20 people. See the [final report](staging/gate-10b-report.md#7-after-this-report-2026-12-29) and the [update checklist](production-update-checklist.md).
+
+**Later that day:** gate 6 (14 of 14) and the way back to `a949efd` passed on staging with `d13484f`. The repeated load test did not finish because of heat, see the [report](staging/final-check-report.md). What is left: the owner's decision about the load test, the clean-up of its accounts, the merge to `main` with green CI, and the approval of the update.
